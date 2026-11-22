@@ -114,6 +114,8 @@ app.addHook("onSend", async (request, reply, payload) => {
     reply.header("Cache-Control", "no-store");
   }
   if (process.env.NODE_ENV === "production") {
+    reply.header("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+    reply.header("Cross-Origin-Resource-Policy", "same-origin");
     reply.header(
       "Content-Security-Policy",
       "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
