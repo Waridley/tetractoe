@@ -12,6 +12,7 @@ interface GameSummary {
   myIndex: 0 | 1;
   peer: string;
   peerName: string;
+  fingerprint: string;
 }
 
 interface HomeScreenProps {
@@ -59,27 +60,38 @@ export function HomeScreen({
 
     try {
       const metas = await getGames();
-      const summaries = await Promise.all(
+      const results = await Promise.all(
         metas.map(async (meta) => {
-          const detail = await getGame(meta.id);
-          const peer = peerPubkeyFor(meta, identity.publicKeyId);
-          const { state } = await loadGameState(detail, identity, peer);
-          const myIndex = playerIndexFor(meta, identity.publicKeyId);
-          const existing = contacts.find((contact) => contact.pubkey === peer);
-          const fingerprint = await fingerprintFromJwk(JSON.parse(peer) as JsonWebKey);
-          return {
-            meta,
-            state,
-            myIndex,
-            peer,
-            peerName: existing?.name ?? `Player ${fingerprint}`,
-            fingerprint,
-          };
+          try {
+            const detail = await getGame(meta.id);
+            const peer = peerPubkeyFor(meta, identity.publicKeyId);
+            const { state } = await loadGameState(detail, identity, peer);
+            const myIndex = playerIndexFor(meta, identity.publicKeyId);
+            const existing = contacts.find((contact) => contact.pubkey === peer);
+            const fingerprint = await fingerprintFromJwk(JSON.parse(peer) as JsonWebKey);
+            return {
+              meta,
+              state,
+              myIndex,
+              peer,
+              peerName: existing?.name ?? `Player ${fingerprint}`,
+              fingerprint,
+            } as GameSummary;
+          } catch {
+            return null;
+          }
         }),
       );
 
+      const summaries = results.filter((summary): summary is GameSummary => summary !== null);
+      const skipped = metas.length - summaries.length;
+
       setGames(summaries);
-      setError(null);
+      setError(
+        skipped > 0
+          ? `${skipped} game${skipped === 1 ? "" : "s"} could not be loaded and may be damaged.`
+          : null,
+      );
       setLoading(false);
 
       const additions = new Map<string, Contact>();
