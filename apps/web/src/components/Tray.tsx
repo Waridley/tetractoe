@@ -1,4 +1,4 @@
-import { pieceDescription } from "@tetralattice/rules";
+import { PIECE_COUNT, pieceDescription } from "@tetralattice/rules";
 import { PieceIcon } from "./PieceIcon";
 
 interface TrayProps {
@@ -10,29 +10,36 @@ interface TrayProps {
 }
 
 export function Tray({ remaining, selected, onChoose, disabled, label }: TrayProps) {
-  if (remaining.length === 0) {
-    return <p>No pieces remain.</p>;
-  }
+  const available = new Set(remaining);
+  const pieces = Array.from({ length: PIECE_COUNT }, (_, piece) => piece);
 
   return (
     <ul className="tray" aria-label={label}>
-      {remaining.map((piece) => {
+      {pieces.map((piece) => {
         const description = pieceDescription(piece);
-        const isSelected = selected === piece;
+        const used = !available.has(piece);
+        const isSelected = !used && selected === piece;
+        const actionLabel = used
+          ? `Used ${description}`
+          : isSelected
+            ? `Hand over ${description}`
+            : `Select ${description}`;
+
         return (
           <li key={piece} className="tray-item">
             <button
               type="button"
-              className={`piece-button ${isSelected ? "selected" : ""}`}
-              aria-label={isSelected ? `Hand over ${description}` : `Select ${description}`}
-              aria-disabled={disabled}
+              className={`piece-button${isSelected ? " selected" : ""}${used ? " used" : ""}`}
+              aria-label={actionLabel}
+              aria-disabled={disabled || used}
+              disabled={used}
               onClick={() => {
-                if (!disabled) {
+                if (!disabled && !used) {
                   onChoose(piece);
                 }
               }}
             >
-              <PieceIcon piece={piece} size="2rem" />
+              <PieceIcon piece={piece} size="2.8rem" />
             </button>
           </li>
         );

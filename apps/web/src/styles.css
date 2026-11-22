@@ -326,6 +326,7 @@ p {
 }
 
 .game {
+  --cell-size: 5rem;
   margin-top: 1rem;
 }
 
@@ -359,7 +360,6 @@ p {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
-  --cell-size: 5rem;
 }
 
 .board-row {
@@ -445,17 +445,20 @@ p {
 
 .tray {
   list-style: none;
-  padding: 0;
+  padding: 0.25rem;
   margin: 0;
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(4, var(--cell-size));
   gap: 0.5rem;
-  width: 100%;
+  width: max-content;
+  max-width: 100%;
+  overflow-x: auto;
 }
 
 .tray-item {
   position: relative;
   max-width: 100%;
+  display: flex;
 }
 
 .piece-button {
@@ -463,15 +466,33 @@ p {
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 3.2rem;
-  min-width: 0;
-  max-width: 100%;
+  width: var(--cell-size);
+  height: var(--cell-size);
+  min-width: var(--cell-size);
+  min-height: var(--cell-size);
+  max-width: var(--cell-size);
   padding: 0.5rem;
+  border-radius: 0.75rem;
 }
 
 .piece-button.selected {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent);
+}
+
+.piece-button.used {
+  background: var(--cell-bg);
+  border-color: var(--border);
+  cursor: not-allowed;
+}
+
+.piece-button.used:hover {
+  border-color: var(--border);
+}
+
+.piece-button.used .piece-icon {
+  opacity: 0.35;
+  filter: grayscale(1);
 }
 
 .piece-tooltip {

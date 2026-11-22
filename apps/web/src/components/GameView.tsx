@@ -75,9 +75,9 @@ export function GameView({
 
           <h3>
             {!active
-              ? "Pieces remaining"
+              ? "Piece pool"
               : !myTurn
-                ? "Available pieces"
+                ? "Piece pool"
                 : state.currentPiece === null
                   ? "Select an opening piece"
                   : "Select a piece to hand over"}
@@ -92,7 +92,7 @@ export function GameView({
             selected={selectedPiece}
             onChoose={onChoose}
             disabled={trayDisabled}
-            label="Pieces available to hand to the opponent"
+            label="Piece pool; used pieces are disabled"
           />
 
           {myTurn && state.currentPiece !== null && pendingPlacement === null && active && (

@@ -373,7 +373,7 @@ Accessibility is a primary requirement, not a polish step.
 - `role="grid"` with rows and gridcells.
 - Arrow-key navigation; roving tabindex.
 - Each cell announces coordinates and contents, e.g. “C2, big round dark solid.”
-- The piece tray is a list of buttons with full attribute descriptions.
+- The piece pool is a 4×4 grid of buttons matching the board cell size. Used pieces remain visible but are disabled and greyed out.
 - A live region announces turns, placements, handoffs, wins, and errors.
 - A “Describe board” view gives the full board as text, row by row and diagonal by diagonal.
 - All actions are keyboard-operable.

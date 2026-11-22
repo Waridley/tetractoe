@@ -51,6 +51,9 @@ test("home and practice have no WCAG violations", async ({ page }) => {
 
   await page.getByRole("button", { name: "Select light big round hollow" }).click();
   expect(await runAxe(page)).toEqual([]);
+
+  await page.getByRole("button", { name: "Hand over light big round hollow" }).click();
+  expect(await runAxe(page)).toEqual([]);
 });
 
 test("local practice detects a winning line", async ({ page }) => {
@@ -68,6 +71,29 @@ test("local practice detects a winning line", async ({ page }) => {
   await page.getByRole("button", { name: "D1, empty" }).click();
 
   await expect(page.locator(".status")).toContainText("Player 1 wins with a size line");
+});
+
+test("piece pool is a board-sized 4x4 grid with used pieces disabled", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Start practice game" }).click();
+
+  const poolButtons = page.locator(".tray .piece-button");
+  await expect(poolButtons).toHaveCount(16);
+
+  const boardSize = await page.locator(".board .cell").first().evaluate((element) => getComputedStyle(element).width);
+  const poolSize = await poolButtons.first().evaluate((element) => getComputedStyle(element).width);
+  expect(poolSize).toBe(boardSize);
+
+  const tray = await page.locator(".tray").evaluate((element) => ({
+    display: getComputedStyle(element).display,
+    columns: getComputedStyle(element).gridTemplateColumns,
+  }));
+  expect(tray.display).toBe("grid");
+  expect(tray.columns.split(" ")).toHaveLength(4);
+
+  await selectAndHand(page, "light big round hollow");
+  await expect(page.getByRole("button", { name: "Used light big round hollow" })).toBeDisabled();
+  await expect(poolButtons).toHaveCount(16);
 });
 
 test("pending placement can be moved before handoff", async ({ page }) => {
