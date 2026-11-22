@@ -1,0 +1,323 @@
+import Fastify, { type FastifyRequest } from "fastify";
+import cookie from "@fastify/cookie";
+import staticPlugin from "@fastify/static";
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
+import { randomUUID } from "node:crypto";
+import { z } from "zod";
+import {
+  genesisHash,
+  hashEnvelope,
+  publicKeyId,
+  randomBase64,
+  verifyEnvelope,
+  verifyText,
+} from "@tetralattice/crypto";
+import { db, publicGame, publicMove, type GameRow, type MoveRow } from "./db.js";
+
+const app = Fastify({ logger: true });
+await app.register(cookie);
+
+const SESSION_COOKIE = "tl_session";
+const SESSION_TTL = 1000 * 60 * 60 * 24 * 30;
+const NONCE_TTL = 1000 * 60 * 5;
+
+const nonces = new Map<string, { pubkey: string; expires: number }>();
+
+function parsePubkey(value: string): JsonWebKey | null {
+  try {
+    const jwk = JSON.parse(value) as JsonWebKey;
+    if (jwk.kty !== "EC" || jwk.crv !== "P-256" || !jwk.x || !jwk.y) {
+      return null;
+    }
+    if (publicKeyId(jwk) !== value) {
+      return null;
+    }
+    return jwk;
+  } catch {
+    return null;
+  }
+}
+
+function authPubkey(request: FastifyRequest): string | null {
+  const token = request.cookies[SESSION_COOKIE];
+  if (!token) {
+    return null;
+  }
+  const session = db
+    .prepare("SELECT pubkey FROM sessions WHERE token = ? AND expires > ?")
+    .get(token, Date.now()) as unknown as { pubkey: string } | undefined;
+  if (!session) {
+    db.prepare("DELETE FROM sessions WHERE token = ?").run(token);
+    return null;
+  }
+  return session.pubkey;
+}
+
+function requireAuth(request: FastifyRequest, reply: { code: (status: number) => { send: (body: unknown) => void } }): string | null {
+  const pubkey = authPubkey(request);
+  if (!pubkey) {
+    reply.code(401).send({ error: "unauthorized" });
+    return null;
+  }
+  return pubkey;
+}
+
+const envelopeSchema = z.object({
+  gameId: z.string().min(1).max(100),
+  seq: z.number().int().positive(),
+  actorPubkey: z.string().min(1).max(500),
+  ciphertext: z.string().min(1).max(200_000),
+  iv: z.string().min(1).max(100),
+  prevHash: z.string().min(1).max(200),
+  signature: z.string().min(1).max(500),
+});
+
+app.addHook("onSend", async (_request, reply, payload) => {
+  reply.header("X-Content-Type-Options", "nosniff");
+  reply.header("Referrer-Policy", "no-referrer");
+  reply.header("X-Frame-Options", "DENY");
+  reply.header("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  if (process.env.NODE_ENV === "production") {
+    reply.header(
+      "Content-Security-Policy",
+      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
+    );
+  }
+  return payload;
+});
+
+app.setErrorHandler((error, _request, reply) => {
+  if (error instanceof z.ZodError) {
+    return reply.code(400).send({ error: "invalid request", details: error.issues });
+  }
+  app.log.error(error);
+  return reply.code(500).send({ error: "internal error" });
+});
+
+app.get("/api/health", async () => ({ ok: true }));
+
+app.post("/api/auth/challenge", async (request, reply) => {
+  const body = z.object({ pubkey: z.string().min(1).max(500) }).parse(request.body);
+  if (!parsePubkey(body.pubkey)) {
+    return reply.code(400).send({ error: "invalid public key" });
+  }
+
+  const nonce = randomBase64(32);
+  nonces.set(nonce, { pubkey: body.pubkey, expires: Date.now() + NONCE_TTL });
+  return { nonce };
+});
+
+app.post("/api/auth/session", async (request, reply) => {
+  const body = z
+    .object({
+      pubkey: z.string().min(1).max(500),
+      nonce: z.string().min(1).max(200),
+      signature: z.string().min(1).max(500),
+    })
+    .parse(request.body);
+
+  const record = nonces.get(body.nonce);
+  if (!record || record.pubkey !== body.pubkey || record.expires < Date.now()) {
+    return reply.code(400).send({ error: "invalid or expired nonce" });
+  }
+
+  const publicJwk = parsePubkey(body.pubkey);
+  if (!publicJwk || !(await verifyText(publicJwk, body.nonce, body.signature))) {
+    return reply.code(400).send({ error: "invalid signature" });
+  }
+
+  nonces.delete(body.nonce);
+
+  db.prepare("INSERT OR IGNORE INTO identities (pubkey, created_at) VALUES (?, ?)").run(
+    body.pubkey,
+    new Date().toISOString(),
+  );
+
+  const token = randomBase64(32);
+  db.prepare("INSERT INTO sessions (token, pubkey, expires) VALUES (?, ?, ?)").run(
+    token,
+    body.pubkey,
+    Date.now() + SESSION_TTL,
+  );
+
+  const secureCookie =
+    process.env.COOKIE_SECURE === "true" ||
+    (process.env.COOKIE_SECURE !== "false" && process.env.NODE_ENV === "production");
+
+  reply.setCookie(SESSION_COOKIE, token, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: secureCookie,
+    path: "/",
+    maxAge: Math.floor(SESSION_TTL / 1000),
+  });
+
+  return { pubkey: body.pubkey };
+});
+
+app.get("/api/me", async (request) => {
+  return { pubkey: authPubkey(request) };
+});
+
+app.post("/api/games", async (request, reply) => {
+  const pubkey = requireAuth(request, reply);
+  if (!pubkey) {
+    return;
+  }
+
+  const body = z.object({ peerPubkey: z.string().min(1).max(500) }).parse(request.body);
+  if (body.peerPubkey === pubkey) {
+    return reply.code(400).send({ error: "cannot play against yourself" });
+  }
+  if (!parsePubkey(body.peerPubkey)) {
+    return reply.code(400).send({ error: "invalid peer public key" });
+  }
+
+  const gameId = randomUUID();
+  const gameSalt = randomBase64(32);
+  const genesis = await genesisHash(gameId);
+  const now = new Date().toISOString();
+
+  db.prepare(
+    `INSERT INTO games (id, player_a, player_b, game_salt, genesis_hash, created_at, updated_at, last_seq, last_hash)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)`,
+  ).run(gameId, pubkey, body.peerPubkey, gameSalt, genesis, now, now, genesis);
+
+  const row = db.prepare("SELECT * FROM games WHERE id = ?").get(gameId) as unknown as GameRow;
+  return reply.code(201).send({ game: publicGame(row) });
+});
+
+app.get("/api/games", async (request, reply) => {
+  const pubkey = requireAuth(request, reply);
+  if (!pubkey) {
+    return;
+  }
+
+  const rows = db
+    .prepare("SELECT * FROM games WHERE player_a = ? OR player_b = ? ORDER BY updated_at DESC")
+    .all(pubkey, pubkey) as unknown as GameRow[];
+
+  return { games: rows.map(publicGame) };
+});
+
+app.get("/api/games/:id", async (request, reply) => {
+  const pubkey = requireAuth(request, reply);
+  if (!pubkey) {
+    return;
+  }
+
+  const params = z.object({ id: z.string().min(1) }).parse(request.params);
+  const row = db.prepare("SELECT * FROM games WHERE id = ?").get(params.id) as unknown as GameRow | undefined;
+  if (!row) {
+    return reply.code(404).send({ error: "game not found" });
+  }
+  if (row.player_a !== pubkey && row.player_b !== pubkey) {
+    return reply.code(403).send({ error: "not a participant" });
+  }
+
+  const moves = db
+    .prepare("SELECT * FROM moves WHERE game_id = ? ORDER BY seq ASC")
+    .all(params.id) as unknown as MoveRow[];
+
+  return {
+    game: publicGame(row),
+    moves: moves.map(publicMove),
+  };
+});
+
+app.post("/api/games/:id/moves", async (request, reply) => {
+  const pubkey = requireAuth(request, reply);
+  if (!pubkey) {
+    return;
+  }
+
+  const params = z.object({ id: z.string().min(1) }).parse(request.params);
+  const envelope = envelopeSchema.parse(request.body);
+
+  if (envelope.gameId !== params.id) {
+    return reply.code(400).send({ error: "game id mismatch" });
+  }
+  if (envelope.actorPubkey !== pubkey) {
+    return reply.code(403).send({ error: "actor does not match session" });
+  }
+
+  const game = db.prepare("SELECT * FROM games WHERE id = ?").get(params.id) as unknown as GameRow | undefined;
+  if (!game) {
+    return reply.code(404).send({ error: "game not found" });
+  }
+  if (game.player_a !== pubkey && game.player_b !== pubkey) {
+    return reply.code(403).send({ error: "not a participant" });
+  }
+
+  if (envelope.seq !== game.last_seq + 1) {
+    return reply.code(409).send({ error: "stale sequence", game: publicGame(game) });
+  }
+  if (envelope.prevHash !== game.last_hash) {
+    return reply.code(409).send({ error: "stale hash", game: publicGame(game) });
+  }
+
+  const actorJwk = parsePubkey(envelope.actorPubkey);
+  if (!actorJwk || !(await verifyEnvelope(envelope, actorJwk))) {
+    return reply.code(400).send({ error: "invalid envelope signature" });
+  }
+
+  const hash = await hashEnvelope(envelope);
+  const now = new Date().toISOString();
+
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const current = db
+      .prepare("SELECT last_seq, last_hash FROM games WHERE id = ?")
+      .get(params.id) as unknown as { last_seq: number; last_hash: string };
+
+    if (current.last_seq !== game.last_seq || current.last_hash !== game.last_hash) {
+      db.exec("ROLLBACK");
+      return reply.code(409).send({ error: "concurrent move rejected" });
+    }
+
+    db.prepare(
+      `INSERT INTO moves (game_id, seq, actor_pubkey, ciphertext, iv, prev_hash, signature, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      params.id,
+      envelope.seq,
+      envelope.actorPubkey,
+      envelope.ciphertext,
+      envelope.iv,
+      envelope.prevHash,
+      envelope.signature,
+      now,
+    );
+
+    db.prepare("UPDATE games SET last_seq = ?, last_hash = ?, updated_at = ? WHERE id = ?").run(
+      envelope.seq,
+      hash,
+      now,
+      params.id,
+    );
+
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+
+  return { lastSeq: envelope.seq, lastHash: hash };
+});
+
+const webDist = resolve(process.env.WEB_DIST ?? "../../apps/web/dist");
+if (existsSync(webDist)) {
+  await app.register(staticPlugin, { root: webDist, prefix: "/" });
+  app.setNotFoundHandler((request, reply) => {
+    if (request.method === "GET" && !request.url.startsWith("/api/")) {
+      return reply.sendFile("index.html");
+    }
+    return reply.code(404).send({ error: "not found" });
+  });
+}
+
+const port = Number(process.env.PORT ?? 3000);
+const host = process.env.HOST ?? "127.0.0.1";
+await app.listen({ port, host });
+app.log.info(`Tetralattice relay listening on http://${host}:${port}`);

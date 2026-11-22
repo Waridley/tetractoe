@@ -1,0 +1,211 @@
+export interface Identity {
+  publicKeyId: string;
+  publicJwk: JsonWebKey;
+  privateJwk: JsonWebKey;
+  fingerprint: string;
+}
+
+export interface MoveEnvelope {
+  gameId: string;
+  seq: number;
+  actorPubkey: string;
+  ciphertext: string;
+  iv: string;
+  prevHash: string;
+  signature: string;
+}
+
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+
+function toBase64(bytes: Uint8Array): string {
+  let binary = "";
+  for (const byte of bytes) {
+    binary += String.fromCharCode(byte);
+  }
+  return btoa(binary);
+}
+
+function fromBase64(value: string): Uint8Array<ArrayBuffer> {
+  const binary = atob(value);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index);
+  }
+  return bytes;
+}
+
+function canonicalize(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(canonicalize);
+  }
+  if (value && typeof value === "object") {
+    const source = value as Record<string, unknown>;
+    const result: Record<string, unknown> = {};
+    for (const key of Object.keys(source).sort()) {
+      result[key] = canonicalize(source[key]);
+    }
+    return result;
+  }
+  return value;
+}
+
+export function canonicalJson(value: unknown): string {
+  return JSON.stringify(canonicalize(value));
+}
+
+function compactPublicJwk(publicJwk: JsonWebKey): JsonWebKey {
+  return {
+    kty: publicJwk.kty,
+    crv: publicJwk.crv,
+    x: publicJwk.x,
+    y: publicJwk.y,
+  };
+}
+
+export function publicKeyId(publicJwk: JsonWebKey): string {
+  return canonicalJson(compactPublicJwk(publicJwk));
+}
+
+async function importPrivateJwk(jwk: JsonWebKey, algorithm: "ECDSA" | "ECDH", usages: KeyUsage[]): Promise<CryptoKey> {
+  const clean: JsonWebKey = { ...jwk };
+  delete clean.key_ops;
+  return crypto.subtle.importKey("jwk", clean, { name: algorithm, namedCurve: "P-256" }, false, usages);
+}
+
+async function importPublicJwk(jwk: JsonWebKey, algorithm: "ECDSA" | "ECDH"): Promise<CryptoKey> {
+  const clean: JsonWebKey = { ...jwk };
+  delete clean.key_ops;
+  return crypto.subtle.importKey("jwk", clean, { name: algorithm, namedCurve: "P-256" }, true, algorithm === "ECDSA" ? ["verify"] : []);
+}
+
+export async function createIdentity(): Promise<Identity> {
+  const keyPair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+  const publicJwk = (await crypto.subtle.exportKey("jwk", keyPair.publicKey)) as JsonWebKey;
+  const privateJwk = (await crypto.subtle.exportKey("jwk", keyPair.privateKey)) as JsonWebKey;
+  const id = publicKeyId(publicJwk);
+  return {
+    publicKeyId: id,
+    publicJwk: compactPublicJwk(publicJwk),
+    privateJwk,
+    fingerprint: await fingerprintFromJwk(publicJwk),
+  };
+}
+
+export async function fingerprintFromJwk(publicJwk: JsonWebKey): Promise<string> {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(publicKeyId(publicJwk))));
+  const hex = Array.from(digest.slice(0, 4))
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("")
+    .toUpperCase();
+  return `${hex.slice(0, 4)}-${hex.slice(4, 8)}`;
+}
+
+export async function signText(privateJwk: JsonWebKey, text: string): Promise<string> {
+  const key = await importPrivateJwk(privateJwk, "ECDSA", ["sign"]);
+  const signature = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, encoder.encode(text));
+  return toBase64(new Uint8Array(signature));
+}
+
+export async function verifyText(publicJwk: JsonWebKey, text: string, signature: string): Promise<boolean> {
+  try {
+    const key = await importPublicJwk(publicJwk, "ECDSA");
+    return await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, key, fromBase64(signature), encoder.encode(text));
+  } catch {
+    return false;
+  }
+}
+
+export async function deriveSharedSecret(
+  privateJwk: JsonWebKey,
+  peerPublicJwk: JsonWebKey,
+): Promise<Uint8Array<ArrayBuffer>> {
+  const privateKey = await importPrivateJwk(privateJwk, "ECDH", ["deriveBits"]);
+  const publicKey = await importPublicJwk(peerPublicJwk, "ECDH");
+  const bits = await crypto.subtle.deriveBits({ name: "ECDH", public: publicKey }, privateKey, 256);
+  return new Uint8Array(bits);
+}
+
+export async function deriveGameKey(
+  privateJwk: JsonWebKey,
+  peerPublicJwk: JsonWebKey,
+  gameSaltBase64: string,
+  gameId: string,
+): Promise<CryptoKey> {
+  const shared = await deriveSharedSecret(privateJwk, peerPublicJwk);
+  const hkdfKey = await crypto.subtle.importKey("raw", shared, { name: "HKDF" }, false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits(
+    {
+      name: "HKDF",
+      hash: "SHA-256",
+      salt: fromBase64(gameSaltBase64),
+      info: encoder.encode(`tetralattice:v1:${gameId}`),
+    },
+    hkdfKey,
+    256,
+  );
+  return crypto.subtle.importKey("raw", bits, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+}
+
+export async function encryptState(
+  state: unknown,
+  gameKey: CryptoKey,
+  aad: string,
+): Promise<{ ciphertext: string; iv: string }> {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const plaintext = encoder.encode(JSON.stringify(state));
+  const ciphertext = await crypto.subtle.encrypt(
+    { name: "AES-GCM", iv, additionalData: encoder.encode(aad) },
+    gameKey,
+    plaintext,
+  );
+  return { ciphertext: toBase64(new Uint8Array(ciphertext)), iv: toBase64(iv) };
+}
+
+export async function decryptState(ciphertext: string, iv: string, gameKey: CryptoKey, aad: string): Promise<unknown> {
+  const plaintext = await crypto.subtle.decrypt(
+    { name: "AES-GCM", iv: fromBase64(iv), additionalData: encoder.encode(aad) },
+    gameKey,
+    fromBase64(ciphertext),
+  );
+  return JSON.parse(decoder.decode(plaintext));
+}
+
+export function envelopeAad(envelope: Pick<MoveEnvelope, "gameId" | "seq" | "actorPubkey" | "prevHash">): string {
+  return canonicalJson({
+    gameId: envelope.gameId,
+    seq: envelope.seq,
+    actorPubkey: envelope.actorPubkey,
+    prevHash: envelope.prevHash,
+  });
+}
+
+export function envelopePayload(envelope: Omit<MoveEnvelope, "signature">): string {
+  return canonicalJson(envelope);
+}
+
+export async function signEnvelope(envelope: Omit<MoveEnvelope, "signature">, privateJwk: JsonWebKey): Promise<string> {
+  return signText(privateJwk, envelopePayload(envelope));
+}
+
+export async function verifyEnvelope(envelope: MoveEnvelope, actorPublicJwk: JsonWebKey): Promise<boolean> {
+  const { signature, ...payload } = envelope;
+  return verifyText(actorPublicJwk, envelopePayload(payload), signature);
+}
+
+export async function hashEnvelope(envelope: MoveEnvelope): Promise<string> {
+  return sha256Base64(canonicalJson(envelope));
+}
+
+export async function genesisHash(gameId: string): Promise<string> {
+  return sha256Base64(`tetralattice:genesis:${gameId}`);
+}
+
+export async function sha256Base64(text: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", encoder.encode(text));
+  return toBase64(new Uint8Array(digest));
+}
+
+export function randomBase64(bytes = 32): string {
+  return toBase64(crypto.getRandomValues(new Uint8Array(bytes)));
+}

@@ -1,0 +1,239 @@
+import { useCallback, useEffect, useState } from "react";
+import { fingerprintFromJwk } from "@tetralattice/crypto";
+import type { GameState } from "@tetralattice/rules";
+import { getGame, getGames, type GameMeta } from "../api";
+import { loadGameState, peerPubkeyFor, playerIndexFor } from "../game";
+import { createInvite, inviteUrl } from "../invite";
+import type { Contact, StoredIdentity } from "../storage";
+
+interface GameSummary {
+  meta: GameMeta;
+  state: GameState;
+  myIndex: 0 | 1;
+  peer: string;
+  peerName: string;
+}
+
+interface HomeScreenProps {
+  identity: StoredIdentity;
+  contacts: Contact[];
+  offline: boolean;
+  onContactsChange: (contacts: Contact[]) => void;
+  onOpenGame: (gameId: string, peerName: string) => void;
+  onCreateGame: (contact: Contact) => void;
+  onPractice: () => void;
+}
+
+function gameStatus(summary: GameSummary): string {
+  if (summary.state.status === "won") {
+    return summary.state.turn === summary.myIndex ? "You won" : `${summary.peerName} won`;
+  }
+  if (summary.state.status === "draw") {
+    return "Draw";
+  }
+  return summary.state.turn === summary.myIndex ? "Your turn" : `Waiting for ${summary.peerName}`;
+}
+
+export function HomeScreen({
+  identity,
+  contacts,
+  offline,
+  onContactsChange,
+  onOpenGame,
+  onCreateGame,
+  onPractice,
+}: HomeScreenProps) {
+  const [games, setGames] = useState<GameSummary[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [inviteLink, setInviteLink] = useState<string | null>(null);
+  const [copyStatus, setCopyStatus] = useState<string | null>(null);
+
+  const refresh = useCallback(async () => {
+    if (offline) {
+      setLoading(false);
+      return;
+    }
+
+    try {
+      const metas = await getGames();
+      const summaries = await Promise.all(
+        metas.map(async (meta) => {
+          const detail = await getGame(meta.id);
+          const peer = peerPubkeyFor(meta, identity.publicKeyId);
+          const { state } = await loadGameState(detail, identity, peer);
+          const myIndex = playerIndexFor(meta, identity.publicKeyId);
+          const existing = contacts.find((contact) => contact.pubkey === peer);
+          const fingerprint = await fingerprintFromJwk(JSON.parse(peer) as JsonWebKey);
+          return {
+            meta,
+            state,
+            myIndex,
+            peer,
+            peerName: existing?.name ?? `Player ${fingerprint}`,
+            fingerprint,
+          };
+        }),
+      );
+
+      setGames(summaries);
+      setError(null);
+      setLoading(false);
+
+      const missing = summaries.filter(
+        (summary) => !contacts.some((contact) => contact.pubkey === summary.peer),
+      );
+      if (missing.length > 0) {
+        const additions: Contact[] = missing.map((summary) => ({
+          pubkey: summary.peer,
+          name: summary.peerName,
+          fingerprint: summary.fingerprint,
+        }));
+        onContactsChange([...contacts, ...additions]);
+      }
+    } catch (caught) {
+      setLoading(false);
+      setError(caught instanceof Error ? caught.message : "Could not load games.");
+    }
+  }, [contacts, identity, offline, onContactsChange]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function tick() {
+      if (!cancelled) {
+        await refresh();
+      }
+    }
+
+    void tick();
+    const timer = window.setInterval(() => {
+      void tick();
+    }, 10000);
+    window.addEventListener("focus", tick);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", tick);
+    };
+  }, [refresh]);
+
+  async function handleInvite() {
+    setCopyStatus(null);
+    try {
+      const invite = await createInvite(identity);
+      setInviteLink(inviteUrl(invite));
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Could not create an invite.");
+    }
+  }
+
+  async function copyInviteLink() {
+    if (!inviteLink) {
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(inviteLink);
+      setCopyStatus("Invite link copied.");
+    } catch {
+      setCopyStatus("Copy failed. Select the link text and copy it manually.");
+    }
+  }
+
+  return (
+    <main>
+      {offline && (
+        <p className="notice" role="status">
+          The relay is unreachable. Local practice still works.
+        </p>
+      )}
+
+      <section aria-labelledby="games-heading">
+        <h2 id="games-heading">Your games</h2>
+        {loading && <p role="status">Loading games…</p>}
+        {error && (
+          <p className="alert" role="alert">
+            {error}
+          </p>
+        )}
+        {!loading && games.length === 0 && !error && (
+          <p>No games yet. Invite someone below, or start a local practice game.</p>
+        )}
+        <ul className="card-list">
+          {games.map((summary) => (
+            <li key={summary.meta.id}>
+              <button
+                type="button"
+                className="card"
+                onClick={() => onOpenGame(summary.meta.id, summary.peerName)}
+              >
+                <span className="card-title">Game with {summary.peerName}</span>
+                <span className="card-subtitle">{gameStatus(summary)}</span>
+                <span className="card-meta">
+                  Updated {new Date(summary.meta.updatedAt).toLocaleString()}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section aria-labelledby="contacts-heading">
+        <h2 id="contacts-heading">Contacts</h2>
+        <p className="muted">
+          Contacts are stored on this device. A contact can be used for rematches without a new invite.
+        </p>
+        {contacts.length === 0 ? (
+          <p>No contacts yet.</p>
+        ) : (
+          <ul className="card-list">
+            {contacts.map((contact) => (
+              <li key={contact.pubkey} className="contact-card">
+                <div>
+                  <strong>{contact.name}</strong>
+                  <span className="fingerprint">{contact.fingerprint}</span>
+                </div>
+                <button type="button" onClick={() => onCreateGame(contact)}>
+                  Play
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section aria-labelledby="invite-heading">
+        <h2 id="invite-heading">Invite someone</h2>
+        <p className="muted">
+          Create a signed invite link. The other player must be on the Tailnet for this MVP.
+        </p>
+        <button type="button" onClick={() => void handleInvite()}>
+          Create invite link
+        </button>
+        {inviteLink && (
+          <div className="invite-box">
+            <label htmlFor="invite-link">Invite link</label>
+            <textarea id="invite-link" readOnly value={inviteLink} rows={4} />
+            <button type="button" onClick={() => void copyInviteLink()}>
+              Copy link
+            </button>
+            {copyStatus && (
+              <p role="status" aria-live="polite">
+                {copyStatus}
+              </p>
+            )}
+          </div>
+        )}
+      </section>
+
+      <section aria-labelledby="practice-heading">
+        <h2 id="practice-heading">Local practice</h2>
+        <p className="muted">Play both sides on this device to learn the rules.</p>
+        <button type="button" onClick={onPractice}>
+          Start practice game
+        </button>
+      </section>
+    </main>
+  );
+}

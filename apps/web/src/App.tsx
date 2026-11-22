@@ -1,0 +1,502 @@
+import { useCallback, useEffect, useState } from "react";
+import { createIdentity, fingerprintFromJwk, publicKeyId } from "@tetralattice/crypto";
+import { createGame, ensureSession } from "./api";
+import { parseInviteFromLocation, verifyInvite, type Invite, type VerifiedInvite } from "./invite";
+import {
+  loadContacts,
+  loadIdentity,
+  requestPersistentStorage,
+  saveContacts,
+  saveIdentity,
+  type Contact,
+  type StoredIdentity,
+} from "./storage";
+import { HomeScreen } from "./components/HomeScreen";
+import { LocalGameScreen } from "./components/LocalGameScreen";
+import { RemoteGameScreen } from "./components/RemoteGameScreen";
+import { JoinScreen } from "./components/JoinScreen";
+
+type Screen =
+  | { type: "home" }
+  | { type: "practice" }
+  | { type: "game"; gameId: string; peerName: string }
+  | { type: "join"; invite: VerifiedInvite; raw: Invite };
+
+type Theme = "light" | "dark" | "contrast";
+
+interface Settings {
+  uiScale: number;
+  theme: Theme;
+  viewMode: "2d" | "3d";
+  showLabels: boolean;
+}
+
+const SETTINGS_KEY = "tetralattice-settings";
+
+function loadSettings(): Settings {
+  try {
+    const raw = localStorage.getItem(SETTINGS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<Settings>;
+      return {
+        uiScale: typeof parsed.uiScale === "number" ? parsed.uiScale : 1,
+        theme: parsed.theme === "dark" || parsed.theme === "contrast" ? parsed.theme : "light",
+        viewMode: parsed.viewMode === "3d" ? "3d" : "2d",
+        showLabels: Boolean(parsed.showLabels),
+      };
+    }
+  } catch {
+    // Fall through to defaults.
+  }
+
+  const prefersContrast = window.matchMedia("(prefers-contrast: more)").matches;
+  const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+  return {
+    uiScale: 1,
+    theme: prefersContrast ? "contrast" : prefersDark ? "dark" : "light",
+    viewMode: "2d",
+    showLabels: false,
+  };
+}
+
+function clearJoinParam(): void {
+  const url = new URL(window.location.href);
+  url.searchParams.delete("join");
+  window.history.replaceState({}, "", url);
+}
+
+export default function App() {
+  const [identity, setIdentity] = useState<StoredIdentity | null>(null);
+  const [contacts, setContacts] = useState<Contact[]>([]);
+  const [screen, setScreen] = useState<Screen>({ type: "home" });
+  const [offline, setOffline] = useState(false);
+  const [sessionReady, setSessionReady] = useState(false);
+  const [bootError, setBootError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [joinError, setJoinError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [settings, setSettings] = useState<Settings>(loadSettings);
+  const [backupText, setBackupText] = useState<string | null>(null);
+  const [backupInput, setBackupInput] = useState("");
+  const [backupStatus, setBackupStatus] = useState<string | null>(null);
+  const [nameDraft, setNameDraft] = useState("");
+
+  useEffect(() => {
+    document.documentElement.style.setProperty("--ui-scale", String(settings.uiScale));
+    document.documentElement.dataset.theme = settings.theme;
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+  }, [settings]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function boot() {
+      try {
+        let stored = await loadIdentity();
+        if (!stored) {
+          const created = await createIdentity();
+          stored = {
+            ...created,
+            displayName: `Player ${created.fingerprint.slice(0, 4)}`,
+            createdAt: new Date().toISOString(),
+          };
+          await saveIdentity(stored);
+          await requestPersistentStorage();
+        }
+
+        if (cancelled) {
+          return;
+        }
+
+        setIdentity(stored);
+        setContacts(await loadContacts());
+
+        try {
+          await ensureSession(stored);
+        } catch {
+          setOffline(true);
+        } finally {
+          setSessionReady(true);
+        }
+
+        const raw = parseInviteFromLocation();
+        if (raw) {
+          try {
+            const verified = await verifyInvite(raw);
+            setScreen({ type: "join", invite: verified, raw });
+          } catch (caught) {
+            setJoinError(caught instanceof Error ? caught.message : "Invalid invite link.");
+            clearJoinParam();
+          }
+        }
+      } catch (caught) {
+        setBootError(caught instanceof Error ? caught.message : "Could not start the app.");
+      }
+    }
+
+    void boot();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (identity) {
+      setNameDraft(identity.displayName);
+    }
+  }, [identity]);
+
+  const updateContacts = useCallback(async (next: Contact[]) => {
+    setContacts(next);
+    await saveContacts(next);
+  }, []);
+
+  async function saveDisplayName() {
+    if (!identity) {
+      return;
+    }
+    const trimmed = nameDraft.trim();
+    if (!trimmed) {
+      setBackupStatus("Display name cannot be empty.");
+      return;
+    }
+    const updated: StoredIdentity = { ...identity, displayName: trimmed };
+    await saveIdentity(updated);
+    setIdentity(updated);
+    setBackupStatus("Display name saved.");
+  }
+
+  const createGameWith = useCallback(
+    async (contact: Contact) => {
+      setBusy(true);
+      setActionError(null);
+      try {
+        const game = await createGame(contact.pubkey);
+        setScreen({ type: "game", gameId: game.id, peerName: contact.name });
+      } catch (caught) {
+        setActionError(caught instanceof Error ? caught.message : "Could not create a game.");
+      } finally {
+        setBusy(false);
+      }
+    },
+    [],
+  );
+
+  function exportBackup() {
+    if (!identity) {
+      return;
+    }
+
+    const payload = {
+      version: 1,
+      publicKeyId: identity.publicKeyId,
+      publicJwk: identity.publicJwk,
+      privateJwk: identity.privateJwk,
+      fingerprint: identity.fingerprint,
+      displayName: identity.displayName,
+      createdAt: identity.createdAt,
+    };
+
+    setBackupText(JSON.stringify(payload, null, 2));
+    setBackupStatus("Backup generated. It contains your private key; store it securely.");
+  }
+
+  async function copyBackup() {
+    if (!backupText) {
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(backupText);
+      setBackupStatus("Backup copied.");
+    } catch {
+      setBackupStatus("Copy failed. Select the backup text and copy it manually.");
+    }
+  }
+
+  async function restoreBackup() {
+    if (!backupInput.trim()) {
+      return;
+    }
+    if (!window.confirm("Replace the current identity with this backup? Games for the current identity will not be accessible.")) {
+      return;
+    }
+
+    try {
+      const parsed = JSON.parse(backupInput) as {
+        version?: number;
+        publicKeyId?: string;
+        publicJwk?: JsonWebKey;
+        privateJwk?: JsonWebKey;
+        displayName?: string;
+        createdAt?: string;
+      };
+
+      if (!parsed.publicJwk || !parsed.privateJwk || typeof parsed.displayName !== "string") {
+        throw new Error("Backup is missing required fields.");
+      }
+
+      const id = publicKeyId(parsed.publicJwk);
+      if (parsed.publicKeyId && parsed.publicKeyId !== id) {
+        throw new Error("Backup public key does not match its identifier.");
+      }
+
+      const restored: StoredIdentity = {
+        publicKeyId: id,
+        publicJwk: parsed.publicJwk,
+        privateJwk: parsed.privateJwk,
+        fingerprint: await fingerprintFromJwk(parsed.publicJwk),
+        displayName: parsed.displayName,
+        createdAt: parsed.createdAt ?? new Date().toISOString(),
+      };
+
+      await saveIdentity(restored);
+      setIdentity(restored);
+      setSessionReady(false);
+      try {
+        await ensureSession(restored);
+        setOffline(false);
+      } catch {
+        setOffline(true);
+      }
+      setSessionReady(true);
+      setBackupText(null);
+      setBackupInput("");
+      setBackupStatus("Identity restored and saved.");
+    } catch (caught) {
+      setBackupStatus(caught instanceof Error ? caught.message : "Could not restore the backup.");
+    }
+  }
+
+  async function acceptInvite() {
+    if (!identity || screen.type !== "join") {
+      return;
+    }
+
+    setBusy(true);
+    setJoinError(null);
+    try {
+      const game = await createGame(screen.invite.pk);
+      const contact: Contact = {
+        pubkey: screen.invite.pk,
+        name: screen.invite.name,
+        fingerprint: screen.invite.fingerprint,
+      };
+      await updateContacts([...contacts.filter((item) => item.pubkey !== contact.pubkey), contact]);
+      clearJoinParam();
+      setScreen({ type: "game", gameId: game.id, peerName: contact.name });
+    } catch (caught) {
+      setJoinError(caught instanceof Error ? caught.message : "Could not accept the invite.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (bootError) {
+    return (
+      <main className="app">
+        <h1>Tetralattice</h1>
+        <p className="alert" role="alert">
+          {bootError}
+        </p>
+        <p>Try reloading the page. If this persists, your browser may not support Web Crypto or IndexedDB.</p>
+      </main>
+    );
+  }
+
+  if (!identity) {
+    return (
+      <main className="app">
+        <h1>Tetralattice</h1>
+        <p role="status" aria-live="polite">
+          Creating your local identity…
+        </p>
+      </main>
+    );
+  }
+
+  return (
+    <div className="app">
+      <header className="app-header">
+        <h1>Tetralattice</h1>
+        <p className="identity">
+          You: <strong>{identity.displayName}</strong>
+          <span className="fingerprint">{identity.fingerprint}</span>
+        </p>
+
+        <details className="settings">
+          <summary>Accessibility and display settings</summary>
+          <div className="setting-row">
+            <label htmlFor="display-name">Display name</label>
+            <input
+              id="display-name"
+              type="text"
+              value={nameDraft}
+              maxLength={60}
+              onChange={(event) => setNameDraft(event.target.value)}
+            />
+            <button type="button" onClick={() => void saveDisplayName()}>
+              Save name
+            </button>
+          </div>
+
+          <div className="setting-row">
+            <label htmlFor="ui-scale">Interface scale: {Math.round(settings.uiScale * 100)}%</label>
+            <input
+              id="ui-scale"
+              type="range"
+              min="1"
+              max="3"
+              step="0.25"
+              value={settings.uiScale}
+              aria-valuetext={`${Math.round(settings.uiScale * 100)} percent`}
+              onChange={(event) =>
+                setSettings((current) => ({ ...current, uiScale: Number(event.target.value) }))
+              }
+            />
+          </div>
+
+          <div className="setting-row">
+            <label htmlFor="theme">Theme</label>
+            <select
+              id="theme"
+              value={settings.theme}
+              onChange={(event) =>
+                setSettings((current) => ({ ...current, theme: event.target.value as Theme }))
+              }
+            >
+              <option value="light">Light</option>
+              <option value="dark">Dark</option>
+              <option value="contrast">High contrast</option>
+            </select>
+          </div>
+
+          <div className="setting-row">
+            <label htmlFor="view-mode">Board view</label>
+            <select
+              id="view-mode"
+              value={settings.viewMode}
+              onChange={(event) =>
+                setSettings((current) => ({
+                  ...current,
+                  viewMode: event.target.value === "3d" ? "3d" : "2d",
+                }))
+              }
+            >
+              <option value="2d">2D top-down</option>
+              <option value="3d">3D isometric</option>
+            </select>
+          </div>
+
+          <div className="setting-row">
+            <label>
+              <input
+                type="checkbox"
+                checked={settings.showLabels}
+                onChange={(event) =>
+                  setSettings((current) => ({ ...current, showLabels: event.target.checked }))
+                }
+              />
+              Show piece attribute text on the board
+            </label>
+          </div>
+
+          <div className="setting-row">
+            <button type="button" onClick={exportBackup}>
+              Export identity backup
+            </button>
+          </div>
+
+          {backupText && (
+            <div className="invite-box">
+              <label htmlFor="backup-text">Identity backup (contains your private key)</label>
+              <textarea id="backup-text" readOnly value={backupText} rows={8} />
+              <p className="hint">Store this securely. Anyone with this backup can act as your identity.</p>
+              <button type="button" onClick={() => void copyBackup()}>
+                Copy backup
+              </button>
+            </div>
+          )}
+
+          <div className="invite-box">
+            <label htmlFor="backup-input">Restore identity from a backup</label>
+            <textarea
+              id="backup-input"
+              value={backupInput}
+              onChange={(event) => setBackupInput(event.target.value)}
+              rows={4}
+            />
+            <button
+              type="button"
+              onClick={() => void restoreBackup()}
+              disabled={!backupInput.trim()}
+            >
+              Restore identity
+            </button>
+          </div>
+
+          {backupStatus && (
+            <p role="status" aria-live="polite">
+              {backupStatus}
+            </p>
+          )}
+        </details>
+      </header>
+
+      {actionError && (
+        <p className="alert" role="alert">
+          {actionError}
+        </p>
+      )}
+
+      {screen.type === "home" && !sessionReady && (
+        <p role="status" aria-live="polite">
+          Connecting to the relay…
+        </p>
+      )}
+
+      {screen.type === "home" && sessionReady && (
+        <HomeScreen
+          identity={identity}
+          contacts={contacts}
+          offline={offline}
+          onContactsChange={(next) => void updateContacts(next)}
+          onOpenGame={(gameId, peerName) => setScreen({ type: "game", gameId, peerName })}
+          onCreateGame={(contact) => void createGameWith(contact)}
+          onPractice={() => setScreen({ type: "practice" })}
+        />
+      )}
+
+      {screen.type === "practice" && (
+        <LocalGameScreen
+          viewMode={settings.viewMode}
+          showLabels={settings.showLabels}
+          onBack={() => setScreen({ type: "home" })}
+        />
+      )}
+
+      {screen.type === "game" && (
+        <RemoteGameScreen
+          identity={identity}
+          gameId={screen.gameId}
+          peerName={screen.peerName}
+          viewMode={settings.viewMode}
+          showLabels={settings.showLabels}
+          onBack={() => setScreen({ type: "home" })}
+        />
+      )}
+
+      {screen.type === "join" && (
+        <JoinScreen
+          invite={screen.invite}
+          busy={busy}
+          error={joinError}
+          onAccept={() => void acceptInvite()}
+          onCancel={() => {
+            clearJoinParam();
+            setScreen({ type: "home" });
+          }}
+        />
+      )}
+    </div>
+  );
+}

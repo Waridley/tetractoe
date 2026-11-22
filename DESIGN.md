@@ -1,0 +1,505 @@
+# Tetralattice — Design Document
+
+Working title: **Tetralattice** (tetra + align — four in a line).  
+Status: MVP design, pre-implementation.  
+Last updated: 2026-11-21.
+
+> The repository directory is currently `quarto`, but the product, package names, UI, and marketing must not use the name “Quarto” or “Tessera,” which are existing game/product names.
+
+## 1. Overview
+
+Tetralattice is a two-player, asynchronous abstract strategy game inspired by the mechanics of Quarto.
+
+The game uses a 4×4 board and 16 unique pieces. Each piece has four binary attributes:
+
+- light / dark
+- tall / short
+- round / square
+- hollow / solid
+
+On a turn, a player:
+
+1. places the piece handed to them by their opponent, then
+2. chooses one of the remaining pieces to hand to their opponent.
+
+The first player only chooses the initial piece. A player wins when four pieces in a row, column, or diagonal share at least one attribute. A full board with no winning line is a draw.
+
+The game is asynchronous: players do not need to be online at the same time. Games persist on a relay server, and players are notified when it is their turn. Rematches can be started from a persistent contact book.
+
+## 2. Product decisions
+
+| Area | Decision |
+|---|---|
+| Client | React + TypeScript PWA built with Vite |
+| Android | Installable PWA via Android Chrome first; Capacitor/Play Store later |
+| Views | 2D top-down default; optional CSS-based 3D view |
+| Hosting | Private Tailnet MVP; relay on `x570` via `tailscale serve` |
+| Identity | Client-held P-256 keypair; no email/password |
+| Invites | Signed invite links, treated as “magic links” |
+| Game state | End-to-end encrypted relay; server cannot read state |
+| Validation | Client-side rules validation; server validates envelope integrity only |
+| Storage | SQLite for MVP; Postgres later if needed |
+| Notifications | In-app inbox plus polling/SSE for MVP; Web Push/FCM later |
+
+## 3. Goals and non-goals
+
+### Goals
+
+- Fully playable asynchronous two-player games.
+- Works on Android as an installable PWA.
+- Works in modern desktop and mobile browsers.
+- Both 2D top-down and 3D views derived from the same accessible DOM.
+- Strong low-vision accessibility: large scalable text, reflow, high contrast, large targets.
+- Screen-reader and keyboard playability.
+- Server cannot read game state.
+- Players can reconnect and rematch indefinitely through a contact book.
+- No dependence on public hosting, NAT traversal, or cloud identity providers for the MVP.
+
+### Non-goals (MVP)
+
+- Public matchmaking or non-tailnet players.
+- Native APK or Play Store distribution.
+- Push notifications.
+- Chat, spectators, rankings, tournaments.
+- Server-side rule validation.
+- Full multi-device contact sync beyond key export/device linking.
+- True anti-cheat.
+
+## 4. Rules engine
+
+### Piece model
+
+Each piece is a 4-bit value. All 16 combinations are present exactly once:
+
+```
+bit 0: color   0 = light, 1 = dark
+bit 1: height  0 = short, 1 = tall
+bit 2: shape   0 = round, 1 = square
+bit 3: fill    0 = hollow, 1 = solid
+```
+
+Piece IDs are stable `0..15`.
+
+### State
+
+```ts
+type Piece = number; // 0..15
+
+interface GameState {
+  board: Array<Piece | null>; // length 16, index 0..15
+  remaining: Piece[];         // pieces still available for handoff
+  currentPiece: Piece | null;  // piece handed to the player whose turn it is
+  turn: 0 | 1;                // player index
+  status: "active" | "won" | "draw";
+  winnerLine: number[] | null; // four board indices
+  winnerAttribute: Attribute | null;
+  seq: number;
+}
+```
+
+### Turn transitions
+
+- Game start: `turn = 0`, `currentPiece = null`, all 16 pieces remaining.
+- Player 0’s first move: choose a piece for player 1. No placement.
+- Every subsequent move:
+  1. Place `currentPiece` on an empty square.
+  2. Check for a winning line.
+  3. If won or draw, game ends.
+  4. Otherwise choose a remaining piece to hand to the opponent.
+- The move is atomic: placement + handoff are committed together.
+
+### Win detection
+
+Check all 10 lines (4 rows, 4 columns, 2 diagonals). A line wins if all four pieces share at least one attribute value. A line may satisfy more than one attribute; report one deterministic attribute.
+
+### Draw
+
+If all 16 squares are filled and no winning line exists, the game is a draw.
+
+### Local validation
+
+Both clients validate every decrypted state against the previous state and the rules. Invalid or inconsistent states are treated as bugs or communication errors, not as cheating accusations.
+
+## 5. Architecture
+
+```
+apps/web          React PWA
+apps/server       Relay API and encrypted storage
+packages/rules    Pure rules engine
+packages/crypto   Key generation, ECDH/HKDF, AES-GCM, signatures
+packages/shared   Types, schemas, canonicalization
+```
+
+The client is the only place where game rules are evaluated. The server is a blind relay.
+
+## 6. Identity and authentication
+
+### Identity
+
+- On first launch, generate a P-256 keypair using Web Crypto.
+- The public key is the identity.
+- The private key is stored locally in IndexedDB.
+- A display name is a local label, not a unique account name.
+- Show a short key fingerprint next to every contact to disambiguate duplicate names.
+
+### Authentication
+
+1. Client requests a nonce from `POST /api/auth/challenge`.
+2. Client signs the nonce with its private key.
+3. Client posts the signature to `POST /api/auth/session`.
+4. Server verifies the signature and creates a short-lived session.
+5. Session is carried in an HttpOnly, SameSite cookie.
+
+No email, password, or central account provider is required.
+
+### Invite links
+
+Invite links act as magic links:
+
+```
+https://host/join?pk=<publicKey>&name=<displayName>&exp=<timestamp>&sig=<signature>
+```
+
+- The signature binds the public key, name, and expiry.
+- The link is not an email login; it exchanges identity and establishes contact.
+- On accept, the recipient creates a game with both public keys.
+- The inviter sees the game in their match list.
+- Both clients store each other in a local contact book.
+
+The server does not need a contact graph; participant public keys are sufficient to route games.
+
+### Recovery and device linking
+
+Key loss is the main risk of decentralized identity.
+
+Required UX:
+
+- Export a recovery code and/or QR.
+- Allow an existing device to authorize a new device via QR or one-time token.
+- Always provide copyable text for QR codes; QR-only recovery is inaccessible.
+- Warn that clearing browser storage can destroy the identity and games.
+
+## 7. End-to-end encrypted game state
+
+### Key derivation
+
+Both players know each other’s public keys. For each game:
+
+1. Derive a pairwise shared secret with ECDH.
+2. Derive a game key with HKDF using:
+   - salt = random per-game `game_salt` (stored as metadata),
+   - info = `Tetralattice game v1|<gameId>`.
+3. Use the derived key for AES-GCM.
+
+The server stores `game_salt` but cannot derive the key without a private key.
+
+### Envelope
+
+Each move is an encrypted full-state snapshot:
+
+```ts
+interface MoveEnvelope {
+  gameId: string;
+  seq: number;
+  actorPubkey: string;
+  ciphertext: string; // base64 AES-GCM output
+  iv: string;         // base64
+  prevHash: string;   // hash of previous envelope, or genesis hash
+  signature: string;  // actor signature over canonical envelope fields
+}
+```
+
+AAD binds the ciphertext to:
+
+- game ID,
+- sequence,
+- actor public key,
+- previous hash.
+
+The `prevHash` chain lets clients detect reordering, substitution, or truncation.
+
+### Server verification
+
+The server verifies only:
+
+- actor is a participant,
+- signature is valid for that actor,
+- `seq` is exactly `last_seq + 1`,
+- `prevHash` matches the stored previous hash,
+- payload sizes are within limits.
+
+The server does not inspect plaintext, validate moves, or determine winners.
+
+### Client sync
+
+- Fetch latest encrypted state.
+- Decrypt with the derived game key.
+- Validate signatures and hash chain.
+- Validate rules against the previous state.
+- Render.
+- On move: encrypt new state, sign, post with expected sequence.
+- On `409`: refetch, decrypt, reconcile, retry.
+- On decrypt/validation failure: show a neutral sync error and reload.
+
+### Debug/dev mode
+
+Production never decrypts server-side. A separate dev mode may store plaintext or use test keys for debugging. This must not be enabled in production.
+
+## 8. Server API
+
+### Auth
+
+- `POST /api/auth/challenge` → nonce
+- `POST /api/auth/session` → session cookie
+
+### Identities
+
+- Identity record created on first authenticated request.
+- Store public key and creation time only. Display names remain client-side.
+
+### Games
+
+- `POST /api/games` — create a game with two participant public keys and a random game ID/salt.
+- `GET /api/games` — list games where the current identity is a participant, with metadata only.
+- `GET /api/games/:id` — return latest encrypted move and game metadata.
+- `POST /api/games/:id/moves` — append an encrypted move envelope.
+- `POST /api/games/:id/resign` — optional later; resignation is an encrypted state transition, not a server action.
+
+### Notifications
+
+- MVP: polling or SSE while the app is open.
+- Server can notify the other participant that a game was updated, without exposing state.
+- Later: push subscriptions tied to public keys; payloads contain only a game ID.
+
+## 9. Data model
+
+```sql
+CREATE TABLE identities (
+  pubkey TEXT PRIMARY KEY,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE games (
+  id TEXT PRIMARY KEY,
+  player_a TEXT NOT NULL,
+  player_b TEXT NOT NULL,
+  game_salt BLOB NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  last_seq INTEGER NOT NULL DEFAULT 0,
+  last_hash TEXT NOT NULL
+);
+
+CREATE TABLE moves (
+  game_id TEXT NOT NULL,
+  seq INTEGER NOT NULL,
+  actor_pubkey TEXT NOT NULL,
+  ciphertext BLOB NOT NULL,
+  iv BLOB NOT NULL,
+  prev_hash TEXT NOT NULL,
+  signature TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (game_id, seq)
+);
+```
+
+No plaintext board, pieces, turn, or result is stored.
+
+## 10. Client architecture
+
+### Main screens
+
+- Onboarding / identity creation.
+- Contact book.
+- Match list (“Your turn” filter).
+- Game screen.
+- Invite acceptance.
+- Recovery/export/device linking.
+- Rules/help.
+- Settings: theme, UI scale, view mode, reduced motion, confirm-move.
+
+### State management
+
+- Local UI state: React.
+- Server state: TanStack Query or a small custom cache.
+- Contact book and private key: IndexedDB.
+- Game state: decrypted locally, held in memory; encrypted snapshots come from the server.
+
+### Rendering
+
+The board is a real DOM grid of 16 `<button>` elements. No canvas is used for the board.
+
+- **2D top-down view:** flat CSS/SVG pieces; default.
+- **3D view:** CSS `perspective`, `rotateX`, `preserve-3d`; pieces are layered CSS/SVG shapes with sides and shadows.
+
+Both views use the same DOM buttons, labels, and keyboard behavior. Decorative 3D layers are `aria-hidden`.
+
+The 2D view must encode height redundantly because top-down rendering hides it:
+
+- shadow length or ring thickness,
+- an optional `T`/`S` badge,
+- the full attribute description in the accessible label.
+
+The 3D view is optional and never required to play.
+
+## 11. Accessibility requirements
+
+Accessibility is a primary requirement, not a polish step.
+
+### Scaling and layout
+
+- All sizing in `rem`, derived from a user-controlled UI scale (100–300%).
+- Respect browser zoom and Android font/display scaling.
+- Do not disable zoom; use `user-scalable=yes`.
+- Allow page and board scrolling/panning at large scales.
+- Never shrink text or controls to fit a viewport.
+- Use fluid layouts, wrapping, and container queries.
+- Minimum touch target: 48×48 CSS px at 100%, growing with scale.
+- No text truncation without an accessible expansion.
+
+### Contrast and redundant encoding
+
+- WCAG 2.2 AA: 4.5:1 text, 3:1 non-text, visible focus indicators.
+- Light, dark, and high-contrast themes.
+- Honor `prefers-color-scheme`, `prefers-contrast`, and `prefers-reduced-motion`.
+- Never rely on color alone:
+  - color: strong outlines and optional text badges,
+  - shape: circle vs square,
+  - height: 3D form in 3D view; shadow/ring/badge in 2D,
+  - hollow/solid: visible hole.
+- Use vector shapes and strokes that scale cleanly; avoid thin lines.
+
+### Screen reader and keyboard
+
+- `role="grid"` with rows and gridcells.
+- Arrow-key navigation; roving tabindex.
+- Each cell announces coordinates and contents, e.g. “C2, tall round dark solid.”
+- The piece tray is a list of buttons with full attribute descriptions.
+- A live region announces turns, placements, handoffs, wins, and errors.
+- A “Describe board” view gives the full board as text, row by row and diagonal by diagonal.
+- All actions are keyboard-operable.
+- No hover-only affordances and no drag gestures.
+
+### Motor and cognitive
+
+- Large targets and generous spacing.
+- No timed moves.
+- Optional “confirm move” step.
+- Clear turn state: what to place, what to choose next.
+- Accessible rules/help.
+- Reduced motion honored; no auto-spinning 3D.
+
+### Identity and recovery accessibility
+
+- Invite links, recovery codes, and fingerprints shown as large selectable text.
+- QR codes always have a copyable text equivalent.
+- Contact cards announce display name + fingerprint.
+- Error and retry states announced in a live region.
+
+## 12. PWA and Tailnet deployment
+
+### PWA
+
+- Vite + PWA plugin; manifest and service worker.
+- Installable on Android Chrome.
+- Offline app shell and local practice mode.
+- Async games require network.
+- Request persistent storage and warn about key loss.
+
+### Tailnet MVP
+
+- Relay binds to `127.0.0.1:3000` on `x570`.
+- `tailscale serve --bg 3000` exposes HTTPS at the MagicDNS name.
+- Android device installs PWA while Tailscale is active.
+- No NAT traversal, port forwarding, cloud hosting, or DNS setup.
+- MVP is tailnet-only. Non-tailnet players require `tailscale funnel`, which makes the relay public.
+- Tailnet ACLs should still restrict access.
+- Tailscale is transport, not identity; keep keypair signatures.
+
+### Later Android packaging
+
+- Capacitor wrapper for APK/Play Store.
+- Requires JDK 17 and Android SDK.
+- Push notifications require an FCM project or Web Push setup.
+
+## 13. Testing
+
+### Rules and crypto
+
+- Unit tests for piece generation, legal turn transitions, all win lines, draw state.
+- Property tests for invariants.
+- Crypto tests: key derivation agreement, encrypt/decrypt, signature verification, tamper detection, hash-chain validation.
+
+### Server
+
+- API integration tests: auth, game creation, move append, sequence conflicts, unauthorized access.
+- Verify database contains no plaintext state.
+
+### Client
+
+- Playwright full-game flow in two browser contexts.
+- 2D/3D toggle, keyboard-only play, invite flow, recovery export.
+- axe-core with zero critical/serious violations.
+
+### Accessibility matrix
+
+- Viewports: 320 px, 360 px, 768 px, 1280 px.
+- UI scale: 100%, 150%, 200%, 300%.
+- Browser zoom: 100%, 200%, 400%.
+- Themes: light, dark, high contrast.
+- Input: touch, keyboard, screen reader, switch access where possible.
+- Manual screen-reader checks on Android TalkBack and desktop NVDA (VoiceOver if available).
+
+## 14. Milestones
+
+1. **Scaffold** — React/Vite, PWA shell, CSP, accessibility tokens, shared types.
+2. **Rules engine** — pieces, turns, win/draw detection, tests.
+3. **Crypto and identity** — keypair, signed auth, ECDH/HKDF, invite links.
+4. **Accessible 2D client** — board, tray, turn flow, local practice.
+5. **3D view** — CSS-transform board, 2D fallback, reduced motion.
+6. **Encrypted relay** — games, encrypted moves, signatures, hash chain.
+7. **Async sync** — match list, polling/SSE, conflict recovery.
+8. **Tailnet deployment** — SQLite, `tailscale serve`, Android PWA test.
+9. **Accessibility audit** — scaling, contrast, keyboard, screen reader.
+
+## 15. MVP acceptance criteria
+
+- A tailnet Android phone and a desktop can complete a full asynchronous game.
+- The server database contains no readable game state.
+- Both clients decrypt, validate, and agree on the result.
+- Keyboard-only and screen-reader playthroughs are possible.
+- No clipped content at 320 px width, 300% UI scale, or 200% browser zoom.
+- 3D is optional; the 2D view is always available.
+- Invite, recovery, and contact screens are keyboard- and screen-reader-operable.
+
+## 16. Implementation status
+
+The MVP described above is implemented:
+
+- Rules engine with opening handoff, placement, handoff, win/draw detection, and local practice.
+- P-256 identity, signed auth, signed invite links, local contact book, and identity backup/restore.
+- E2EE game envelopes with ECDH/HKDF, AES-GCM, ECDSA signatures, and hash chaining.
+- Blind relay with SQLite; no plaintext game state is stored.
+- Polling-based async match list and game sync.
+- React PWA with 2D and CSS-based 3D views.
+- Accessibility settings, screen-reader labels, keyboard board navigation, high contrast, and text board descriptions.
+- Production CSP and security headers.
+- Unit tests and Playwright E2E/WCAG tests.
+
+Known gaps for post-MVP:
+
+- Tailnet Serve activation requires `sudo` on this machine.
+- Push notifications are not implemented.
+- Native APK/Play Store packaging is not implemented.
+- Contact names are local; there is no name exchange between players.
+- True device-linking/QR recovery is not implemented; backup/restore is the recovery path.
+
+## 17. Risks and open questions
+
+- **Key loss:** decentralized identity has no central recovery. Recovery/device-linking UX must be excellent.
+- **Tailnet-only reach:** outside players require Funnel or public hosting.
+- **Browser crypto/storage:** XSS and storage eviction are real risks; use CSP, minimal dependencies, and persistent-storage requests.
+- **No server validation:** bugs can propagate; clients must validate and handle sync errors calmly.
+- **Metadata leakage:** the relay still sees participants, sequence, timing, and message sizes.
+- **Name:** “Tetralattice” is a working title; do a quick trademark/domain/SEO search before release.
+- **Push notifications:** deferred; in-app inbox and polling/SSE are enough for MVP.

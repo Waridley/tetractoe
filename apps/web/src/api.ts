@@ -1,0 +1,109 @@
+import { signText, type MoveEnvelope } from "@tetralattice/crypto";
+
+export interface GameMeta {
+  id: string;
+  playerA: string;
+  playerB: string;
+  gameSalt: string;
+  genesisHash: string;
+  createdAt: string;
+  updatedAt: string;
+  lastSeq: number;
+  lastHash: string;
+}
+
+export interface GameDetail {
+  game: GameMeta;
+  moves: MoveEnvelope[];
+}
+
+export class ApiError extends Error {
+  status: number;
+  body: unknown;
+
+  constructor(status: number, body: unknown, message?: string) {
+    super(message ?? `Request failed with status ${status}`);
+    this.name = "ApiError";
+    this.status = status;
+    this.body = body;
+  }
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers);
+  if (init.body && !headers.has("content-type")) {
+    headers.set("content-type", "application/json");
+  }
+
+  const response = await fetch(path, {
+    ...init,
+    credentials: "include",
+    headers,
+  });
+
+  const text = await response.text();
+  let body: unknown = null;
+  if (text) {
+    try {
+      body = JSON.parse(text);
+    } catch {
+      body = text;
+    }
+  }
+
+  if (!response.ok) {
+    throw new ApiError(response.status, body, `Request failed with status ${response.status}`);
+  }
+
+  return body as T;
+}
+
+export async function ensureSession(identity: {
+  publicKeyId: string;
+  privateJwk: JsonWebKey;
+}): Promise<{ pubkey: string }> {
+  const me = await request<{ pubkey: string | null }>("/api/me");
+  if (me.pubkey === identity.publicKeyId) {
+    return { pubkey: me.pubkey };
+  }
+
+  const challenge = await request<{ nonce: string }>("/api/auth/challenge", {
+    method: "POST",
+    body: JSON.stringify({ pubkey: identity.publicKeyId }),
+  });
+
+  const signature = await signText(identity.privateJwk, challenge.nonce);
+
+  return request<{ pubkey: string }>("/api/auth/session", {
+    method: "POST",
+    body: JSON.stringify({
+      pubkey: identity.publicKeyId,
+      nonce: challenge.nonce,
+      signature,
+    }),
+  });
+}
+
+export async function getGames(): Promise<GameMeta[]> {
+  const data = await request<{ games: GameMeta[] }>("/api/games");
+  return data.games;
+}
+
+export async function getGame(id: string): Promise<GameDetail> {
+  return request<GameDetail>(`/api/games/${encodeURIComponent(id)}`);
+}
+
+export async function createGame(peerPubkey: string): Promise<GameMeta> {
+  const data = await request<{ game: GameMeta }>("/api/games", {
+    method: "POST",
+    body: JSON.stringify({ peerPubkey }),
+  });
+  return data.game;
+}
+
+export async function postMove(gameId: string, envelope: MoveEnvelope): Promise<{ lastSeq: number; lastHash: string }> {
+  return request<{ lastSeq: number; lastHash: string }>(`/api/games/${encodeURIComponent(gameId)}/moves`, {
+    method: "POST",
+    body: JSON.stringify(envelope),
+  });
+}

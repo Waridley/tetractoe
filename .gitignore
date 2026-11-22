@@ -1,0 +1,11 @@
+node_modules/
+dist/
+*.local
+.env
+.env.*
+!.env.example
+apps/server/data/
+coverage/
+test-results/
+playwright-report/
+.DS_Store

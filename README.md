@@ -1,0 +1,130 @@
+# Tetralattice
+
+An asynchronous, encrypted, two-player four-in-a-line strategy game. This is an MVP built as a PWA and designed for Android and desktop browsers.
+
+The repository directory is named `quarto`, but the product name is **Tetralattice** to avoid trademark and SEO collisions.
+
+## What is implemented
+
+- 4×4 board and 16 unique pieces with four binary attributes.
+- Opening handoff, placement, handoff, win/draw detection.
+- Local hotseat practice mode.
+- Accessible 2D top-down board and optional CSS-based 3D isometric view.
+- Client-held P-256 identity; signed auth; signed invite links.
+- End-to-end encrypted game state; the relay cannot read the board.
+- Contact book stored locally for rematches.
+- Identity backup export and restore.
+- Editable display name and system theme preference defaults.
+- PWA manifest and service worker.
+- Tailnet-friendly relay deployment.
+
+## Requirements
+
+- Node.js 24 or later.
+- npm.
+- Tailscale for the MVP deployment (already present on this machine).
+- Android Chrome with Tailscale active, if using the Android PWA.
+
+No Android SDK or JDK is needed for the PWA.
+
+## Install
+
+```bash
+npm install
+```
+
+## Development
+
+```bash
+npm run dev
+```
+
+This starts:
+
+- web: `http://127.0.0.1:5173`
+- relay: `http://127.0.0.1:3000`
+
+The Vite dev server proxies `/api` to the relay.
+
+## Tests
+
+```bash
+npm test
+npm run test:e2e
+npm run typecheck
+npm run build
+```
+
+The Playwright suite starts/reuses the relay and web dev server, then tests the invite flow, asynchronous sync, local win detection, and WCAG checks with axe-core.
+
+## Production / Tailnet deployment
+
+Build the PWA:
+
+```bash
+npm run build
+```
+
+Start the relay on the local machine:
+
+```bash
+NODE_ENV=production npm start
+```
+
+The relay listens on `127.0.0.1:3000` by default. Expose it only inside the tailnet:
+
+```bash
+sudo tailscale serve --bg 3000
+```
+
+If `sudo` is not desired, enable operator access once:
+
+```bash
+sudo tailscale set --operator=$USER
+```
+
+Then `tailscale serve --bg 3000` works without root.
+
+The app is then reachable at the MagicDNS name, for example:
+
+```
+https://x570.gecko-anaconda.ts.net
+```
+
+On Android, install Tailscale, open that URL in Chrome, and install the PWA. No NAT traversal, port forwarding, cloud hosting, or public DNS is involved.
+
+### Public access
+
+For players outside the tailnet, use `tailscale funnel` or a public reverse proxy. That makes the relay public; the E2EE state remains unreadable by the server, but auth and rate limiting still matter.
+
+## Data and privacy
+
+- SQLite database: `apps/server/data/tetralattice.db`
+- Stored game data: encrypted move envelopes, game salt, hashes, participant public keys, sequence numbers, and timestamps.
+- No plaintext board, pieces, turn, or result is stored.
+- Sessions are stored in SQLite so they survive relay restarts.
+- Transport is HTTPS via Tailscale Serve in production.
+- An attacker with the database sees ciphertext and metadata only.
+
+## Current limitations
+
+- Tailnet-only multiplayer for the MVP.
+- No push notifications; the match list polls while open.
+- No native APK or Play Store build.
+- No global matchmaking, chat, spectators, or rankings.
+- Identity recovery is export/restore based; losing the local key without a backup loses the identity.
+- Local rule validation only; the relay does not adjudicate game logic.
+
+## Accessibility
+
+- User interface scale from 100% to 300%.
+- Browser zoom and Android display scaling supported; zoom is not disabled.
+- Reflowing layout and internal board scrolling at large scales.
+- 48 px minimum touch targets.
+- Light, dark, and high-contrast themes.
+- Redundant attribute cues: shape, height, hollow/solid, outlines, and optional text labels.
+- Screen-reader labels on every board cell and every piece.
+- Keyboard navigation with arrow keys, focus rings, and live status announcements.
+- “Describe board as text” view.
+- Optional 3D view; the 2D view is always available.
+- Reduced motion honored.

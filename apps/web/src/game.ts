@@ -1,0 +1,153 @@
+import {
+  applyMove,
+  createInitialState,
+  squareName,
+  validateTransition,
+  type GameState,
+} from "@tetralattice/rules";
+import {
+  decryptState,
+  deriveGameKey,
+  encryptState,
+  envelopeAad,
+  hashEnvelope,
+  signEnvelope,
+  verifyEnvelope,
+  type MoveEnvelope,
+} from "@tetralattice/crypto";
+import type { GameDetail, GameMeta } from "./api";
+import type { StoredIdentity } from "./storage";
+
+export function peerPubkeyFor(game: GameMeta, myPubkey: string): string {
+  if (game.playerA === myPubkey) {
+    return game.playerB;
+  }
+  if (game.playerB === myPubkey) {
+    return game.playerA;
+  }
+  throw new Error("You are not a participant in this game");
+}
+
+export function playerIndexFor(game: GameMeta, myPubkey: string): 0 | 1 {
+  if (game.playerA === myPubkey) {
+    return 0;
+  }
+  if (game.playerB === myPubkey) {
+    return 1;
+  }
+  throw new Error("You are not a participant in this game");
+}
+
+export async function loadGameState(
+  detail: GameDetail,
+  identity: StoredIdentity,
+  peerPubkey: string,
+): Promise<{ state: GameState; latestEnvelope: MoveEnvelope | null }> {
+  const game = detail.game;
+
+  if (detail.moves.length === 0) {
+    return { state: createInitialState(), latestEnvelope: null };
+  }
+
+  const peerJwk = JSON.parse(peerPubkey) as JsonWebKey;
+  const gameKey = await deriveGameKey(identity.privateJwk, peerJwk, game.gameSalt, game.id);
+
+  let previous = createInitialState();
+  let previousHash = game.genesisHash;
+
+  for (const move of detail.moves) {
+    if (move.gameId !== game.id) {
+      throw new Error("Move belongs to a different game");
+    }
+    if (move.seq !== previous.seq + 1) {
+      throw new Error("Move sequence is out of order");
+    }
+    if (move.prevHash !== previousHash) {
+      throw new Error("Move hash chain is broken");
+    }
+
+    const actorJwk = JSON.parse(move.actorPubkey) as JsonWebKey;
+    if (!(await verifyEnvelope(move, actorJwk))) {
+      throw new Error("Move signature is invalid");
+    }
+
+    const decrypted = (await decryptState(
+      move.ciphertext,
+      move.iv,
+      gameKey,
+      envelopeAad(move),
+    )) as GameState;
+
+    if (!validateTransition(previous, decrypted)) {
+      throw new Error("Move is not a valid transition");
+    }
+
+    previous = decrypted;
+    previousHash = await hashEnvelope(move);
+  }
+
+  return {
+    state: previous,
+    latestEnvelope: detail.moves[detail.moves.length - 1],
+  };
+}
+
+export async function createMoveEnvelope(
+  game: GameMeta,
+  nextState: GameState,
+  identity: StoredIdentity,
+  peerPubkey: string,
+  previousHash: string,
+): Promise<MoveEnvelope> {
+  const peerJwk = JSON.parse(peerPubkey) as JsonWebKey;
+  const gameKey = await deriveGameKey(identity.privateJwk, peerJwk, game.gameSalt, game.id);
+
+  const actorPubkey = identity.publicKeyId;
+  const aad = envelopeAad({
+    gameId: game.id,
+    seq: nextState.seq,
+    actorPubkey,
+    prevHash: previousHash,
+  });
+
+  const { ciphertext, iv } = await encryptState(nextState, gameKey, aad);
+  const payload = {
+    gameId: game.id,
+    seq: nextState.seq,
+    actorPubkey,
+    ciphertext,
+    iv,
+    prevHash: previousHash,
+  };
+  const signature = await signEnvelope(payload, identity.privateJwk);
+
+  return { ...payload, signature };
+}
+
+export function applyAction(state: GameState, place: number | null, handoff: number | null): GameState {
+  return applyMove(state, { place, handoff });
+}
+
+export function statusText(state: GameState, myIndex: 0 | 1, peerName: string): string {
+  if (state.status === "won") {
+    const winner = state.turn === myIndex ? "You" : peerName;
+    const verb = state.turn === myIndex ? "win" : "wins";
+    const line = state.winnerLine?.map(squareName).join(", ") ?? "";
+    return `Game over. ${winner} ${verb} with a ${state.winnerAttribute} line at ${line}.`;
+  }
+
+  if (state.status === "draw") {
+    return "Game over. The board is full and no winning line exists — a draw.";
+  }
+
+  const myTurn = state.turn === myIndex;
+
+  if (myTurn) {
+    if (state.currentPiece === null) {
+      return `Your turn. Choose an opening piece for ${peerName}.`;
+    }
+    return `Your turn. Place the handed piece, then choose a piece for ${peerName}.`;
+  }
+
+  return `Waiting for ${peerName}.`;
+}

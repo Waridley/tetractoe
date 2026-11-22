@@ -1,0 +1,26 @@
+{
+  "name": "tetralattice",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -k \"npm:dev:server\" \"npm:dev:web\"",
+    "dev:web": "npm --workspace apps/web run dev",
+    "dev:server": "npm --workspace apps/server run dev",
+    "build": "npm --workspace apps/web run build",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "typecheck": "npm --workspace packages/rules run typecheck && npm --workspace packages/crypto run typecheck && npm --workspace apps/server run typecheck && npm --workspace apps/web run typecheck",
+    "start": "npm --workspace apps/server run start"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.1",
+    "axe-core": "^4.14.1",
+    "concurrently": "^9.1.2",
+    "typescript": "^5.7.3",
+    "vitest": "^3.0.5"
+  }
+}
