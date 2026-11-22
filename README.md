@@ -147,7 +147,7 @@ For players outside the tailnet, use `tailscale funnel` or a public reverse prox
 - Reflowing layout and internal board scrolling at large scales.
 - 48 px minimum touch targets.
 - Light, dark, and high-contrast themes.
-- Redundant attribute cues: shape, height, hollow/solid, outlines, and optional text labels.
+- Redundant attribute cues: piece diameter for size, shape, hollow/solid, outlines, and optional text labels.
 - Screen-reader labels on every board cell and every piece.
 - Keyboard navigation with arrow keys, focus rings, and live status announcements.
 - “Describe board as text” view.

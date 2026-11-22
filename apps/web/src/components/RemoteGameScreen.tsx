@@ -124,7 +124,7 @@ export function RemoteGameScreen({
   }
 
   function handlePlace(index: number) {
-    if (!state || state.currentPiece === null || state.status !== "active" || pendingPlacement !== null) {
+    if (!state || state.currentPiece === null || state.status !== "active" || busy) {
       return;
     }
 
@@ -140,7 +140,6 @@ export function RemoteGameScreen({
     }
 
     setPendingPlacement(index);
-    setSelectedPiece(null);
     setMessage(null);
   }
 

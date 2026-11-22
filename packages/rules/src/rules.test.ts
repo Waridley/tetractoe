@@ -16,8 +16,8 @@ describe("pieces", () => {
   });
 
   it("describes a known piece", () => {
-    expect(pieceDescription(0)).toBe("light short round hollow");
-    expect(pieceDescription(15)).toBe("dark tall square solid");
+    expect(pieceDescription(0)).toBe("light small round hollow");
+    expect(pieceDescription(15)).toBe("dark big square solid");
   });
 });
 
@@ -41,17 +41,17 @@ describe("opening move", () => {
 });
 
 describe("win detection", () => {
-  it("detects four tall pieces in a row", () => {
+  it("detects four big pieces in a row", () => {
     let state = createInitialState();
-    state = applyMove(state, { place: null, handoff: 2 }); // light tall round hollow
-    state = applyMove(state, { place: 0, handoff: 3 }); // dark tall round hollow
-    state = applyMove(state, { place: 1, handoff: 6 }); // light tall square hollow
-    state = applyMove(state, { place: 2, handoff: 7 }); // dark tall square hollow
+    state = applyMove(state, { place: null, handoff: 2 }); // light big round hollow
+    state = applyMove(state, { place: 0, handoff: 3 }); // dark big round hollow
+    state = applyMove(state, { place: 1, handoff: 6 }); // light big square hollow
+    state = applyMove(state, { place: 2, handoff: 7 }); // dark big square hollow
     state = applyMove(state, { place: 3, handoff: null });
 
     expect(state.status).toBe("won");
     expect(state.winnerLine).toEqual([0, 1, 2, 3]);
-    expect(state.winnerAttribute).toBe("height");
+    expect(state.winnerAttribute).toBe("size");
   });
 
   it("returns null for an incomplete line", () => {

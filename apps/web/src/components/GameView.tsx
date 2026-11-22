@@ -48,7 +48,7 @@ export function GameView({
             state={state}
             viewMode={viewMode}
             onPlace={onPlace}
-            disabled={busy || !active || state.currentPiece === null || !myTurn || pendingPlacement !== null}
+            disabled={busy || !active || state.currentPiece === null || !myTurn}
             pendingPlacement={pendingPlacement}
             showLabels={showLabels}
           />
@@ -99,10 +99,15 @@ export function GameView({
             <p className="hint">Place the current piece on an empty square first.</p>
           )}
           {myTurn && pendingPlacement !== null && selectedPiece === null && active && (
-            <p className="hint">Select a piece, then press it again to hand it over.</p>
+            <p className="hint">
+              You can move the placed piece to another empty square. Select a piece, then press
+              it again to hand it over.
+            </p>
           )}
           {myTurn && pendingPlacement !== null && selectedPiece !== null && active && (
-            <p className="hint">Press the selected piece again to hand it over.</p>
+            <p className="hint">
+              You can still move the placed piece. Press the selected piece again to hand it over.
+            </p>
           )}
         </div>
       </div>

@@ -49,7 +49,7 @@ test("home and practice have no WCAG violations", async ({ page }) => {
   await page.getByRole("button", { name: "Start practice game" }).click();
   expect(await runAxe(page)).toEqual([]);
 
-  await page.getByRole("button", { name: "Select light tall round hollow" }).click();
+  await page.getByRole("button", { name: "Select light big round hollow" }).click();
   expect(await runAxe(page)).toEqual([]);
 });
 
@@ -58,16 +58,42 @@ test("local practice detects a winning line", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
   await page.getByRole("button", { name: "Start practice game" }).click();
 
-  await selectAndHand(page, "light tall round hollow");
+  await selectAndHand(page, "light big round hollow");
   await page.getByRole("button", { name: "A1, empty" }).click();
-  await selectAndHand(page, "dark tall round hollow");
+  await selectAndHand(page, "dark big round hollow");
   await page.getByRole("button", { name: "B1, empty" }).click();
-  await selectAndHand(page, "light tall square hollow");
+  await selectAndHand(page, "light big square hollow");
   await page.getByRole("button", { name: "C1, empty" }).click();
-  await selectAndHand(page, "dark tall square hollow");
+  await selectAndHand(page, "dark big square hollow");
   await page.getByRole("button", { name: "D1, empty" }).click();
 
-  await expect(page.locator(".status")).toContainText("Player 1 wins with a height line");
+  await expect(page.locator(".status")).toContainText("Player 1 wins with a size line");
+});
+
+test("pending placement can be moved before handoff", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Start practice game" }).click();
+
+  await selectAndHand(page, "light big round hollow");
+  await page.getByRole("button", { name: "A1, empty" }).click();
+  await expect(page.getByRole("button", { name: "A1, light big round hollow" })).toBeVisible();
+
+  await page.getByRole("button", { name: "B1, empty" }).click();
+  await expect(page.getByRole("button", { name: "A1, empty" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "B1, light big round hollow" })).toBeVisible();
+  await expect(page.locator(".status")).toContainText("Piece placed at B1");
+
+  await page.getByRole("button", { name: "Select dark big round hollow" }).click();
+  await expect(page.locator(".piece-tooltip")).toContainText("dark big round hollow");
+
+  await page.getByRole("button", { name: "C1, empty" }).click();
+  await expect(page.getByRole("button", { name: "B1, empty" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "C1, light big round hollow" })).toBeVisible();
+  await expect(page.locator(".piece-tooltip")).toContainText("dark big round hollow");
+
+  await page.getByRole("button", { name: "Hand over dark big round hollow" }).click();
+  await expect(page.locator(".status")).toContainText("Player 1's turn");
+  await expect(page.getByRole("button", { name: "C1, light big round hollow" })).toBeVisible();
 });
 
 test("invite and asynchronous move sync across two clients", async ({ browser, page: pageA }) => {
@@ -90,7 +116,7 @@ test("invite and asynchronous move sync across two clients", async ({ browser, p
   await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
 
   // The accepting player is player A and opens the game.
-  await selectAndHand(pageB, "light short round hollow");
+  await selectAndHand(pageB, "light small round hollow");
   await expect(pageB.locator(".status")).toContainText("Waiting for");
 
   // The inviter reloads and opens the game.
@@ -103,7 +129,7 @@ test("invite and asynchronous move sync across two clients", async ({ browser, p
 
   // Inviter places the handed piece and hands one back.
   await pageA.getByRole("button", { name: "A1, empty" }).click();
-  await selectAndHand(pageA, "dark short round hollow");
+  await selectAndHand(pageA, "dark small round hollow");
   await expect(pageA.locator(".status")).toContainText("Waiting for");
 
   // Acceptor refreshes and should now see their turn.
@@ -137,7 +163,7 @@ test("no document-level horizontal overflow at 320px and 300% scale", async ({ b
   await page.getByRole("button", { name: "Start practice game" }).click();
   await assertNoOverflow();
 
-  await page.getByRole("button", { name: "Select light tall round hollow" }).click();
+  await page.getByRole("button", { name: "Select light big round hollow" }).click();
   await assertNoOverflow();
 
   await page.locator("#view-mode").selectOption("3d");
@@ -158,25 +184,25 @@ test("keyboard navigation and activation complete a practice turn", async ({ pag
   await page.keyboard.press("ArrowDown");
   await expect(page.getByRole("button", { name: "B2, empty" })).toBeFocused();
 
-  const opening = page.getByRole("button", { name: "Select light tall round hollow" });
+  const opening = page.getByRole("button", { name: "Select light big round hollow" });
   await opening.focus();
   await page.keyboard.press("Enter");
-  await expect(page.locator(".piece-tooltip")).toContainText("light tall round hollow");
+  await expect(page.locator(".piece-tooltip")).toContainText("light big round hollow");
   await page.keyboard.press("Enter");
   await expect(page.locator(".status")).toContainText("Player 2's turn");
 
   await page.getByRole("button", { name: "A1, empty" }).focus();
   await page.keyboard.press("Enter");
   await expect(page.locator(".status")).toContainText("Piece placed at A1");
-  await expect(page.getByRole("button", { name: "A1, light tall round hollow" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "A1, light big round hollow" })).toBeVisible();
 
-  const handoff = page.getByRole("button", { name: "Select dark tall round hollow" });
+  const handoff = page.getByRole("button", { name: "Select dark big round hollow" });
   await handoff.focus();
   await page.keyboard.press("Enter");
-  await expect(page.locator(".piece-tooltip")).toContainText("dark tall round hollow");
+  await expect(page.locator(".piece-tooltip")).toContainText("dark big round hollow");
   await page.keyboard.press("Enter");
   await expect(page.locator(".status")).toContainText("Player 1's turn");
-  await expect(page.getByRole("button", { name: "A1, light tall round hollow" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "A1, light big round hollow" })).toBeVisible();
 });
 
 test("settings, join, and game screens have no WCAG violations", async ({ browser, page }) => {
@@ -220,7 +246,7 @@ test("full asynchronous game reaches a winning line", async ({ browser, page: pa
   await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
 
   // The accepting player is player 0; the inviter is player 1.
-  await selectAndHand(pageB, "light short round hollow");
+  await selectAndHand(pageB, "light small round hollow");
   await expect(pageB.locator(".status")).toContainText("Waiting for");
 
   await pageA.reload();
@@ -245,15 +271,15 @@ test("full asynchronous game reaches a winning line", async ({ browser, page: pa
   // Player 1 places the opening piece and hands a dark piece to player 0.
   await pageA.getByRole("button", { name: "Refresh" }).click();
   await expect(pageA.locator(".status")).toContainText("Your turn");
-  await moveA("A2", "dark tall round hollow");
+  await moveA("A2", "dark big round hollow");
 
   // Player 0 starts building a dark line along row 1.
-  await moveB("A1", "light tall square solid");
-  await moveA("B2", "dark tall round solid");
-  await moveB("B1", "dark short square hollow");
-  await moveA("C2", "dark tall square hollow");
-  await moveB("C1", "light tall round solid");
-  await moveA("D2", "dark tall square solid");
+  await moveB("A1", "light big square solid");
+  await moveA("B2", "dark big round solid");
+  await moveB("B1", "dark small square hollow");
+  await moveA("C2", "dark big square hollow");
+  await moveB("C1", "light big round solid");
+  await moveA("D2", "dark big square solid");
   await pageB.getByRole("button", { name: "Refresh" }).click();
   await expect(pageB.locator(".status")).toContainText("Your turn");
   await pageB.getByRole("button", { name: "D1, empty" }).click();

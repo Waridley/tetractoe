@@ -1,16 +1,16 @@
-export const ATTRIBUTES = ["color", "height", "shape", "fill"] as const;
+export const ATTRIBUTES = ["color", "size", "shape", "fill"] as const;
 export type Attribute = (typeof ATTRIBUTES)[number];
 
 export const ATTRIBUTE_BITS: Record<Attribute, number> = {
   color: 0,
-  height: 1,
+  size: 1,
   shape: 2,
   fill: 3,
 };
 
 export const ATTRIBUTE_VALUES: Record<Attribute, [string, string]> = {
   color: ["light", "dark"],
-  height: ["short", "tall"],
+  size: ["small", "big"],
   shape: ["round", "square"],
   fill: ["hollow", "solid"],
 };

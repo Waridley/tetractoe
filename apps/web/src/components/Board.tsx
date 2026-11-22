@@ -50,7 +50,7 @@ export function Board({ state, viewMode, onPlace, disabled, pendingPlacement, sh
             const piece = state.board[index];
             const displayedPiece = piece ?? (pendingPlacement === index ? state.currentPiece : null);
             const occupied = piece !== null;
-            const canPlace = !occupied && state.currentPiece !== null && pendingPlacement === null && !disabled;
+            const canPlace = !occupied && state.currentPiece !== null && !disabled;
             const label = `${squareName(index)}, ${displayedPiece !== null ? pieceDescription(displayedPiece) : "empty"}`;
 
             return (

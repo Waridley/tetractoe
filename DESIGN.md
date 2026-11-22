@@ -13,7 +13,7 @@ Tetralattice is a two-player, asynchronous abstract strategy game inspired by th
 The game uses a 4×4 board and 16 unique pieces. Each piece has four binary attributes:
 
 - light / dark
-- tall / short
+- big / small
 - round / square
 - hollow / solid
 
@@ -73,7 +73,7 @@ Each piece is a 4-bit value. All 16 combinations are present exactly once:
 
 ```
 bit 0: color   0 = light, 1 = dark
-bit 1: height  0 = short, 1 = tall
+bit 1: size    0 = small, 1 = big
 bit 2: shape   0 = round, 1 = square
 bit 3: fill    0 = hollow, 1 = solid
 ```
@@ -334,10 +334,9 @@ The board is a real DOM grid of 16 `<button>` elements. No canvas is used for th
 
 Both views use the same DOM buttons, labels, and keyboard behavior. Decorative 3D layers are `aria-hidden`.
 
-The 2D view must encode height redundantly because top-down rendering hides it:
+The 2D view must encode size redundantly:
 
-- shadow length or ring thickness,
-- an optional `T`/`S` badge,
+- the actual painted diameter of the piece,
 - the full attribute description in the accessible label.
 
 The 3D view is optional and never required to play.
@@ -365,7 +364,7 @@ Accessibility is a primary requirement, not a polish step.
 - Never rely on color alone:
   - color: strong outlines and optional text badges,
   - shape: circle vs square,
-  - height: 3D form in 3D view; shadow/ring/badge in 2D,
+  - size: actual piece diameter in 2D and 3D,
   - hollow/solid: visible hole.
 - Use vector shapes and strokes that scale cleanly; avoid thin lines.
 
@@ -373,7 +372,7 @@ Accessibility is a primary requirement, not a polish step.
 
 - `role="grid"` with rows and gridcells.
 - Arrow-key navigation; roving tabindex.
-- Each cell announces coordinates and contents, e.g. “C2, tall round dark solid.”
+- Each cell announces coordinates and contents, e.g. “C2, big round dark solid.”
 - The piece tray is a list of buttons with full attribute descriptions.
 - A live region announces turns, placements, handoffs, wins, and errors.
 - A “Describe board” view gives the full board as text, row by row and diagonal by diagonal.

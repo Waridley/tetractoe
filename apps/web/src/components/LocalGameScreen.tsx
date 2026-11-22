@@ -32,9 +32,9 @@ function localStatus(state: GameState, pendingPlacement: number | null, selected
     return `Player ${player}'s turn. Place the handed piece on an empty square.`;
   }
   if (selectedPiece !== null) {
-    return `Player ${player}'s turn. Piece placed at ${squareName(pendingPlacement)}. Press the selected piece again to hand it to Player ${opponent}.`;
+    return `Player ${player}'s turn. Piece placed at ${squareName(pendingPlacement)}; you can move it to another empty square. Press the selected piece again to hand it to Player ${opponent}.`;
   }
-  return `Player ${player}'s turn. Piece placed at ${squareName(pendingPlacement)}. Select a piece, then press it again to hand it to Player ${opponent}.`;
+  return `Player ${player}'s turn. Piece placed at ${squareName(pendingPlacement)}; you can move it to another empty square. Select a piece, then press it again to hand it to Player ${opponent}.`;
 }
 
 export function LocalGameScreen({ viewMode, showLabels, onBack }: LocalGameScreenProps) {
@@ -56,7 +56,7 @@ export function LocalGameScreen({ viewMode, showLabels, onBack }: LocalGameScree
   }
 
   function handlePlace(index: number) {
-    if (state.currentPiece === null || state.status !== "active" || pendingPlacement !== null) {
+    if (state.currentPiece === null || state.status !== "active") {
       return;
     }
 
@@ -71,7 +71,6 @@ export function LocalGameScreen({ viewMode, showLabels, onBack }: LocalGameScree
     }
 
     setPendingPlacement(index);
-    setSelectedPiece(null);
     setHint(null);
   }
 

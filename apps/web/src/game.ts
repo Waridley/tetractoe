@@ -159,9 +159,9 @@ export function statusText(
       return `Your turn. Place the handed piece on an empty square.`;
     }
     if (selectedPiece !== null) {
-      return `Your turn. Piece placed at ${squareName(pendingPlacement)}. Press the selected piece again to hand it to ${peerName}.`;
+      return `Your turn. Piece placed at ${squareName(pendingPlacement)}; you can move it to another empty square. Press the selected piece again to hand it to ${peerName}.`;
     }
-    return `Your turn. Piece placed at ${squareName(pendingPlacement)}. Select a piece, then press it again to hand it to ${peerName}.`;
+    return `Your turn. Piece placed at ${squareName(pendingPlacement)}; you can move it to another empty square. Select a piece, then press it again to hand it to ${peerName}.`;
   }
 
   return `Waiting for ${peerName}.`;
