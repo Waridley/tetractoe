@@ -166,6 +166,32 @@ export default function App() {
     setBackupStatus("Display name saved.");
   }
 
+  const retryConnection = useCallback(async () => {
+    if (!identity) {
+      return;
+    }
+    try {
+      await ensureSession(identity);
+      setOffline(false);
+      setSessionReady(true);
+      setActionError(null);
+    } catch {
+      setOffline(true);
+    }
+  }, [identity]);
+
+  useEffect(() => {
+    if (!offline || !identity) {
+      return;
+    }
+
+    const timer = window.setInterval(() => {
+      void retryConnection();
+    }, 15000);
+
+    return () => window.clearInterval(timer);
+  }, [identity, offline, retryConnection]);
+
   const createGameWith = useCallback(
     async (contact: Contact) => {
       setBusy(true);
@@ -476,6 +502,7 @@ export default function App() {
           onOpenGame={(gameId, peerName) => setScreen({ type: "game", gameId, peerName })}
           onCreateGame={(contact) => void createGameWith(contact)}
           onPractice={() => setScreen({ type: "practice" })}
+          onRetryConnection={() => void retryConnection()}
         />
       )}
 

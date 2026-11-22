@@ -22,6 +22,7 @@ interface HomeScreenProps {
   onOpenGame: (gameId: string, peerName: string) => void;
   onCreateGame: (contact: Contact) => void;
   onPractice: () => void;
+  onRetryConnection: () => void;
 }
 
 function gameStatus(summary: GameSummary): string {
@@ -42,6 +43,7 @@ export function HomeScreen({
   onOpenGame,
   onCreateGame,
   onPractice,
+  onRetryConnection,
 }: HomeScreenProps) {
   const [games, setGames] = useState<GameSummary[]>([]);
   const [loading, setLoading] = useState(true);
@@ -151,9 +153,12 @@ export function HomeScreen({
   return (
     <main>
       {offline && (
-        <p className="notice" role="status">
-          The relay is unreachable. Local practice still works.
-        </p>
+        <div className="notice" role="status">
+          <p>The relay is unreachable. Local practice still works.</p>
+          <button type="button" onClick={onRetryConnection}>
+            Retry relay connection
+          </button>
+        </div>
       )}
 
       <section aria-labelledby="games-heading">
