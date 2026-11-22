@@ -55,7 +55,24 @@ npm run typecheck
 npm run build
 ```
 
-The Playwright suite starts/reuses the relay and web dev server, then tests the invite flow, asynchronous sync, local win detection, and WCAG checks with axe-core.
+The Playwright suite starts/reuses the relay and web dev server, then tests the invite flow, asynchronous sync, a full game to a winning line, keyboard play, narrow-screen scaling, rematches, and WCAG checks with axe-core.
+
+## Configuration
+
+`.env.example` lists the relay settings:
+
+- `PORT` — relay port, default `3000`
+- `HOST` — bind address, default `127.0.0.1`
+- `DB_PATH` — SQLite file, default `data/tetralattice.db`
+- `WEB_DIST` — built PWA directory, default `../../apps/web/dist`
+- `COOKIE_SECURE` — default `true` in production
+- `NODE_ENV` — set to `production` for CSP and secure cookies
+
+Load it explicitly if desired:
+
+```bash
+node --env-file=.env ./node_modules/.bin/tsx apps/server/src/index.ts
+```
 
 ## Production / Tailnet deployment
 
@@ -91,7 +108,15 @@ The app is then reachable at the MagicDNS name, for example:
 https://x570.gecko-anaconda.ts.net
 ```
 
-On Android, install Tailscale, open that URL in Chrome, and install the PWA. No NAT traversal, port forwarding, cloud hosting, or public DNS is involved.
+A convenience script also builds and configures Serve:
+
+```bash
+./scripts/deploy-tailnet.sh
+```
+
+It expects the relay to already be running, and `sudo` may prompt for the Serve configuration.
+
+On Android, install Tailscale, open that URL in Chrome, then use Chrome’s “Install app” or “Add to Home screen” action. No NAT traversal, port forwarding, cloud hosting, or public DNS is involved.
 
 ### Public access
 
