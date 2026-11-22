@@ -80,16 +80,19 @@ export function HomeScreen({
       setError(null);
       setLoading(false);
 
-      const missing = summaries.filter(
-        (summary) => !contacts.some((contact) => contact.pubkey === summary.peer),
-      );
-      if (missing.length > 0) {
-        const additions: Contact[] = missing.map((summary) => ({
+      const additions = new Map<string, Contact>();
+      for (const summary of summaries) {
+        if (contacts.some((contact) => contact.pubkey === summary.peer)) {
+          continue;
+        }
+        additions.set(summary.peer, {
           pubkey: summary.peer,
           name: summary.peerName,
           fingerprint: summary.fingerprint,
-        }));
-        onContactsChange([...contacts, ...additions]);
+        });
+      }
+      if (additions.size > 0) {
+        onContactsChange([...contacts, ...additions.values()]);
       }
     } catch (caught) {
       setLoading(false);
@@ -141,6 +144,10 @@ export function HomeScreen({
     }
   }
 
+  const waitingCount = games.filter(
+    (summary) => summary.state.status === "active" && summary.state.turn === summary.myIndex,
+  ).length;
+
   return (
     <main>
       {offline && (
@@ -159,6 +166,13 @@ export function HomeScreen({
         )}
         {!loading && games.length === 0 && !error && (
           <p>No games yet. Invite someone below, or start a local practice game.</p>
+        )}
+        {!loading && games.length > 0 && (
+          <p className="notice" role="status" aria-live="polite">
+            {waitingCount === 0
+              ? "No games are waiting for your move."
+              : `${waitingCount} game${waitingCount === 1 ? "" : "s"} waiting for your move.`}
+          </p>
         )}
         <ul className="card-list">
           {games.map((summary) => (

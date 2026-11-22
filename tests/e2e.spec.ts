@@ -104,3 +104,143 @@ test("invite and asynchronous move sync across two clients", async ({ browser, p
   expect(errors).toEqual([]);
   await contextB.close();
 });
+
+test("no document-level horizontal overflow at 320px and 300% scale", async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 320, height: 800 } });
+  const page = await context.newPage();
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
+
+  await page.locator("summary").filter({ hasText: "Accessibility" }).click();
+  await page.locator("#ui-scale").fill("3");
+
+  async function assertNoOverflow() {
+    const metrics = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      clientWidth: document.documentElement.clientWidth,
+    }));
+    expect(metrics.scrollWidth, `scrollWidth ${metrics.scrollWidth} > clientWidth ${metrics.clientWidth}`).toBeLessThanOrEqual(
+      metrics.clientWidth + 1,
+    );
+  }
+
+  await assertNoOverflow();
+  await page.getByRole("button", { name: "Start practice game" }).click();
+  await assertNoOverflow();
+
+  await page.locator("#view-mode").selectOption("3d");
+  await assertNoOverflow();
+  await expect(page.locator(".board")).toHaveClass(/board-3d/);
+
+  await context.close();
+});
+
+test("keyboard navigation and activation complete a practice turn", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Start practice game" }).click();
+
+  const a1 = page.getByRole("button", { name: "A1, empty" });
+  await a1.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("button", { name: "A2, empty" })).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByRole("button", { name: "B2, empty" })).toBeFocused();
+
+  const opening = page.getByRole("button", { name: "Choose light tall round hollow" });
+  await opening.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".status")).toContainText("Player 2's turn");
+
+  await page.getByRole("button", { name: "A1, empty" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".status")).toContainText("Placement selected at A1");
+
+  const handoff = page.getByRole("button", { name: "Choose dark tall round hollow" });
+  await handoff.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".status")).toContainText("Player 1's turn");
+  await expect(page.getByRole("button", { name: "A1, light tall round hollow" })).toBeVisible();
+});
+
+test("settings, join, and game screens have no WCAG violations", async ({ browser, page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
+
+  await page.locator("summary").filter({ hasText: "Accessibility" }).click();
+  expect(await runAxe(page)).toEqual([]);
+
+  await page.getByRole("button", { name: "Create invite link" }).click();
+  const inviteLink = await page.locator("#invite-link").inputValue();
+
+  const contextB = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const pageB = await contextB.newPage();
+  await pageB.goto(inviteLink);
+  await expect(pageB.getByRole("heading", { name: /^Join / })).toBeVisible();
+  expect(await runAxe(pageB)).toEqual([]);
+
+  await pageB.getByRole("button", { name: "Accept invite and start game" }).click();
+  await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
+  expect(await runAxe(pageB)).toEqual([]);
+
+  await contextB.close();
+});
+
+test("full asynchronous game reaches a winning line", async ({ browser, page: pageA }) => {
+  await pageA.goto("/");
+  await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
+  await pageA.getByRole("button", { name: "Create invite link" }).click();
+  const inviteLink = await pageA.locator("#invite-link").inputValue();
+
+  const contextB = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const pageB = await contextB.newPage();
+  await pageB.goto(inviteLink);
+  await pageB.getByRole("button", { name: "Accept invite and start game" }).click();
+  await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
+
+  // The accepting player is player 0; the inviter is player 1.
+  await pageB.getByRole("button", { name: "Choose light short round hollow" }).click();
+  await expect(pageB.locator(".status")).toContainText("Waiting for");
+
+  await pageA.reload();
+  await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
+  await pageA.getByRole("button", { name: /^Game with / }).first().click();
+  await expect(pageA.getByRole("heading", { name: /^Game with / })).toBeVisible();
+
+  async function moveA(place: string, handoff: string) {
+    await pageA.getByRole("button", { name: `${place}, empty` }).click();
+    await pageA.getByRole("button", { name: `Choose ${handoff}` }).click();
+    await expect(pageA.locator(".status")).toContainText("Waiting for");
+  }
+
+  async function moveB(place: string, handoff: string) {
+    await pageB.getByRole("button", { name: "Refresh" }).click();
+    await expect(pageB.locator(".status")).toContainText("Your turn");
+    await pageB.getByRole("button", { name: `${place}, empty` }).click();
+    await pageB.getByRole("button", { name: `Choose ${handoff}` }).click();
+    await expect(pageB.locator(".status")).toContainText("Waiting for");
+  }
+
+  // Player 1 places the opening piece and hands a dark piece to player 0.
+  await pageA.getByRole("button", { name: "Refresh" }).click();
+  await expect(pageA.locator(".status")).toContainText("Your turn");
+  await moveA("A2", "dark tall round hollow");
+
+  // Player 0 starts building a dark line along row 1.
+  await moveB("A1", "light tall square solid");
+  await moveA("B2", "dark tall round solid");
+  await moveB("B1", "dark short square hollow");
+  await moveA("C2", "dark tall square hollow");
+  await moveB("C1", "light tall round solid");
+  await moveA("D2", "dark tall square solid");
+  await pageB.getByRole("button", { name: "Refresh" }).click();
+  await expect(pageB.locator(".status")).toContainText("Your turn");
+  await pageB.getByRole("button", { name: "D1, empty" }).click();
+
+  await expect(pageB.locator(".status")).toContainText("You win with a color line at A1, B1, C1, D1");
+  await expect(pageB.getByRole("button", { name: "Rematch" })).toBeVisible();
+
+  await pageA.getByRole("button", { name: "Refresh" }).click();
+  await expect(pageA.locator(".status")).toContainText("wins with a color line at A1, B1, C1, D1");
+
+  await contextB.close();
+});

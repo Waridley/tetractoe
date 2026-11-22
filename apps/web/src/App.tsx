@@ -182,6 +182,19 @@ export default function App() {
     [],
   );
 
+  const createRematch = useCallback(async (peerPubkey: string, peerName: string) => {
+    setBusy(true);
+    setActionError(null);
+    try {
+      const game = await createGame(peerPubkey);
+      setScreen({ type: "game", gameId: game.id, peerName });
+    } catch (caught) {
+      setActionError(caught instanceof Error ? caught.message : "Could not create a rematch.");
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+
   function exportBackup() {
     if (!identity) {
       return;
@@ -476,12 +489,14 @@ export default function App() {
 
       {screen.type === "game" && (
         <RemoteGameScreen
+          key={screen.gameId}
           identity={identity}
           gameId={screen.gameId}
           peerName={screen.peerName}
           viewMode={settings.viewMode}
           showLabels={settings.showLabels}
           onBack={() => setScreen({ type: "home" })}
+          onRematch={(peerPubkey, peerName) => void createRematch(peerPubkey, peerName)}
         />
       )}
 

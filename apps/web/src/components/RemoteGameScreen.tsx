@@ -21,6 +21,7 @@ interface RemoteGameScreenProps {
   viewMode: "2d" | "3d";
   showLabels: boolean;
   onBack: () => void;
+  onRematch: (peerPubkey: string, peerName: string) => void;
 }
 
 export function RemoteGameScreen({
@@ -30,6 +31,7 @@ export function RemoteGameScreen({
   viewMode,
   showLabels,
   onBack,
+  onRematch,
 }: RemoteGameScreenProps) {
   const [game, setGame] = useState<GameMeta | null>(null);
   const [state, setState] = useState<GameState | null>(null);
@@ -195,6 +197,11 @@ export function RemoteGameScreen({
         <button type="button" className="secondary" onClick={() => void refresh()}>
           Refresh
         </button>
+        {peerPubkey && state.status !== "active" && (
+          <button type="button" onClick={() => onRematch(peerPubkey, peerName)}>
+            Rematch
+          </button>
+        )}
       </div>
 
       {message && (

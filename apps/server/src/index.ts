@@ -23,6 +23,38 @@ const SESSION_TTL = 1000 * 60 * 60 * 24 * 30;
 const NONCE_TTL = 1000 * 60 * 5;
 
 const nonces = new Map<string, { pubkey: string; expires: number }>();
+const rateBuckets = new Map<string, { count: number; reset: number }>();
+
+function rateLimit(request: FastifyRequest, bucket: string, limit: number, windowMs = 60_000): boolean {
+  const key = `${request.ip}:${bucket}`;
+  const now = Date.now();
+  const current = rateBuckets.get(key);
+  if (!current || current.reset <= now) {
+    rateBuckets.set(key, { count: 1, reset: now + windowMs });
+    return true;
+  }
+  if (current.count >= limit) {
+    return false;
+  }
+  current.count += 1;
+  return true;
+}
+
+const cleanupTimer = setInterval(() => {
+  const now = Date.now();
+  for (const [nonce, record] of nonces) {
+    if (record.expires < now) {
+      nonces.delete(nonce);
+    }
+  }
+  for (const [key, record] of rateBuckets) {
+    if (record.reset < now) {
+      rateBuckets.delete(key);
+    }
+  }
+  db.prepare("DELETE FROM sessions WHERE expires <= ?").run(now);
+}, 60 * 60 * 1000);
+cleanupTimer.unref();
 
 function parsePubkey(value: string): JsonWebKey | null {
   try {
@@ -73,11 +105,14 @@ const envelopeSchema = z.object({
   signature: z.string().min(1).max(500),
 });
 
-app.addHook("onSend", async (_request, reply, payload) => {
+app.addHook("onSend", async (request, reply, payload) => {
   reply.header("X-Content-Type-Options", "nosniff");
   reply.header("Referrer-Policy", "no-referrer");
   reply.header("X-Frame-Options", "DENY");
   reply.header("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  if (request.url.startsWith("/api/")) {
+    reply.header("Cache-Control", "no-store");
+  }
   if (process.env.NODE_ENV === "production") {
     reply.header(
       "Content-Security-Policy",
@@ -98,6 +133,9 @@ app.setErrorHandler((error, _request, reply) => {
 app.get("/api/health", async () => ({ ok: true }));
 
 app.post("/api/auth/challenge", async (request, reply) => {
+  if (!rateLimit(request, "auth", 30)) {
+    return reply.code(429).send({ error: "too many auth attempts" });
+  }
   const body = z.object({ pubkey: z.string().min(1).max(500) }).parse(request.body);
   if (!parsePubkey(body.pubkey)) {
     return reply.code(400).send({ error: "invalid public key" });
@@ -109,6 +147,9 @@ app.post("/api/auth/challenge", async (request, reply) => {
 });
 
 app.post("/api/auth/session", async (request, reply) => {
+  if (!rateLimit(request, "session", 30)) {
+    return reply.code(429).send({ error: "too many auth attempts" });
+  }
   const body = z
     .object({
       pubkey: z.string().min(1).max(500),
@@ -164,6 +205,9 @@ app.post("/api/games", async (request, reply) => {
   const pubkey = requireAuth(request, reply);
   if (!pubkey) {
     return;
+  }
+  if (!rateLimit(request, "create-game", 60)) {
+    return reply.code(429).send({ error: "too many games created" });
   }
 
   const body = z.object({ peerPubkey: z.string().min(1).max(500) }).parse(request.body);
@@ -230,6 +274,9 @@ app.post("/api/games/:id/moves", async (request, reply) => {
   const pubkey = requireAuth(request, reply);
   if (!pubkey) {
     return;
+  }
+  if (!rateLimit(request, "move", 300)) {
+    return reply.code(429).send({ error: "too many moves" });
   }
 
   const params = z.object({ id: z.string().min(1) }).parse(request.params);

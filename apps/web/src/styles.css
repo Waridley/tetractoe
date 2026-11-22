@@ -105,6 +105,11 @@ select {
   cursor: pointer;
 }
 
+button {
+  max-width: 100%;
+  overflow-wrap: break-word;
+}
+
 input[type="text"] {
   cursor: text;
   max-width: 100%;
@@ -505,7 +510,8 @@ p {
 
   .setting-row input[type="range"],
   .setting-row input[type="text"],
-  .setting-row select {
+  .setting-row select,
+  .setting-row button {
     width: 100%;
     min-width: 0;
     max-width: 100%;
