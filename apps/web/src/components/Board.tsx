@@ -48,9 +48,10 @@ export function Board({ state, viewMode, onPlace, disabled, pendingPlacement, sh
           {[0, 1, 2, 3].map((column) => {
             const index = row * 4 + column;
             const piece = state.board[index];
+            const displayedPiece = piece ?? (pendingPlacement === index ? state.currentPiece : null);
             const occupied = piece !== null;
-            const canPlace = !occupied && state.currentPiece !== null && !disabled;
-            const label = `${squareName(index)}, ${occupied ? pieceDescription(piece) : "empty"}`;
+            const canPlace = !occupied && state.currentPiece !== null && pendingPlacement === null && !disabled;
+            const label = `${squareName(index)}, ${displayedPiece !== null ? pieceDescription(displayedPiece) : "empty"}`;
 
             return (
               <div role="gridcell" key={index} className="board-cell">
@@ -70,10 +71,14 @@ export function Board({ state, viewMode, onPlace, disabled, pendingPlacement, sh
                   }}
                   onKeyDown={(event) => handleKeyDown(event, index)}
                 >
-                  {piece !== null ? <PieceIcon piece={piece} size="2.8rem" /> : <span className="cell-coordinate">{squareName(index)}</span>}
-                  {showLabels && piece !== null && (
+                  {displayedPiece !== null ? (
+                    <PieceIcon piece={displayedPiece} size="2.8rem" />
+                  ) : (
+                    <span className="cell-coordinate">{squareName(index)}</span>
+                  )}
+                  {showLabels && displayedPiece !== null && (
                     <span className="piece-labels" aria-hidden="true">
-                      {pieceDescription(piece)}
+                      {pieceDescription(displayedPiece)}
                     </span>
                   )}
                 </button>

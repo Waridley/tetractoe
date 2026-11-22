@@ -39,6 +39,7 @@ export function RemoteGameScreen({
   const [peerPubkey, setPeerPubkey] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [pendingPlacement, setPendingPlacement] = useState<number | null>(null);
+  const [selectedPiece, setSelectedPiece] = useState<number | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -51,13 +52,14 @@ export function RemoteGameScreen({
     setState(loaded.state);
     setLatestEnvelope(loaded.latestEnvelope);
     setPendingPlacement(null);
+    setSelectedPiece(null);
   }, [gameId, identity]);
 
   useEffect(() => {
     let cancelled = false;
 
     async function tick() {
-      if (busy || pendingPlacement !== null) {
+      if (busy || pendingPlacement !== null || selectedPiece !== null) {
         return;
       }
       try {
@@ -83,7 +85,7 @@ export function RemoteGameScreen({
       window.clearInterval(timer);
       window.removeEventListener("focus", tick);
     };
-  }, [busy, pendingPlacement, refresh]);
+  }, [busy, pendingPlacement, selectedPiece, refresh]);
 
   async function commit(place: number | null, handoff: number | null) {
     if (!game || !state || !peerPubkey || busy) {
@@ -103,6 +105,7 @@ export function RemoteGameScreen({
       setState(next);
       setLatestEnvelope(envelope);
       setPendingPlacement(null);
+      setSelectedPiece(null);
       setMessage("Move sent.");
     } catch (caught) {
       if (caught instanceof ApiError && caught.status === 409) {
@@ -131,26 +134,42 @@ export function RemoteGameScreen({
     const full = boardAfter.every((piece) => piece !== null);
 
     if (winner || full) {
+      setPendingPlacement(index);
       void commit(index, null);
       return;
     }
 
     setPendingPlacement(index);
+    setSelectedPiece(null);
     setMessage(null);
   }
 
   function handleChoose(piece: number) {
-    if (state === null) {
+    if (state === null || state.status !== "active" || busy) {
       return;
     }
+
     if (state.currentPiece === null) {
+      if (selectedPiece !== piece) {
+        setSelectedPiece(piece);
+        setMessage(null);
+        return;
+      }
       void commit(null, piece);
       return;
     }
+
     if (pendingPlacement === null) {
       setMessage("Place the current piece on an empty square first.");
       return;
     }
+
+    if (selectedPiece !== piece) {
+      setSelectedPiece(piece);
+      setMessage(null);
+      return;
+    }
+
     void commit(pendingPlacement, piece);
   }
 
@@ -186,7 +205,9 @@ export function RemoteGameScreen({
   }
 
   const myIndex = playerIndexFor(game, identity.publicKeyId);
-  const status = busy ? "Sending move…" : statusText(state, myIndex, peerName);
+  const status = busy
+    ? "Sending move…"
+    : statusText(state, myIndex, peerName, pendingPlacement, selectedPiece);
 
   return (
     <>
@@ -217,6 +238,7 @@ export function RemoteGameScreen({
         showLabels={showLabels}
         statusText={status}
         pendingPlacement={pendingPlacement}
+        selectedPiece={selectedPiece}
         myTurn={state.turn === myIndex}
         onPlace={handlePlace}
         onChoose={handleChoose}

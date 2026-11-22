@@ -3,6 +3,12 @@ import path from "node:path";
 
 const AXE_PATH = path.resolve("node_modules/axe-core/axe.min.js");
 
+async function selectAndHand(page: import("@playwright/test").Page, description: string) {
+  await page.getByRole("button", { name: `Select ${description}` }).click();
+  await expect(page.getByRole("button", { name: `Hand over ${description}` })).toBeVisible();
+  await page.getByRole("button", { name: `Hand over ${description}` }).click();
+}
+
 async function runAxe(page: import("@playwright/test").Page) {
   await page.addScriptTag({ path: AXE_PATH });
   return page.evaluate(async () => {
@@ -42,6 +48,9 @@ test("home and practice have no WCAG violations", async ({ page }) => {
 
   await page.getByRole("button", { name: "Start practice game" }).click();
   expect(await runAxe(page)).toEqual([]);
+
+  await page.getByRole("button", { name: "Select light tall round hollow" }).click();
+  expect(await runAxe(page)).toEqual([]);
 });
 
 test("local practice detects a winning line", async ({ page }) => {
@@ -49,13 +58,13 @@ test("local practice detects a winning line", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
   await page.getByRole("button", { name: "Start practice game" }).click();
 
-  await page.getByRole("button", { name: "Choose light tall round hollow" }).click();
+  await selectAndHand(page, "light tall round hollow");
   await page.getByRole("button", { name: "A1, empty" }).click();
-  await page.getByRole("button", { name: "Choose dark tall round hollow" }).click();
+  await selectAndHand(page, "dark tall round hollow");
   await page.getByRole("button", { name: "B1, empty" }).click();
-  await page.getByRole("button", { name: "Choose light tall square hollow" }).click();
+  await selectAndHand(page, "light tall square hollow");
   await page.getByRole("button", { name: "C1, empty" }).click();
-  await page.getByRole("button", { name: "Choose dark tall square hollow" }).click();
+  await selectAndHand(page, "dark tall square hollow");
   await page.getByRole("button", { name: "D1, empty" }).click();
 
   await expect(page.locator(".status")).toContainText("Player 1 wins with a height line");
@@ -81,7 +90,7 @@ test("invite and asynchronous move sync across two clients", async ({ browser, p
   await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
 
   // The accepting player is player A and opens the game.
-  await pageB.getByRole("button", { name: "Choose light short round hollow" }).click();
+  await selectAndHand(pageB, "light short round hollow");
   await expect(pageB.locator(".status")).toContainText("Waiting for");
 
   // The inviter reloads and opens the game.
@@ -94,7 +103,7 @@ test("invite and asynchronous move sync across two clients", async ({ browser, p
 
   // Inviter places the handed piece and hands one back.
   await pageA.getByRole("button", { name: "A1, empty" }).click();
-  await pageA.getByRole("button", { name: /^Choose / }).first().click();
+  await selectAndHand(pageA, "dark short round hollow");
   await expect(pageA.locator(".status")).toContainText("Waiting for");
 
   // Acceptor refreshes and should now see their turn.
@@ -128,6 +137,9 @@ test("no document-level horizontal overflow at 320px and 300% scale", async ({ b
   await page.getByRole("button", { name: "Start practice game" }).click();
   await assertNoOverflow();
 
+  await page.getByRole("button", { name: "Select light tall round hollow" }).click();
+  await assertNoOverflow();
+
   await page.locator("#view-mode").selectOption("3d");
   await assertNoOverflow();
   await expect(page.locator(".board")).toHaveClass(/board-3d/);
@@ -146,17 +158,22 @@ test("keyboard navigation and activation complete a practice turn", async ({ pag
   await page.keyboard.press("ArrowDown");
   await expect(page.getByRole("button", { name: "B2, empty" })).toBeFocused();
 
-  const opening = page.getByRole("button", { name: "Choose light tall round hollow" });
+  const opening = page.getByRole("button", { name: "Select light tall round hollow" });
   await opening.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".piece-tooltip")).toContainText("light tall round hollow");
   await page.keyboard.press("Enter");
   await expect(page.locator(".status")).toContainText("Player 2's turn");
 
   await page.getByRole("button", { name: "A1, empty" }).focus();
   await page.keyboard.press("Enter");
-  await expect(page.locator(".status")).toContainText("Placement selected at A1");
+  await expect(page.locator(".status")).toContainText("Piece placed at A1");
+  await expect(page.getByRole("button", { name: "A1, light tall round hollow" })).toBeVisible();
 
-  const handoff = page.getByRole("button", { name: "Choose dark tall round hollow" });
+  const handoff = page.getByRole("button", { name: "Select dark tall round hollow" });
   await handoff.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".piece-tooltip")).toContainText("dark tall round hollow");
   await page.keyboard.press("Enter");
   await expect(page.locator(".status")).toContainText("Player 1's turn");
   await expect(page.getByRole("button", { name: "A1, light tall round hollow" })).toBeVisible();
@@ -203,7 +220,7 @@ test("full asynchronous game reaches a winning line", async ({ browser, page: pa
   await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
 
   // The accepting player is player 0; the inviter is player 1.
-  await pageB.getByRole("button", { name: "Choose light short round hollow" }).click();
+  await selectAndHand(pageB, "light short round hollow");
   await expect(pageB.locator(".status")).toContainText("Waiting for");
 
   await pageA.reload();
@@ -213,7 +230,7 @@ test("full asynchronous game reaches a winning line", async ({ browser, page: pa
 
   async function moveA(place: string, handoff: string) {
     await pageA.getByRole("button", { name: `${place}, empty` }).click();
-    await pageA.getByRole("button", { name: `Choose ${handoff}` }).click();
+    await selectAndHand(pageA, handoff);
     await expect(pageA.locator(".status")).toContainText("Waiting for");
   }
 
@@ -221,7 +238,7 @@ test("full asynchronous game reaches a winning line", async ({ browser, page: pa
     await pageB.getByRole("button", { name: "Refresh" }).click();
     await expect(pageB.locator(".status")).toContainText("Your turn");
     await pageB.getByRole("button", { name: `${place}, empty` }).click();
-    await pageB.getByRole("button", { name: `Choose ${handoff}` }).click();
+    await selectAndHand(pageB, handoff);
     await expect(pageB.locator(".status")).toContainText("Waiting for");
   }
 

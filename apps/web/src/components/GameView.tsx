@@ -1,4 +1,4 @@
-import { describeBoard, pieceDescription } from "@tetralattice/rules";
+import { describeBoard, pieceDescription, squareName } from "@tetralattice/rules";
 import type { GameState } from "@tetralattice/rules";
 import { Board } from "./Board";
 import { Tray } from "./Tray";
@@ -11,6 +11,7 @@ interface GameViewProps {
   showLabels: boolean;
   statusText: string;
   pendingPlacement: number | null;
+  selectedPiece: number | null;
   myTurn: boolean;
   onPlace: (index: number) => void;
   onChoose: (piece: number) => void;
@@ -24,6 +25,7 @@ export function GameView({
   showLabels,
   statusText,
   pendingPlacement,
+  selectedPiece,
   myTurn,
   onPlace,
   onChoose,
@@ -46,14 +48,22 @@ export function GameView({
             state={state}
             viewMode={viewMode}
             onPlace={onPlace}
-            disabled={busy || !active || state.currentPiece === null || !myTurn}
+            disabled={busy || !active || state.currentPiece === null || !myTurn || pendingPlacement !== null}
             pendingPlacement={pendingPlacement}
             showLabels={showLabels}
           />
         </div>
 
         <div className="side-panel">
-          <h3>{!active ? "Game over" : myTurn ? "Current piece to place" : "Piece handed to the opponent"}</h3>
+          <h3>
+            {!active
+              ? "Game over"
+              : pendingPlacement !== null
+                ? `Placed piece at ${squareName(pendingPlacement)}`
+                : myTurn
+                  ? "Current piece to place"
+                  : "Piece handed to the opponent"}
+          </h3>
           {state.currentPiece !== null ? (
             <div className="current-piece">
               <PieceIcon piece={state.currentPiece} size="3rem" />
@@ -69,11 +79,17 @@ export function GameView({
               : !myTurn
                 ? "Available pieces"
                 : state.currentPiece === null
-                  ? "Choose an opening piece"
-                  : "Choose a piece to hand over"}
+                  ? "Select an opening piece"
+                  : "Select a piece to hand over"}
           </h3>
+          {selectedPiece !== null && (
+            <div className="piece-tooltip" role="status" aria-live="polite">
+              {pieceDescription(selectedPiece)}
+            </div>
+          )}
           <Tray
             remaining={state.remaining}
+            selected={selectedPiece}
             onChoose={onChoose}
             disabled={trayDisabled}
             label="Pieces available to hand to the opponent"
@@ -82,8 +98,11 @@ export function GameView({
           {myTurn && state.currentPiece !== null && pendingPlacement === null && active && (
             <p className="hint">Place the current piece on an empty square first.</p>
           )}
-          {myTurn && pendingPlacement !== null && active && (
-            <p className="hint">Placement selected. Now choose the piece to hand over.</p>
+          {myTurn && pendingPlacement !== null && selectedPiece === null && active && (
+            <p className="hint">Select a piece, then press it again to hand it over.</p>
+          )}
+          {myTurn && pendingPlacement !== null && selectedPiece !== null && active && (
+            <p className="hint">Press the selected piece again to hand it over.</p>
           )}
         </div>
       </div>

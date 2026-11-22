@@ -9,7 +9,7 @@ interface LocalGameScreenProps {
   onBack: () => void;
 }
 
-function localStatus(state: GameState, pendingPlacement: number | null): string {
+function localStatus(state: GameState, pendingPlacement: number | null, selectedPiece: number | null): string {
   if (state.status === "won") {
     const winner = state.turn + 1;
     const line = state.winnerLine?.map(squareName).join(", ") ?? "";
@@ -23,17 +23,24 @@ function localStatus(state: GameState, pendingPlacement: number | null): string 
   const opponent = state.turn === 0 ? 2 : 1;
 
   if (state.currentPiece === null) {
-    return `Player ${player}'s turn. Choose an opening piece for Player ${opponent}.`;
+    if (selectedPiece !== null) {
+      return `Player ${player}'s turn. Press the selected piece again to hand it to Player ${opponent}.`;
+    }
+    return `Player ${player}'s turn. Select an opening piece for Player ${opponent}, then press it again to hand it over.`;
   }
-  if (pendingPlacement !== null) {
-    return `Player ${player}'s turn. Placement selected at ${squareName(pendingPlacement)}. Choose a piece to hand to Player ${opponent}.`;
+  if (pendingPlacement === null) {
+    return `Player ${player}'s turn. Place the handed piece on an empty square.`;
   }
-  return `Player ${player}'s turn. Place the handed piece, then choose a piece for Player ${opponent}.`;
+  if (selectedPiece !== null) {
+    return `Player ${player}'s turn. Piece placed at ${squareName(pendingPlacement)}. Press the selected piece again to hand it to Player ${opponent}.`;
+  }
+  return `Player ${player}'s turn. Piece placed at ${squareName(pendingPlacement)}. Select a piece, then press it again to hand it to Player ${opponent}.`;
 }
 
 export function LocalGameScreen({ viewMode, showLabels, onBack }: LocalGameScreenProps) {
   const [state, setState] = useState<GameState>(() => createInitialState());
   const [pendingPlacement, setPendingPlacement] = useState<number | null>(null);
+  const [selectedPiece, setSelectedPiece] = useState<number | null>(null);
   const [hint, setHint] = useState<string | null>(null);
 
   function commit(place: number | null, handoff: number | null) {
@@ -41,6 +48,7 @@ export function LocalGameScreen({ viewMode, showLabels, onBack }: LocalGameScree
       const next = applyMove(state, { place, handoff });
       setState(next);
       setPendingPlacement(null);
+      setSelectedPiece(null);
       setHint(null);
     } catch (error) {
       setHint(error instanceof Error ? error.message : "That move is not legal.");
@@ -63,18 +71,36 @@ export function LocalGameScreen({ viewMode, showLabels, onBack }: LocalGameScree
     }
 
     setPendingPlacement(index);
+    setSelectedPiece(null);
     setHint(null);
   }
 
   function handleChoose(piece: number) {
+    if (state.status !== "active") {
+      return;
+    }
+
     if (state.currentPiece === null) {
+      if (selectedPiece !== piece) {
+        setSelectedPiece(piece);
+        setHint(null);
+        return;
+      }
       commit(null, piece);
       return;
     }
+
     if (pendingPlacement === null) {
       setHint("Place the current piece on an empty square first.");
       return;
     }
+
+    if (selectedPiece !== piece) {
+      setSelectedPiece(piece);
+      setHint(null);
+      return;
+    }
+
     commit(pendingPlacement, piece);
   }
 
@@ -90,6 +116,7 @@ export function LocalGameScreen({ viewMode, showLabels, onBack }: LocalGameScree
           onClick={() => {
             setState(createInitialState());
             setPendingPlacement(null);
+            setSelectedPiece(null);
             setHint(null);
           }}
         >
@@ -108,8 +135,9 @@ export function LocalGameScreen({ viewMode, showLabels, onBack }: LocalGameScree
         state={state}
         viewMode={viewMode}
         showLabels={showLabels}
-        statusText={localStatus(state, pendingPlacement)}
+        statusText={localStatus(state, pendingPlacement, selectedPiece)}
         pendingPlacement={pendingPlacement}
+        selectedPiece={selectedPiece}
         myTurn={state.status === "active"}
         onPlace={handlePlace}
         onChoose={handleChoose}

@@ -128,7 +128,13 @@ export function applyAction(state: GameState, place: number | null, handoff: num
   return applyMove(state, { place, handoff });
 }
 
-export function statusText(state: GameState, myIndex: 0 | 1, peerName: string): string {
+export function statusText(
+  state: GameState,
+  myIndex: 0 | 1,
+  peerName: string,
+  pendingPlacement: number | null,
+  selectedPiece: number | null,
+): string {
   if (state.status === "won") {
     const winner = state.turn === myIndex ? "You" : peerName;
     const verb = state.turn === myIndex ? "win" : "wins";
@@ -144,9 +150,18 @@ export function statusText(state: GameState, myIndex: 0 | 1, peerName: string): 
 
   if (myTurn) {
     if (state.currentPiece === null) {
-      return `Your turn. Choose an opening piece for ${peerName}.`;
+      if (selectedPiece !== null) {
+        return `Your turn. Press the selected piece again to hand it to ${peerName}.`;
+      }
+      return `Your turn. Select an opening piece for ${peerName}, then press it again to hand it over.`;
     }
-    return `Your turn. Place the handed piece, then choose a piece for ${peerName}.`;
+    if (pendingPlacement === null) {
+      return `Your turn. Place the handed piece on an empty square.`;
+    }
+    if (selectedPiece !== null) {
+      return `Your turn. Piece placed at ${squareName(pendingPlacement)}. Press the selected piece again to hand it to ${peerName}.`;
+    }
+    return `Your turn. Piece placed at ${squareName(pendingPlacement)}. Select a piece, then press it again to hand it to ${peerName}.`;
   }
 
   return `Waiting for ${peerName}.`;
