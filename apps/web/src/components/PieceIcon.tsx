@@ -7,7 +7,7 @@ export function PieceIcon({ piece, size = "2.5rem" }: { piece: number; size?: st
   const hollow = !pieceAttribute(piece, "fill");
 
   const fill = dark ? "var(--piece-dark)" : "var(--piece-light)";
-  const outline = "var(--piece-outline)";
+  const outline = dark ? "var(--piece-dark-outline)" : "var(--piece-light-outline)";
   const shadow = "var(--piece-shadow)";
   const strokeWidth = tall ? 6 : 3;
 
@@ -41,7 +41,7 @@ export function PieceIcon({ piece, size = "2.5rem" }: { piece: number; size?: st
             strokeWidth={strokeWidth}
           />
           {hollow && (
-            <rect x="40" y="30" width="20" height="20" rx="4" fill="none" stroke={outline} strokeWidth="3" />
+            <circle cx="50" cy="46" r="11" fill="none" stroke={outline} strokeWidth="3" />
           )}
         </>
       ) : (
