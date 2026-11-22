@@ -355,6 +355,9 @@ export default function App() {
 
   return (
     <div className="app">
+      <a className="skip-link" href="#main-content">
+        Skip to main content
+      </a>
       <header className="app-header">
         <h1>Tetralattice</h1>
         <p className="identity">
@@ -481,13 +484,14 @@ export default function App() {
         </details>
       </header>
 
-      {actionError && (
-        <p className="alert" role="alert">
-          {actionError}
-        </p>
-      )}
+      <main id="main-content" tabIndex={-1}>
+        {actionError && (
+          <p className="alert" role="alert">
+            {actionError}
+          </p>
+        )}
 
-      {screen.type === "home" && !sessionReady && (
+        {screen.type === "home" && !sessionReady && (
         <p role="status" aria-live="polite">
           Connecting to the relay…
         </p>
@@ -539,6 +543,7 @@ export default function App() {
           }}
         />
       )}
+      </main>
     </div>
   );
 }

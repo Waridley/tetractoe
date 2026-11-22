@@ -10,7 +10,7 @@ interface JoinScreenProps {
 
 export function JoinScreen({ invite, busy, error, onAccept, onCancel }: JoinScreenProps) {
   return (
-    <main>
+    <div>
       <section className="join-card" aria-labelledby="join-heading">
         <h2 id="join-heading">Join {invite.name}</h2>
         <p>
@@ -36,6 +36,6 @@ export function JoinScreen({ invite, busy, error, onAccept, onCancel }: JoinScre
           </button>
         </div>
       </section>
-    </main>
+    </div>
   );
 }

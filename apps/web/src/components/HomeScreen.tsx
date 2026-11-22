@@ -163,7 +163,7 @@ export function HomeScreen({
   ).length;
 
   return (
-    <main>
+    <div>
       {offline && (
         <div className="notice" role="status">
           <p>The relay is unreachable. Local practice still works.</p>
@@ -265,6 +265,6 @@ export function HomeScreen({
           Start practice game
         </button>
       </section>
-    </main>
+    </div>
   );
 }
