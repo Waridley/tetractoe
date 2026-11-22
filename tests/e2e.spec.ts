@@ -169,6 +169,11 @@ test("settings, join, and game screens have no WCAG violations", async ({ browse
   await page.locator("summary").filter({ hasText: "Accessibility" }).click();
   expect(await runAxe(page)).toEqual([]);
 
+  await page.locator("#theme").selectOption("dark");
+  expect(await runAxe(page)).toEqual([]);
+  await page.locator("#theme").selectOption("contrast");
+  expect(await runAxe(page)).toEqual([]);
+
   await page.getByRole("button", { name: "Create invite link" }).click();
   const inviteLink = await page.locator("#invite-link").inputValue();
 
