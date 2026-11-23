@@ -11,11 +11,11 @@ export function PieceIcon({ piece, size = "2.5rem" }: { piece: number; size?: st
   const shadow = "var(--piece-shadow)";
   const strokeWidth = big ? 5 : 3;
 
-  const shapeSize = big ? 72 : 52;
+  const shapeSize = big ? 80 : 46;
   const shapeStart = (100 - shapeSize) / 2;
-  const radius = big ? 38 : 26;
-  const holeRadius = big ? 14 : 10;
-  const shadowY = square ? shapeStart + shapeSize + 5 : 50 + radius + 5;
+  const radius = big ? 40 : 23;
+  const holeRadius = big ? 16 : 9;
+  const shadowY = square ? shapeStart + shapeSize + 3 : 50 + radius + 3;
 
   return (
     <svg

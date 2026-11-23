@@ -114,6 +114,37 @@ test("piece pool is a board-sized 4x4 grid with used pieces disabled", async ({ 
   await expect(poolButtons).toHaveCount(16);
 });
 
+test("big pieces are at least 50% larger than small pieces", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Start practice game" }).click();
+
+  const diameters = await page.evaluate(() => {
+    const measure = (label: string) => {
+      const button = [...document.querySelectorAll(".tray .piece-button")].find(
+        (candidate) => candidate.getAttribute("aria-label") === label,
+      );
+      if (!button) {
+        throw new Error(`Piece not found: ${label}`);
+      }
+      const shape = button.querySelector("svg circle, svg rect");
+      if (!shape) {
+        throw new Error(`Shape not found: ${label}`);
+      }
+      return shape.getBoundingClientRect().width;
+    };
+
+    return {
+      bigRound: measure("Select light big round hollow"),
+      smallRound: measure("Select light small round hollow"),
+      bigSquare: measure("Select light big square hollow"),
+      smallSquare: measure("Select light small square hollow"),
+    };
+  });
+
+  expect(diameters.bigRound).toBeGreaterThanOrEqual(diameters.smallRound * 1.5);
+  expect(diameters.bigSquare).toBeGreaterThanOrEqual(diameters.smallSquare * 1.5);
+});
+
 test("pending placement can be moved before handoff", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Start practice game" }).click();
