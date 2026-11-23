@@ -71,11 +71,7 @@ export function Board({ state, viewMode, onPlace, disabled, pendingPlacement, sh
                   }}
                   onKeyDown={(event) => handleKeyDown(event, index)}
                 >
-                  {displayedPiece !== null ? (
-                    <PieceIcon piece={displayedPiece} size="2.8rem" />
-                  ) : (
-                    <span className="cell-coordinate">{squareName(index)}</span>
-                  )}
+                  {displayedPiece !== null && <PieceIcon piece={displayedPiece} size="2.8rem" />}
                   {showLabels && displayedPiece !== null && (
                     <span className="piece-labels" aria-hidden="true">
                       {pieceDescription(displayedPiece)}

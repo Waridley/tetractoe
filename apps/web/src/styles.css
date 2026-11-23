@@ -393,12 +393,6 @@ p {
   box-shadow: 0 0 0 3px var(--accent);
 }
 
-.cell-coordinate {
-  color: var(--muted);
-  font-size: 0.8rem;
-  font-weight: 600;
-}
-
 .piece-labels {
   position: absolute;
   left: 0.2rem;
@@ -493,6 +487,19 @@ p {
 .piece-button.used .piece-icon {
   opacity: 0.35;
   filter: grayscale(1);
+}
+
+.handoff-button {
+  margin-top: 0.75rem;
+  background: var(--accent);
+  color: var(--accent-fg);
+  border-color: var(--accent);
+  font-weight: 700;
+}
+
+.handoff-button:hover:not(:disabled) {
+  border-color: var(--accent);
+  filter: brightness(1.06);
 }
 
 .piece-tooltip {

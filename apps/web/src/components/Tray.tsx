@@ -4,12 +4,12 @@ import { PieceIcon } from "./PieceIcon";
 interface TrayProps {
   remaining: number[];
   selected: number | null;
-  onChoose: (piece: number) => void;
+  onSelect: (piece: number) => void;
   disabled: boolean;
   label: string;
 }
 
-export function Tray({ remaining, selected, onChoose, disabled, label }: TrayProps) {
+export function Tray({ remaining, selected, onSelect, disabled, label }: TrayProps) {
   const available = new Set(remaining);
   const pieces = Array.from({ length: PIECE_COUNT }, (_, piece) => piece);
 
@@ -19,11 +19,7 @@ export function Tray({ remaining, selected, onChoose, disabled, label }: TrayPro
         const description = pieceDescription(piece);
         const used = !available.has(piece);
         const isSelected = !used && selected === piece;
-        const actionLabel = used
-          ? `Used ${description}`
-          : isSelected
-            ? `Hand over ${description}`
-            : `Select ${description}`;
+        const actionLabel = used ? `Used ${description}` : `Select ${description}`;
 
         return (
           <li key={piece} className="tray-item">
@@ -35,7 +31,7 @@ export function Tray({ remaining, selected, onChoose, disabled, label }: TrayPro
               disabled={used}
               onClick={() => {
                 if (!disabled && !used) {
-                  onChoose(piece);
+                  onSelect(piece);
                 }
               }}
             >

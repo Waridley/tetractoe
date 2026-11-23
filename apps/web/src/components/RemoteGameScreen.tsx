@@ -143,18 +143,24 @@ export function RemoteGameScreen({
     setMessage(null);
   }
 
-  function handleChoose(piece: number) {
+  function handleSelect(piece: number) {
     if (state === null || state.status !== "active" || busy) {
+      return;
+    }
+    if (state.currentPiece !== null && pendingPlacement === null) {
+      return;
+    }
+    setSelectedPiece(piece);
+    setMessage(null);
+  }
+
+  function handleSubmit() {
+    if (state === null || state.status !== "active" || busy || selectedPiece === null) {
       return;
     }
 
     if (state.currentPiece === null) {
-      if (selectedPiece !== piece) {
-        setSelectedPiece(piece);
-        setMessage(null);
-        return;
-      }
-      void commit(null, piece);
+      void commit(null, selectedPiece);
       return;
     }
 
@@ -163,13 +169,7 @@ export function RemoteGameScreen({
       return;
     }
 
-    if (selectedPiece !== piece) {
-      setSelectedPiece(piece);
-      setMessage(null);
-      return;
-    }
-
-    void commit(pendingPlacement, piece);
+    void commit(pendingPlacement, selectedPiece);
   }
 
   if (error) {
@@ -240,7 +240,8 @@ export function RemoteGameScreen({
         selectedPiece={selectedPiece}
         myTurn={state.turn === myIndex}
         onPlace={handlePlace}
-        onChoose={handleChoose}
+        onSelect={handleSelect}
+        onSubmit={handleSubmit}
         busy={busy}
       />
     </>

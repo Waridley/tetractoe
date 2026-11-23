@@ -77,6 +77,8 @@ test("piece pool is a board-sized 4x4 grid with used pieces disabled", async ({ 
   await page.goto("/");
   await page.getByRole("button", { name: "Start practice game" }).click();
 
+  await expect(page.getByRole("button", { name: "A1, empty" })).toHaveText("");
+
   const poolButtons = page.locator(".tray .piece-button");
   await expect(poolButtons).toHaveCount(16);
 
@@ -210,10 +212,20 @@ test("keyboard navigation and activation complete a practice turn", async ({ pag
   await page.keyboard.press("ArrowDown");
   await expect(page.getByRole("button", { name: "B2, empty" })).toBeFocused();
 
+  await expect(page.getByRole("button", { name: "Hand over selected piece" })).toBeDisabled();
+
   const opening = page.getByRole("button", { name: "Select light big round hollow" });
   await opening.focus();
   await page.keyboard.press("Enter");
   await expect(page.locator(".piece-tooltip")).toContainText("light big round hollow");
+
+  // Selecting the piece again does not submit it.
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".status")).toContainText("Player 1's turn");
+
+  const openingSubmit = page.getByRole("button", { name: "Hand over light big round hollow" });
+  await expect(openingSubmit).toBeEnabled();
+  await openingSubmit.focus();
   await page.keyboard.press("Enter");
   await expect(page.locator(".status")).toContainText("Player 2's turn");
 
@@ -226,6 +238,14 @@ test("keyboard navigation and activation complete a practice turn", async ({ pag
   await handoff.focus();
   await page.keyboard.press("Enter");
   await expect(page.locator(".piece-tooltip")).toContainText("dark big round hollow");
+
+  // Selecting the piece again does not submit it.
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".status")).toContainText("Player 2's turn");
+
+  const handoffSubmit = page.getByRole("button", { name: "Hand over dark big round hollow" });
+  await expect(handoffSubmit).toBeEnabled();
+  await handoffSubmit.focus();
   await page.keyboard.press("Enter");
   await expect(page.locator(".status")).toContainText("Player 1's turn");
   await expect(page.getByRole("button", { name: "A1, light big round hollow" })).toBeVisible();

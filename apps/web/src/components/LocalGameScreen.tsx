@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { applyMove, createInitialState, findWinningLine, squareName } from "@tetralattice/rules";
+import { applyMove, createInitialState, findWinningLine, pieceDescription, squareName } from "@tetralattice/rules";
 import type { GameState } from "@tetralattice/rules";
 import { GameView } from "./GameView";
 
@@ -24,17 +24,17 @@ function localStatus(state: GameState, pendingPlacement: number | null, selected
 
   if (state.currentPiece === null) {
     if (selectedPiece !== null) {
-      return `Player ${player}'s turn. Press the selected piece again to hand it to Player ${opponent}.`;
+      return `Player ${player}'s turn. Selected ${pieceDescription(selectedPiece)}. Press Hand over to give it to Player ${opponent}.`;
     }
-    return `Player ${player}'s turn. Select an opening piece for Player ${opponent}, then press it again to hand it over.`;
+    return `Player ${player}'s turn. Select an opening piece for Player ${opponent}, then press Hand over.`;
   }
   if (pendingPlacement === null) {
     return `Player ${player}'s turn. Place the handed piece on an empty square.`;
   }
   if (selectedPiece !== null) {
-    return `Player ${player}'s turn. Piece placed at ${squareName(pendingPlacement)}; you can move it to another empty square. Press the selected piece again to hand it to Player ${opponent}.`;
+    return `Player ${player}'s turn. Piece placed at ${squareName(pendingPlacement)}; you can move it to another empty square. Press Hand over to send ${pieceDescription(selectedPiece)} to Player ${opponent}.`;
   }
-  return `Player ${player}'s turn. Piece placed at ${squareName(pendingPlacement)}; you can move it to another empty square. Select a piece, then press it again to hand it to Player ${opponent}.`;
+  return `Player ${player}'s turn. Piece placed at ${squareName(pendingPlacement)}; you can move it to another empty square. Select a piece, then press Hand over to send it to Player ${opponent}.`;
 }
 
 export function LocalGameScreen({ viewMode, showLabels, onBack }: LocalGameScreenProps) {
@@ -74,18 +74,24 @@ export function LocalGameScreen({ viewMode, showLabels, onBack }: LocalGameScree
     setHint(null);
   }
 
-  function handleChoose(piece: number) {
+  function handleSelect(piece: number) {
     if (state.status !== "active") {
+      return;
+    }
+    if (state.currentPiece !== null && pendingPlacement === null) {
+      return;
+    }
+    setSelectedPiece(piece);
+    setHint(null);
+  }
+
+  function handleSubmit() {
+    if (state.status !== "active" || selectedPiece === null) {
       return;
     }
 
     if (state.currentPiece === null) {
-      if (selectedPiece !== piece) {
-        setSelectedPiece(piece);
-        setHint(null);
-        return;
-      }
-      commit(null, piece);
+      commit(null, selectedPiece);
       return;
     }
 
@@ -94,13 +100,7 @@ export function LocalGameScreen({ viewMode, showLabels, onBack }: LocalGameScree
       return;
     }
 
-    if (selectedPiece !== piece) {
-      setSelectedPiece(piece);
-      setHint(null);
-      return;
-    }
-
-    commit(pendingPlacement, piece);
+    commit(pendingPlacement, selectedPiece);
   }
 
   return (
@@ -139,7 +139,8 @@ export function LocalGameScreen({ viewMode, showLabels, onBack }: LocalGameScree
         selectedPiece={selectedPiece}
         myTurn={state.status === "active"}
         onPlace={handlePlace}
-        onChoose={handleChoose}
+        onSelect={handleSelect}
+        onSubmit={handleSubmit}
         busy={false}
       />
     </>

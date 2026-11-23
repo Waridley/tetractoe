@@ -14,7 +14,8 @@ interface GameViewProps {
   selectedPiece: number | null;
   myTurn: boolean;
   onPlace: (index: number) => void;
-  onChoose: (piece: number) => void;
+  onSelect: (piece: number) => void;
+  onSubmit: () => void;
   busy: boolean;
 }
 
@@ -28,12 +29,19 @@ export function GameView({
   selectedPiece,
   myTurn,
   onPlace,
-  onChoose,
+  onSelect,
+  onSubmit,
   busy,
 }: GameViewProps) {
   const active = state.status === "active";
   const trayDisabled =
     busy || !active || !myTurn || (state.currentPiece !== null && pendingPlacement === null);
+  const submitDisabled =
+    busy ||
+    !active ||
+    !myTurn ||
+    selectedPiece === null ||
+    (state.currentPiece !== null && pendingPlacement === null);
 
   return (
     <section className="game" aria-labelledby="game-heading">
@@ -90,10 +98,21 @@ export function GameView({
           <Tray
             remaining={state.remaining}
             selected={selectedPiece}
-            onChoose={onChoose}
+            onSelect={onSelect}
             disabled={trayDisabled}
             label="Piece pool; used pieces are disabled"
           />
+
+          <button
+            type="button"
+            className="handoff-button"
+            disabled={submitDisabled}
+            onClick={onSubmit}
+          >
+            {selectedPiece !== null
+              ? `Hand over ${pieceDescription(selectedPiece)}`
+              : "Hand over selected piece"}
+          </button>
 
           {myTurn && state.currentPiece !== null && pendingPlacement === null && active && (
             <p className="hint">Place the current piece on an empty square first.</p>
@@ -101,13 +120,16 @@ export function GameView({
           {myTurn && pendingPlacement !== null && selectedPiece === null && active && (
             <p className="hint">
               You can move the placed piece to another empty square. Select a piece, then press
-              it again to hand it over.
+              Hand over.
             </p>
           )}
           {myTurn && pendingPlacement !== null && selectedPiece !== null && active && (
             <p className="hint">
-              You can still move the placed piece. Press the selected piece again to hand it over.
+              You can still move the placed piece. Press Hand over when the placement is final.
             </p>
+          )}
+          {myTurn && state.currentPiece === null && selectedPiece !== null && active && (
+            <p className="hint">Press Hand over to give the selected piece to the opponent.</p>
           )}
         </div>
       </div>
