@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { fingerprintFromJwk } from "@tetralattice/crypto";
 import type { GameState } from "@tetralattice/rules";
-import { getGame, getGames, type GameMeta } from "../api";
+import { closeGame, getGame, getGames, type GameMeta } from "../api";
 import { loadGameState, peerPubkeyFor, playerIndexFor } from "../game";
 import { createInvite, inviteUrl } from "../invite";
 import type { Contact, StoredIdentity } from "../storage";
@@ -27,6 +27,14 @@ interface HomeScreenProps {
 }
 
 function gameStatus(summary: GameSummary): string {
+  if (summary.meta.closedAt && summary.state.status === "active") {
+    return "Archived duplicate";
+  }
+  if (summary.state.status === "forfeit") {
+    return summary.state.forfeitBy === summary.myIndex
+      ? `${summary.peerName} won by forfeit`
+      : "You won by forfeit";
+  }
   if (summary.state.status === "won") {
     return summary.state.turn === summary.myIndex ? "You won" : `${summary.peerName} won`;
   }
@@ -66,11 +74,19 @@ export function HomeScreen({
             const detail = await getGame(meta.id);
             const peer = peerPubkeyFor(meta, identity.publicKeyId);
             const { state } = await loadGameState(detail, identity, peer);
+            let gameMeta = meta;
+            if (state.status !== "active" && !gameMeta.closedAt) {
+              try {
+                gameMeta = await closeGame(gameMeta.id);
+              } catch {
+                // The result can still be shown in the log even if metadata update fails.
+              }
+            }
             const myIndex = playerIndexFor(meta, identity.publicKeyId);
             const existing = contacts.find((contact) => contact.pubkey === peer);
             const fingerprint = await fingerprintFromJwk(JSON.parse(peer) as JsonWebKey);
             return {
-              meta,
+              meta: gameMeta,
               state,
               myIndex,
               peer,
@@ -158,8 +174,22 @@ export function HomeScreen({
     }
   }
 
-  const waitingCount = games.filter(
-    (summary) => summary.state.status === "active" && summary.state.turn === summary.myIndex,
+  const activeByPeer = new Map<string, GameSummary>();
+  for (const summary of games) {
+    if (
+      summary.state.status === "active" &&
+      !summary.meta.closedAt &&
+      !activeByPeer.has(summary.peer)
+    ) {
+      activeByPeer.set(summary.peer, summary);
+    }
+  }
+  const activeGames = [...activeByPeer.values()];
+  const completedGames = games.filter(
+    (summary) => summary.state.status !== "active" || summary.meta.closedAt,
+  );
+  const waitingCount = activeGames.filter(
+    (summary) => summary.state.turn === summary.myIndex,
   ).length;
 
   return (
@@ -181,10 +211,14 @@ export function HomeScreen({
             {error}
           </p>
         )}
-        {!loading && games.length === 0 && !error && (
-          <p>No games yet. Invite someone below, or start a local practice game.</p>
+        {!loading && activeGames.length === 0 && !error && (
+          <p>
+            {completedGames.length > 0
+              ? "No active games. Completed games are in the game log below."
+              : "No games yet. Invite someone below, or start a local practice game."}
+          </p>
         )}
-        {!loading && games.length > 0 && (
+        {!loading && activeGames.length > 0 && (
           <p className="notice" role="status" aria-live="polite">
             {waitingCount === 0
               ? "No games are waiting for your move."
@@ -192,7 +226,7 @@ export function HomeScreen({
           </p>
         )}
         <ul className="card-list">
-          {games.map((summary) => (
+          {activeGames.map((summary) => (
             <li key={summary.meta.id}>
               <button
                 type="button"
@@ -209,6 +243,31 @@ export function HomeScreen({
           ))}
         </ul>
       </section>
+
+      <details className="game-log">
+        <summary>Game log ({completedGames.length})</summary>
+        {completedGames.length === 0 ? (
+          <p>No completed games yet.</p>
+        ) : (
+          <ul className="card-list">
+            {completedGames.map((summary) => (
+              <li key={summary.meta.id}>
+                <button
+                  type="button"
+                  className="card"
+                  onClick={() => onOpenGame(summary.meta.id, summary.peerName)}
+                >
+                  <span className="card-title">Game with {summary.peerName}</span>
+                  <span className="card-subtitle">{gameStatus(summary)}</span>
+                  <span className="card-meta">
+                    Ended {new Date(summary.meta.closedAt ?? summary.meta.updatedAt).toLocaleString()}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </details>
 
       <section aria-labelledby="contacts-heading">
         <h2 id="contacts-heading">Contacts</h2>

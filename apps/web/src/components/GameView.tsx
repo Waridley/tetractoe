@@ -17,6 +17,7 @@ interface GameViewProps {
   onSelect: (piece: number) => void;
   onSubmit: () => void;
   busy: boolean;
+  archived?: boolean;
 }
 
 export function GameView({
@@ -32,8 +33,9 @@ export function GameView({
   onSelect,
   onSubmit,
   busy,
+  archived = false,
 }: GameViewProps) {
-  const active = state.status === "active";
+  const active = state.status === "active" && !archived;
   const trayDisabled =
     busy || !active || !myTurn || (state.currentPiece !== null && pendingPlacement === null);
   const submitDisabled =
@@ -64,13 +66,15 @@ export function GameView({
 
         <div className="side-panel">
           <h3>
-            {!active
-              ? "Game over"
-              : pendingPlacement !== null
-                ? `Placed piece at ${squareName(pendingPlacement)}`
-                : myTurn
-                  ? "Current piece to place"
-                  : "Piece handed to the opponent"}
+            {archived
+              ? "Archived game"
+              : !active
+                ? "Game over"
+                : pendingPlacement !== null
+                  ? `Placed piece at ${squareName(pendingPlacement)}`
+                  : myTurn
+                    ? "Current piece to place"
+                    : "Piece handed to the opponent"}
           </h3>
           {state.currentPiece !== null ? (
             <div className="current-piece">
@@ -78,7 +82,13 @@ export function GameView({
               <span>{pieceDescription(state.currentPiece)}</span>
             </div>
           ) : (
-            <p>{active ? "No piece is on the table yet." : "The game is over."}</p>
+            <p>
+              {archived
+                ? "This game was archived because a newer game exists with this player."
+                : active
+                  ? "No piece is on the table yet."
+                  : "The game is over."}
+            </p>
           )}
 
           <h3>

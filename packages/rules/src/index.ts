@@ -18,7 +18,7 @@ export const ATTRIBUTE_VALUES: Record<Attribute, [string, string]> = {
 export const PIECE_COUNT = 16;
 
 export type Player = 0 | 1;
-export type GameStatus = "active" | "won" | "draw";
+export type GameStatus = "active" | "won" | "draw" | "forfeit";
 
 export interface GameState {
   board: Array<number | null>;
@@ -28,12 +28,14 @@ export interface GameState {
   status: GameStatus;
   winnerLine: number[] | null;
   winnerAttribute: Attribute | null;
+  forfeitBy: Player | null;
   seq: number;
 }
 
 export interface Move {
   place: number | null;
   handoff: number | null;
+  forfeitBy?: Player | null;
 }
 
 export const LINES: number[][] = [
@@ -74,6 +76,7 @@ export function createInitialState(seq = 0): GameState {
     status: "active",
     winnerLine: null,
     winnerAttribute: null,
+    forfeitBy: null,
     seq,
   };
 }
@@ -87,6 +90,7 @@ function cloneState(state: GameState): GameState {
     status: state.status,
     winnerLine: state.winnerLine ? [...state.winnerLine] : null,
     winnerAttribute: state.winnerAttribute,
+    forfeitBy: state.forfeitBy ?? null,
     seq: state.seq,
   };
 }
@@ -121,6 +125,21 @@ export function applyMove(state: GameState, move: Move): GameState {
 
   const next = cloneState(state);
   next.seq += 1;
+
+  if (move.forfeitBy !== undefined && move.forfeitBy !== null) {
+    if (move.place !== null || move.handoff !== null) {
+      throw new Error("A forfeit cannot also place or hand off a piece");
+    }
+    if (move.forfeitBy !== 0 && move.forfeitBy !== 1) {
+      throw new Error("Invalid forfeiting player");
+    }
+    next.status = "forfeit";
+    next.forfeitBy = move.forfeitBy;
+    next.currentPiece = null;
+    next.winnerLine = null;
+    next.winnerAttribute = null;
+    return next;
+  }
 
   if (state.currentPiece === null) {
     if (state.seq !== 0 || state.board.some((piece) => piece !== null)) {
@@ -219,6 +238,7 @@ function statesEqual(a: GameState, b: GameState): boolean {
     a.status === b.status &&
     a.currentPiece === b.currentPiece &&
     a.winnerAttribute === b.winnerAttribute &&
+    (a.forfeitBy ?? null) === (b.forfeitBy ?? null) &&
     JSON.stringify(a.board) === JSON.stringify(b.board) &&
     JSON.stringify(a.remaining) === JSON.stringify(b.remaining) &&
     JSON.stringify(a.winnerLine) === JSON.stringify(b.winnerLine)
@@ -232,7 +252,12 @@ export function validateTransition(previous: GameState, next: GameState): boolea
 
   let move: Move;
 
-  if (previous.currentPiece === null) {
+  if (next.status === "forfeit") {
+    if (next.forfeitBy === null || next.forfeitBy === undefined) {
+      return false;
+    }
+    move = { place: null, handoff: null, forfeitBy: next.forfeitBy };
+  } else if (previous.currentPiece === null) {
     if (next.currentPiece === null) {
       return false;
     }

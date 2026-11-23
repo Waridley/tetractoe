@@ -220,18 +220,41 @@ app.post("/api/games", async (request, reply) => {
     return reply.code(400).send({ error: "invalid peer public key" });
   }
 
-  const gameId = randomUUID();
   const gameSalt = randomBase64(32);
+  const gameId = randomUUID();
   const genesis = await genesisHash(gameId);
-  const now = new Date().toISOString();
 
-  db.prepare(
-    `INSERT INTO games (id, player_a, player_b, game_salt, genesis_hash, created_at, updated_at, last_seq, last_hash)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)`,
-  ).run(gameId, pubkey, body.peerPubkey, gameSalt, genesis, now, now, genesis);
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const existing = db
+      .prepare(
+        `SELECT * FROM games
+         WHERE closed_at IS NULL
+           AND ((player_a = ? AND player_b = ?) OR (player_a = ? AND player_b = ?))
+         ORDER BY updated_at DESC, created_at DESC
+         LIMIT 1`,
+      )
+      .get(pubkey, body.peerPubkey, body.peerPubkey, pubkey) as unknown as GameRow | undefined;
 
-  const row = db.prepare("SELECT * FROM games WHERE id = ?").get(gameId) as unknown as GameRow;
-  return reply.code(201).send({ game: publicGame(row) });
+    if (existing) {
+      db.exec("COMMIT");
+      return reply.code(200).send({ game: publicGame(existing), existing: true });
+    }
+
+    const now = new Date().toISOString();
+
+    db.prepare(
+      `INSERT INTO games (id, player_a, player_b, game_salt, genesis_hash, created_at, updated_at, last_seq, last_hash)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)`,
+    ).run(gameId, pubkey, body.peerPubkey, gameSalt, genesis, now, now, genesis);
+
+    const row = db.prepare("SELECT * FROM games WHERE id = ?").get(gameId) as unknown as GameRow;
+    db.exec("COMMIT");
+    return reply.code(201).send({ game: publicGame(row), existing: false });
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
 });
 
 app.get("/api/games", async (request, reply) => {
@@ -272,6 +295,29 @@ app.get("/api/games/:id", async (request, reply) => {
   };
 });
 
+app.post("/api/games/:id/close", async (request, reply) => {
+  const pubkey = requireAuth(request, reply);
+  if (!pubkey) {
+    return;
+  }
+
+  const params = z.object({ id: z.string().min(1) }).parse(request.params);
+  let row = db.prepare("SELECT * FROM games WHERE id = ?").get(params.id) as unknown as GameRow | undefined;
+  if (!row) {
+    return reply.code(404).send({ error: "game not found" });
+  }
+  if (row.player_a !== pubkey && row.player_b !== pubkey) {
+    return reply.code(403).send({ error: "not a participant" });
+  }
+
+  if (!row.closed_at) {
+    db.prepare("UPDATE games SET closed_at = ? WHERE id = ?").run(new Date().toISOString(), params.id);
+    row = db.prepare("SELECT * FROM games WHERE id = ?").get(params.id) as unknown as GameRow;
+  }
+
+  return { game: publicGame(row) };
+});
+
 app.post("/api/games/:id/moves", async (request, reply) => {
   const pubkey = requireAuth(request, reply);
   if (!pubkey) {
@@ -297,6 +343,9 @@ app.post("/api/games/:id/moves", async (request, reply) => {
   }
   if (game.player_a !== pubkey && game.player_b !== pubkey) {
     return reply.code(403).send({ error: "not a participant" });
+  }
+  if (game.closed_at) {
+    return reply.code(409).send({ error: "game is closed", game: publicGame(game) });
   }
 
   if (envelope.seq !== game.last_seq + 1) {

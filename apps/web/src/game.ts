@@ -72,12 +72,13 @@ export async function loadGameState(
       throw new Error("Move signature is invalid");
     }
 
-    const decrypted = (await decryptState(
+    const decryptedRaw = (await decryptState(
       move.ciphertext,
       move.iv,
       gameKey,
       envelopeAad(move),
     )) as GameState;
+    const decrypted: GameState = { ...decryptedRaw, forfeitBy: decryptedRaw.forfeitBy ?? null };
 
     if (!validateTransition(previous, decrypted)) {
       throw new Error("Move is not a valid transition");
@@ -145,6 +146,12 @@ export function statusText(
 
   if (state.status === "draw") {
     return "Game over. The board is full and no winning line exists — a draw.";
+  }
+
+  if (state.status === "forfeit") {
+    return state.forfeitBy === myIndex
+      ? `Game over. You forfeited; ${peerName} wins.`
+      : `Game over. ${peerName} forfeited; you win.`;
   }
 
   const myTurn = state.turn === myIndex;

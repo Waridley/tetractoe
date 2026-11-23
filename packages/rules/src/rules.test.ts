@@ -63,6 +63,29 @@ describe("win detection", () => {
   });
 });
 
+describe("forfeit", () => {
+  it("ends the game and records who forfeited", () => {
+    const initial = createInitialState();
+    const next = applyMove(initial, { place: null, handoff: null, forfeitBy: 1 });
+
+    expect(next.status).toBe("forfeit");
+    expect(next.forfeitBy).toBe(1);
+    expect(next.currentPiece).toBeNull();
+    expect(validateTransition(initial, next)).toBe(true);
+    expect(legalMoves(next)).toEqual([]);
+  });
+
+  it("rejects a forfeit that also places or hands off a piece", () => {
+    const initial = createInitialState();
+    expect(() =>
+      applyMove(initial, { place: 0, handoff: null, forfeitBy: 0 }),
+    ).toThrow();
+    expect(() =>
+      applyMove(initial, { place: null, handoff: 2, forfeitBy: 0 }),
+    ).toThrow();
+  });
+});
+
 describe("transitions", () => {
   it("rejects a state that skips a turn", () => {
     const initial = createInitialState();

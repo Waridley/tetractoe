@@ -251,6 +251,72 @@ test("keyboard navigation and activation complete a practice turn", async ({ pag
   await expect(page.getByRole("button", { name: "A1, light big round hollow" })).toBeVisible();
 });
 
+test("creating a game with an existing peer reuses the open game", async ({ browser, page: pageA }) => {
+  await pageA.goto("/");
+  await pageA.getByRole("button", { name: "Create invite link" }).click();
+  const inviteLink = await pageA.locator("#invite-link").inputValue();
+
+  const contextB = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const pageB = await contextB.newPage();
+  await pageB.goto(inviteLink);
+  await pageB.getByRole("button", { name: "Accept invite and start game" }).click();
+  await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
+
+  await pageA.reload();
+  await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
+  const activeCards = pageA.locator('section[aria-labelledby="games-heading"] .card-list .card');
+  await expect(activeCards).toHaveCount(1);
+  await expect(pageA.locator(".contact-card").first()).toBeVisible();
+
+  await pageA.locator(".contact-card").first().getByRole("button", { name: "Play" }).click();
+  await expect(pageA.getByRole("heading", { name: /^Game with / })).toBeVisible();
+  await pageA.getByRole("button", { name: "Back" }).click();
+  await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
+  await expect(activeCards).toHaveCount(1);
+
+  await contextB.close();
+});
+
+test("forfeit at any time ends the game and moves it to the log", async ({ browser, page: pageA }) => {
+  await pageA.goto("/");
+  await pageA.getByRole("button", { name: "Create invite link" }).click();
+  const inviteLink = await pageA.locator("#invite-link").inputValue();
+
+  const contextB = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const pageB = await contextB.newPage();
+  await pageB.goto(inviteLink);
+  await pageB.getByRole("button", { name: "Accept invite and start game" }).click();
+  await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
+
+  // The accepting player is player 0 and has the first turn. The inviter
+  // can still forfeit while waiting.
+  await pageA.reload();
+  await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
+  await pageA.getByRole("button", { name: /^Game with / }).first().click();
+  await expect(pageA.getByRole("heading", { name: /^Game with / })).toBeVisible();
+  await expect(pageA.locator(".status")).toContainText("Waiting for");
+  await expect(pageA.getByRole("button", { name: "Forfeit" })).toBeVisible();
+
+  await pageA.getByRole("button", { name: "Forfeit" }).click();
+  await expect(pageA.locator(".status")).toContainText("You forfeited");
+  await expect(pageA.getByRole("button", { name: "Rematch" })).toBeVisible();
+
+  await pageA.getByRole("button", { name: "Back" }).click();
+  await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
+  await expect(
+    pageA.locator('section[aria-labelledby="games-heading"] .card-list .card'),
+  ).toHaveCount(0);
+  await pageA.locator(".game-log summary").click();
+  await expect(pageA.locator(".game-log .card")).toHaveCount(1);
+  await expect(pageA.locator(".game-log")).toContainText("won by forfeit");
+  expect(await runAxe(pageA)).toEqual([]);
+
+  await pageB.getByRole("button", { name: "Refresh" }).click();
+  await expect(pageB.locator(".status")).toContainText("forfeited; you win");
+
+  await contextB.close();
+});
+
 test("settings, join, and game screens have no WCAG violations", async ({ browser, page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
@@ -335,6 +401,15 @@ test("full asynchronous game reaches a winning line", async ({ browser, page: pa
 
   await pageA.getByRole("button", { name: "Refresh" }).click();
   await expect(pageA.locator(".status")).toContainText("wins with a color line at A1, B1, C1, D1");
+
+  await pageA.getByRole("button", { name: "Back" }).click();
+  await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
+  await expect(
+    pageA.locator('section[aria-labelledby="games-heading"] .card-list .card'),
+  ).toHaveCount(0);
+  await pageA.locator(".game-log summary").click();
+  await expect(pageA.locator(".game-log .card")).toHaveCount(1);
+  await expect(pageA.locator(".game-log")).toContainText("won");
 
   await contextB.close();
 });

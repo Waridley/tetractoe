@@ -31,7 +31,8 @@ db.exec(`
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     last_seq INTEGER NOT NULL DEFAULT 0,
-    last_hash TEXT NOT NULL
+    last_hash TEXT NOT NULL,
+    closed_at TEXT
   );
 
   CREATE TABLE IF NOT EXISTS moves (
@@ -61,6 +62,7 @@ export interface GameRow {
   updated_at: string;
   last_seq: number;
   last_hash: string;
+  closed_at: string | null;
 }
 
 export interface MoveRow {
@@ -74,6 +76,30 @@ export interface MoveRow {
   created_at: string;
 }
 
+const gameColumns = db.prepare("PRAGMA table_info(games)").all() as unknown as Array<{ name: string }>;
+if (!gameColumns.some((column) => column.name === "closed_at")) {
+  db.exec("ALTER TABLE games ADD COLUMN closed_at TEXT");
+}
+
+// Older data may contain duplicate open games for the same pair. Keep the most
+// recently updated one open and archive the rest.
+const openGames = db
+  .prepare("SELECT * FROM games WHERE closed_at IS NULL ORDER BY updated_at DESC, created_at DESC")
+  .all() as unknown as GameRow[];
+const seenPairs = new Set<string>();
+const archiveStmt = db.prepare("UPDATE games SET closed_at = ? WHERE id = ?");
+const archivedAt = new Date().toISOString();
+for (const game of openGames) {
+  const pair = game.player_a < game.player_b
+    ? `${game.player_a}|${game.player_b}`
+    : `${game.player_b}|${game.player_a}`;
+  if (seenPairs.has(pair)) {
+    archiveStmt.run(archivedAt, game.id);
+  } else {
+    seenPairs.add(pair);
+  }
+}
+
 export function publicGame(row: GameRow) {
   return {
     id: row.id,
@@ -85,6 +111,7 @@ export function publicGame(row: GameRow) {
     updatedAt: row.updated_at,
     lastSeq: row.last_seq,
     lastHash: row.last_hash,
+    closedAt: row.closed_at ?? null,
   };
 }
 

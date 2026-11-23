@@ -263,6 +263,23 @@ p {
   font-size: 0.8rem;
 }
 
+.game-log {
+  margin: 1.25rem 0;
+  padding: 0.75rem;
+  border: 2px solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--surface);
+}
+
+.game-log summary {
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.game-log .card-list {
+  margin-top: 0.75rem;
+}
+
 .contact-card {
   display: flex;
   flex-wrap: wrap;
@@ -323,6 +340,18 @@ p {
   flex-wrap: wrap;
   gap: 0.75rem;
   margin: 0.75rem 0 1rem;
+}
+
+.danger-button {
+  background: var(--danger);
+  color: var(--surface);
+  border-color: var(--danger);
+  font-weight: 700;
+}
+
+.danger-button:hover:not(:disabled) {
+  border-color: var(--danger);
+  filter: brightness(1.06);
 }
 
 .game {

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { applyMove, findWinningLine } from "@tetralattice/rules";
 import type { GameState } from "@tetralattice/rules";
 import { hashEnvelope, type MoveEnvelope } from "@tetralattice/crypto";
-import { ApiError, getGame, postMove } from "../api";
+import { ApiError, closeGame, getGame, postMove } from "../api";
 import {
   createMoveEnvelope,
   loadGameState,
@@ -47,7 +47,15 @@ export function RemoteGameScreen({
     const detail = await getGame(gameId);
     const peer = peerPubkeyFor(detail.game, identity.publicKeyId);
     const loaded = await loadGameState(detail, identity, peer);
-    setGame(detail.game);
+    let gameMeta = detail.game;
+    if (loaded.state.status !== "active" && !gameMeta.closedAt) {
+      try {
+        gameMeta = await closeGame(gameMeta.id);
+      } catch {
+        // Closing is metadata only; the finished game can still be displayed.
+      }
+    }
+    setGame(gameMeta);
     setPeerPubkey(peer);
     setState(loaded.state);
     setLatestEnvelope(loaded.latestEnvelope);
@@ -88,7 +96,7 @@ export function RemoteGameScreen({
   }, [busy, pendingPlacement, selectedPiece, refresh]);
 
   async function commit(place: number | null, handoff: number | null) {
-    if (!game || !state || !peerPubkey || busy) {
+    if (!game || game.closedAt || !state || !peerPubkey || busy) {
       return;
     }
 
@@ -102,11 +110,22 @@ export function RemoteGameScreen({
       const envelope = await createMoveEnvelope(game, next, identity, peerPubkey, previousHash);
       await postMove(game.id, envelope);
 
+      let notice = "Move sent.";
+      if (next.status !== "active" && !game.closedAt) {
+        try {
+          const closed = await closeGame(game.id);
+          setGame(closed);
+          notice = "Game ended and moved to the log.";
+        } catch {
+          notice = "Game ended, but the game log could not be updated.";
+        }
+      }
+
       setState(next);
       setLatestEnvelope(envelope);
       setPendingPlacement(null);
       setSelectedPiece(null);
-      setMessage("Move sent.");
+      setMessage(notice);
     } catch (caught) {
       if (caught instanceof ApiError && caught.status === 409) {
         setMessage("Another move arrived first. Refreshing the game.");
@@ -123,8 +142,56 @@ export function RemoteGameScreen({
     }
   }
 
+  async function forfeit() {
+    if (!game || game.closedAt || !state || !peerPubkey || busy || state.status !== "active") {
+      return;
+    }
+
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+
+    try {
+      const myIndex = playerIndexFor(game, identity.publicKeyId);
+      const next = applyMove(state, { place: null, handoff: null, forfeitBy: myIndex });
+      const previousHash = latestEnvelope ? await hashEnvelope(latestEnvelope) : game.genesisHash;
+      const envelope = await createMoveEnvelope(game, next, identity, peerPubkey, previousHash);
+      await postMove(game.id, envelope);
+
+      let notice = "You forfeited the game.";
+      if (!game.closedAt) {
+        try {
+          const closed = await closeGame(game.id);
+          setGame(closed);
+          notice = "You forfeited. The game has been moved to the log.";
+        } catch {
+          notice = "You forfeited, but the game log could not be updated.";
+        }
+      }
+
+      setState(next);
+      setLatestEnvelope(envelope);
+      setPendingPlacement(null);
+      setSelectedPiece(null);
+      setMessage(notice);
+    } catch (caught) {
+      if (caught instanceof ApiError && caught.status === 409) {
+        setMessage("Another move arrived first. Refreshing the game.");
+        try {
+          await refresh();
+        } catch {
+          setError("Could not refresh the game.");
+        }
+      } else {
+        setError(caught instanceof Error ? caught.message : "Could not forfeit the game.");
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function handlePlace(index: number) {
-    if (!state || state.currentPiece === null || state.status !== "active" || busy) {
+    if (!game || game.closedAt || !state || state.currentPiece === null || state.status !== "active" || busy) {
       return;
     }
 
@@ -144,7 +211,7 @@ export function RemoteGameScreen({
   }
 
   function handleSelect(piece: number) {
-    if (state === null || state.status !== "active" || busy) {
+    if (!game || game.closedAt || state === null || state.status !== "active" || busy) {
       return;
     }
     if (state.currentPiece !== null && pendingPlacement === null) {
@@ -155,7 +222,7 @@ export function RemoteGameScreen({
   }
 
   function handleSubmit() {
-    if (state === null || state.status !== "active" || busy || selectedPiece === null) {
+    if (!game || game.closedAt || state === null || state.status !== "active" || busy || selectedPiece === null) {
       return;
     }
 
@@ -204,9 +271,12 @@ export function RemoteGameScreen({
   }
 
   const myIndex = playerIndexFor(game, identity.publicKeyId);
+  const archived = Boolean(game.closedAt && state.status === "active");
   const status = busy
     ? "Sending move…"
-    : statusText(state, myIndex, peerName, pendingPlacement, selectedPiece);
+    : archived
+      ? "This game was archived because a newer game exists with this player."
+      : statusText(state, myIndex, peerName, pendingPlacement, selectedPiece);
 
   return (
     <>
@@ -217,7 +287,17 @@ export function RemoteGameScreen({
         <button type="button" className="secondary" onClick={() => void refresh()}>
           Refresh
         </button>
-        {peerPubkey && state.status !== "active" && (
+        {state.status === "active" && !archived && (
+          <button
+            type="button"
+            className="danger-button"
+            disabled={busy}
+            onClick={() => void forfeit()}
+          >
+            Forfeit
+          </button>
+        )}
+        {peerPubkey && (state.status !== "active" || archived) && (
           <button type="button" onClick={() => onRematch(peerPubkey, peerName)}>
             Rematch
           </button>
@@ -238,11 +318,12 @@ export function RemoteGameScreen({
         statusText={status}
         pendingPlacement={pendingPlacement}
         selectedPiece={selectedPiece}
-        myTurn={state.turn === myIndex}
+        myTurn={state.turn === myIndex && !archived}
         onPlace={handlePlace}
         onSelect={handleSelect}
         onSubmit={handleSubmit}
         busy={busy}
+        archived={archived}
       />
     </>
   );

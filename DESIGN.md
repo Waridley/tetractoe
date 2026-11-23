@@ -90,9 +90,10 @@ interface GameState {
   remaining: Piece[];         // pieces still available for handoff
   currentPiece: Piece | null;  // piece handed to the player whose turn it is
   turn: 0 | 1;                // player index
-  status: "active" | "won" | "draw";
+  status: "active" | "won" | "draw" | "forfeit";
   winnerLine: number[] | null; // four board indices
   winnerAttribute: Attribute | null;
+  forfeitBy: 0 | 1 | null;    // player who forfeited
   seq: number;
 }
 ```
@@ -107,6 +108,7 @@ interface GameState {
   3. If won or draw, game ends.
   4. Otherwise choose a remaining piece to hand to the opponent.
 - The move is atomic: placement + handoff are committed together when the player presses the dedicated Hand over button.
+- Either player may forfeit while the game is active, including while waiting for the opponent. The forfeit is an encrypted terminal state and identifies who forfeited.
 
 ### Win detection
 
@@ -259,11 +261,12 @@ Production never decrypts server-side. A separate dev mode may store plaintext o
 
 ### Games
 
-- `POST /api/games` — create a game with two participant public keys and a random game ID/salt.
+- `POST /api/games` — create or reopen the single open game for a participant pair. If an open game already exists, it is returned instead of creating a duplicate.
 - `GET /api/games` — list games where the current identity is a participant, with metadata only.
 - `GET /api/games/:id` — return latest encrypted move and game metadata.
-- `POST /api/games/:id/moves` — append an encrypted move envelope.
-- `POST /api/games/:id/resign` — optional later; resignation is an encrypted state transition, not a server action.
+- `POST /api/games/:id/moves` — append an encrypted move envelope. Closed games reject moves.
+- `POST /api/games/:id/close` — mark a finished game closed so it leaves the active list and cannot be reused as an active game.
+- Forfeiture is an encrypted state transition, not a server adjudication action.
 
 ### Notifications
 
@@ -287,7 +290,8 @@ CREATE TABLE games (
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   last_seq INTEGER NOT NULL DEFAULT 0,
-  last_hash TEXT NOT NULL
+  last_hash TEXT NOT NULL,
+  closed_at TEXT
 );
 
 CREATE TABLE moves (

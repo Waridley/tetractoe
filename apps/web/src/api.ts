@@ -10,6 +10,7 @@ export interface GameMeta {
   updatedAt: string;
   lastSeq: number;
   lastHash: string;
+  closedAt: string | null;
 }
 
 export interface GameDetail {
@@ -97,6 +98,13 @@ export async function createGame(peerPubkey: string): Promise<GameMeta> {
   const data = await request<{ game: GameMeta }>("/api/games", {
     method: "POST",
     body: JSON.stringify({ peerPubkey }),
+  });
+  return data.game;
+}
+
+export async function closeGame(id: string): Promise<GameMeta> {
+  const data = await request<{ game: GameMeta }>(`/api/games/${encodeURIComponent(id)}/close`, {
+    method: "POST",
   });
   return data.game;
 }

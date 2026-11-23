@@ -7,7 +7,9 @@ The repository directory is named `quarto`, but the product name is **Tetralatti
 ## What is implemented
 
 - 4×4 board and 16 unique pieces with four binary attributes.
-- Opening handoff, placement, handoff, win/draw detection.
+- Opening handoff, placement, handoff, win/draw detection, and forfeit.
+- One open game per player pair; creating another game with the same player reopens the existing active game.
+- Completed games move to a game log and leave the active “Your games” list.
 - Local hotseat practice mode.
 - Accessible 2D top-down board and optional CSS-based 3D isometric view.
 - Client-held P-256 identity; signed auth; signed invite links.
@@ -125,8 +127,8 @@ For players outside the tailnet, use `tailscale funnel` or a public reverse prox
 ## Data and privacy
 
 - SQLite database: `apps/server/data/tetralattice.db`
-- Stored game data: encrypted move envelopes, game salt, hashes, participant public keys, sequence numbers, and timestamps.
-- No plaintext board, pieces, turn, or result is stored.
+- Stored game data: encrypted move envelopes, game salt, hashes, participant public keys, sequence numbers, timestamps, and a closed-at marker.
+- No plaintext board, pieces, turn, winner, or forfeiting player is stored.
 - Sessions are stored in SQLite so they survive relay restarts.
 - Transport is HTTPS via Tailscale Serve in production.
 - An attacker with the database sees ciphertext and metadata only.

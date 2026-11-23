@@ -18,6 +18,9 @@ function localStatus(state: GameState, pendingPlacement: number | null, selected
   if (state.status === "draw") {
     return "Game over. The board is full and no winning line exists — a draw.";
   }
+  if (state.status === "forfeit") {
+    return "Game over. A player forfeited.";
+  }
 
   const player = state.turn + 1;
   const opponent = state.turn === 0 ? 2 : 1;
