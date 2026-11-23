@@ -594,6 +594,11 @@ p {
     align-items: stretch;
   }
 
+  .setting-row input[type="range"] {
+    flex: none;
+    height: 1.5rem;
+  }
+
   .setting-row input[type="range"],
   .setting-row input[type="text"],
   .setting-row select,

@@ -40,6 +40,22 @@ test("home loads and scaling works", async ({ page }) => {
   expect(pageErrors).toEqual([]);
 });
 
+test("interface scale slider uses a compact touch area on mobile", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await page.locator("summary").filter({ hasText: "Accessibility" }).click();
+
+  const slider = page.locator("#ui-scale");
+  const box = await slider.boundingBox();
+  expect(box).not.toBeNull();
+  expect(box!.height).toBeLessThan(40);
+
+  const rowHeight = await slider.evaluate((element) =>
+    element.closest(".setting-row")!.getBoundingClientRect().height,
+  );
+  expect(rowHeight).toBeLessThan(100);
+});
+
 test("home and practice have no WCAG violations", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
