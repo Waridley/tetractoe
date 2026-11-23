@@ -40,6 +40,37 @@ test("home loads and scaling works", async ({ page }) => {
   expect(pageErrors).toEqual([]);
 });
 
+test("display name can be edited from the header", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Edit display name" }).click();
+  const nameInput = page.locator("#display-name");
+  await expect(nameInput).toBeFocused();
+
+  await nameInput.fill("Quarto Player");
+  await nameInput.press("Enter");
+  await expect(page.locator(".identity-name strong")).toHaveText("Quarto Player");
+  await expect(page.locator(".app-header p").filter({ hasText: "Display name saved." })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Edit display name" })).toBeVisible();
+
+  const hierarchy = await page.evaluate(() => {
+    const name = document.querySelector(".identity-name strong");
+    const icon = document.querySelector(".icon-button svg");
+    if (!name || !icon) {
+      throw new Error("Display name or edit icon not found.");
+    }
+    return {
+      nameFontSize: parseFloat(getComputedStyle(name).fontSize),
+      iconSize: icon.getBoundingClientRect().width,
+    };
+  });
+  expect(hierarchy.nameFontSize).toBeGreaterThan(hierarchy.iconSize);
+
+  await page.reload();
+  await expect(page.locator(".identity-name strong")).toHaveText("Quarto Player");
+});
+
 test("interface scale slider uses a compact touch area on mobile", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");

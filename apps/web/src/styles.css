@@ -200,6 +200,55 @@ p {
   margin: 0.25rem 0 0.75rem;
 }
 
+.identity-name {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  max-width: 100%;
+}
+
+.identity-name strong {
+  font-size: 1.15rem;
+  overflow-wrap: anywhere;
+}
+
+.icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 3rem;
+  min-height: 3rem;
+  padding: 0.35rem;
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted);
+}
+
+.icon-button:hover {
+  border-color: var(--border);
+  color: var(--fg);
+}
+
+.icon-button svg {
+  width: 1rem;
+  height: 1rem;
+}
+
+.name-editor {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  max-width: 100%;
+}
+
+.name-editor input[type="text"] {
+  flex: 1 1 10rem;
+  min-width: 0;
+  max-width: 100%;
+}
+
 .fingerprint {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   color: var(--muted);

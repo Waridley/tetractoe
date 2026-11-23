@@ -80,6 +80,8 @@ export default function App() {
   const [backupInput, setBackupInput] = useState("");
   const [backupStatus, setBackupStatus] = useState<string | null>(null);
   const [nameDraft, setNameDraft] = useState("");
+  const [editingName, setEditingName] = useState(false);
+  const [nameStatus, setNameStatus] = useState<{ message: string; error: boolean } | null>(null);
 
   useEffect(() => {
     document.documentElement.style.setProperty("--ui-scale", String(settings.uiScale));
@@ -151,19 +153,38 @@ export default function App() {
     await saveContacts(next);
   }, []);
 
+  function startEditingName() {
+    if (!identity) {
+      return;
+    }
+    setNameDraft(identity.displayName);
+    setNameStatus(null);
+    setEditingName(true);
+  }
+
+  function cancelEditingName() {
+    if (!identity) {
+      return;
+    }
+    setNameDraft(identity.displayName);
+    setNameStatus(null);
+    setEditingName(false);
+  }
+
   async function saveDisplayName() {
     if (!identity) {
       return;
     }
     const trimmed = nameDraft.trim();
     if (!trimmed) {
-      setBackupStatus("Display name cannot be empty.");
+      setNameStatus({ message: "Display name cannot be empty.", error: true });
       return;
     }
     const updated: StoredIdentity = { ...identity, displayName: trimmed };
     await saveIdentity(updated);
     setIdentity(updated);
-    setBackupStatus("Display name saved.");
+    setEditingName(false);
+    setNameStatus({ message: "Display name saved.", error: false });
   }
 
   const retryConnection = useCallback(async () => {
@@ -360,27 +381,76 @@ export default function App() {
       </a>
       <header className="app-header">
         <h1>Tetralattice</h1>
-        <p className="identity">
-          You: <strong>{identity.displayName}</strong>
+        <div className="identity">
+          <span>You:</span>
+          {editingName ? (
+            <form
+              className="name-editor"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void saveDisplayName();
+              }}
+            >
+              <label className="sr-only" htmlFor="display-name">
+                Display name
+              </label>
+              <input
+                id="display-name"
+                type="text"
+                value={nameDraft}
+                maxLength={60}
+                autoFocus
+                onChange={(event) => setNameDraft(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") {
+                    cancelEditingName();
+                  }
+                }}
+              />
+              <button type="submit">Save</button>
+              <button type="button" className="secondary" onClick={cancelEditingName}>
+                Cancel
+              </button>
+            </form>
+          ) : (
+            <span className="identity-name">
+              <strong>{identity.displayName}</strong>
+              <button
+                type="button"
+                className="icon-button"
+                aria-label="Edit display name"
+                title="Edit display name"
+                onClick={startEditingName}
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  width="20"
+                  height="20"
+                  aria-hidden="true"
+                  focusable="false"
+                >
+                  <path
+                    fill="currentColor"
+                    d="M3 17.25V21h3.75L17.81 8.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"
+                  />
+                </svg>
+              </button>
+            </span>
+          )}
           <span className="fingerprint">{identity.fingerprint}</span>
-        </p>
+        </div>
+        {nameStatus && (
+          <p
+            className={nameStatus.error ? "alert" : "muted"}
+            role={nameStatus.error ? "alert" : "status"}
+            aria-live="polite"
+          >
+            {nameStatus.message}
+          </p>
+        )}
 
         <details className="settings">
           <summary>Accessibility and display settings</summary>
-          <div className="setting-row">
-            <label htmlFor="display-name">Display name</label>
-            <input
-              id="display-name"
-              type="text"
-              value={nameDraft}
-              maxLength={60}
-              onChange={(event) => setNameDraft(event.target.value)}
-            />
-            <button type="button" onClick={() => void saveDisplayName()}>
-              Save name
-            </button>
-          </div>
-
           <div className="setting-row">
             <label htmlFor="ui-scale">Interface scale: {Math.round(settings.uiScale * 100)}%</label>
             <input
