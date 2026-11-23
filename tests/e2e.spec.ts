@@ -145,7 +145,7 @@ test("big pieces are at least 50% larger than small pieces", async ({ page }) =>
   expect(diameters.bigSquare).toBeGreaterThanOrEqual(diameters.smallSquare * 1.5);
 });
 
-test("square hollow markers are square and all hollow markers are darker than the body", async ({
+test("square hollow markers are square and hollow fills sit closer to mid luminance", async ({
   page,
 }) => {
   await page.goto("/");
@@ -176,18 +176,26 @@ test("square hollow markers are square and all hollow markers are darker than th
         return [];
       }
       const body = getComputedStyle(shapes[0]).fill;
-      const marker = getComputedStyle(shapes[1]).stroke;
+      const markerFill = getComputedStyle(shapes[1]).fill;
+      const markerOutline = getComputedStyle(shapes[1]).stroke;
+      const bodyLuminance = luminance(body);
+      const markerLuminance = luminance(markerFill);
+      const outlineLuminance = luminance(markerOutline);
+      const isDark = label.includes("dark");
       return [{
         label,
         markerShape: shapes[1].tagName.toLowerCase(),
-        markerDarker: luminance(marker) < luminance(body),
+        markerCloserToMid:
+          Math.abs(markerLuminance - 0.5) < Math.abs(bodyLuminance - 0.5),
+        outlineContrasts: isDark ? outlineLuminance > 0.9 : outlineLuminance < 0.1,
       }];
     });
   });
 
   expect(hollowPieces).toHaveLength(8);
   for (const piece of hollowPieces) {
-    expect(piece.markerDarker).toBe(true);
+    expect(piece.markerCloserToMid).toBe(true);
+    expect(piece.outlineContrasts).toBe(true);
     if (piece.label.includes("square")) {
       expect(piece.markerShape).toBe("rect");
     } else {

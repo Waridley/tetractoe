@@ -48,8 +48,8 @@ export function PieceIcon({ piece, size = "2.5rem" }: { piece: number; size?: st
               width={holeSide}
               height={holeSide}
               rx={holeRadius * 0.2}
-              fill="none"
-              stroke={hole}
+              fill={hole}
+              stroke={outline}
               strokeWidth={big ? 4 : 3}
             />
           )}
@@ -69,8 +69,8 @@ export function PieceIcon({ piece, size = "2.5rem" }: { piece: number; size?: st
               cx="50"
               cy="50"
               r={holeRadius}
-              fill="none"
-              stroke={hole}
+              fill={hole}
+              stroke={outline}
               strokeWidth={big ? 4 : 3}
             />
           )}
