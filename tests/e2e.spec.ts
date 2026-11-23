@@ -145,6 +145,57 @@ test("big pieces are at least 50% larger than small pieces", async ({ page }) =>
   expect(diameters.bigSquare).toBeGreaterThanOrEqual(diameters.smallSquare * 1.5);
 });
 
+test("square hollow markers are square and all hollow markers are darker than the body", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Start practice game" }).click();
+
+  const hollowPieces = await page.evaluate(() => {
+    const luminance = (color: string) => {
+      const match = color.match(/\d+/g);
+      if (!match || match.length < 3) {
+        return Number.POSITIVE_INFINITY;
+      }
+      const channels = match.slice(0, 3).map((value) => {
+        const channel = Number(value) / 255;
+        return channel <= 0.04045
+          ? channel / 12.92
+          : ((channel + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+    };
+
+    return [...document.querySelectorAll(".tray .piece-button")].flatMap((button) => {
+      const label = button.getAttribute("aria-label") ?? "";
+      if (!label.startsWith("Select")) {
+        return [];
+      }
+      const shapes = [...button.querySelectorAll("svg circle, svg rect")];
+      if (shapes.length < 2) {
+        return [];
+      }
+      const body = getComputedStyle(shapes[0]).fill;
+      const marker = getComputedStyle(shapes[1]).stroke;
+      return [{
+        label,
+        markerShape: shapes[1].tagName.toLowerCase(),
+        markerDarker: luminance(marker) < luminance(body),
+      }];
+    });
+  });
+
+  expect(hollowPieces).toHaveLength(8);
+  for (const piece of hollowPieces) {
+    expect(piece.markerDarker).toBe(true);
+    if (piece.label.includes("square")) {
+      expect(piece.markerShape).toBe("rect");
+    } else {
+      expect(piece.markerShape).toBe("circle");
+    }
+  }
+});
+
 test("pending placement can be moved before handoff", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Start practice game" }).click();
