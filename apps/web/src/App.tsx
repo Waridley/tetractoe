@@ -22,6 +22,37 @@ type Screen =
   | { type: "game"; gameId: string; peerName: string }
   | { type: "join"; invite: VerifiedInvite; raw: Invite };
 
+interface HistoryState {
+  tetralatticeScreen?: Screen;
+}
+
+function isScreen(value: unknown): value is Screen {
+  if (!value || typeof value !== "object") {
+    return false;
+  }
+
+  const candidate = value as { type?: unknown };
+  if (candidate.type === "home" || candidate.type === "practice") {
+    return true;
+  }
+
+  if (candidate.type === "game") {
+    const game = value as { gameId?: unknown; peerName?: unknown };
+    return typeof game.gameId === "string" && typeof game.peerName === "string";
+  }
+
+  return false;
+}
+
+function screenFromHistory(state: unknown): Screen | null {
+  if (!state || typeof state !== "object") {
+    return null;
+  }
+
+  const candidate = (state as HistoryState).tetralatticeScreen;
+  return isScreen(candidate) ? candidate : null;
+}
+
 type Theme = "light" | "dark" | "contrast";
 
 interface Settings {
@@ -62,7 +93,7 @@ function loadSettings(): Settings {
 function clearJoinParam(): void {
   const url = new URL(window.location.href);
   url.searchParams.delete("join");
-  window.history.replaceState({}, "", url);
+  window.history.replaceState(window.history.state, "", url);
 }
 
 export default function App() {
@@ -88,6 +119,33 @@ export default function App() {
     document.documentElement.dataset.theme = settings.theme;
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
   }, [settings]);
+
+  const navigate = useCallback((next: Screen, replace = false) => {
+    const state: HistoryState = { tetralatticeScreen: next };
+    if (replace) {
+      window.history.replaceState(state, "");
+    } else {
+      window.history.pushState(state, "");
+    }
+    setScreen(next);
+  }, []);
+
+  const goHome = useCallback(() => {
+    if (screenFromHistory(window.history.state)) {
+      window.history.back();
+    } else {
+      setScreen({ type: "home" });
+    }
+  }, []);
+
+  useEffect(() => {
+    function handlePopState(event: PopStateEvent) {
+      setScreen(screenFromHistory(event.state) ?? { type: "home" });
+    }
+
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -219,14 +277,14 @@ export default function App() {
       setActionError(null);
       try {
         const game = await createGame(contact.pubkey);
-        setScreen({ type: "game", gameId: game.id, peerName: contact.name });
+        navigate({ type: "game", gameId: game.id, peerName: contact.name });
       } catch (caught) {
         setActionError(caught instanceof Error ? caught.message : "Could not create a game.");
       } finally {
         setBusy(false);
       }
     },
-    [],
+    [navigate],
   );
 
   const createRematch = useCallback(async (peerPubkey: string, peerName: string) => {
@@ -234,13 +292,13 @@ export default function App() {
     setActionError(null);
     try {
       const game = await createGame(peerPubkey);
-      setScreen({ type: "game", gameId: game.id, peerName });
+      navigate({ type: "game", gameId: game.id, peerName }, true);
     } catch (caught) {
       setActionError(caught instanceof Error ? caught.message : "Could not create a rematch.");
     } finally {
       setBusy(false);
     }
-  }, []);
+  }, [navigate]);
 
   function exportBackup() {
     if (!identity) {
@@ -343,7 +401,7 @@ export default function App() {
       };
       await updateContacts([...contacts.filter((item) => item.pubkey !== contact.pubkey), contact]);
       clearJoinParam();
-      setScreen({ type: "game", gameId: game.id, peerName: contact.name });
+      navigate({ type: "game", gameId: game.id, peerName: contact.name });
     } catch (caught) {
       setJoinError(caught instanceof Error ? caught.message : "Could not accept the invite.");
     } finally {
@@ -573,9 +631,9 @@ export default function App() {
           contacts={contacts}
           offline={offline}
           onContactsChange={(next) => void updateContacts(next)}
-          onOpenGame={(gameId, peerName) => setScreen({ type: "game", gameId, peerName })}
+          onOpenGame={(gameId, peerName) => navigate({ type: "game", gameId, peerName })}
           onCreateGame={(contact) => void createGameWith(contact)}
-          onPractice={() => setScreen({ type: "practice" })}
+          onPractice={() => navigate({ type: "practice" })}
           onRetryConnection={() => void retryConnection()}
         />
       )}
@@ -584,7 +642,7 @@ export default function App() {
         <LocalGameScreen
           viewMode={settings.viewMode}
           showLabels={settings.showLabels}
-          onBack={() => setScreen({ type: "home" })}
+          onBack={goHome}
         />
       )}
 
@@ -596,7 +654,7 @@ export default function App() {
           peerName={screen.peerName}
           viewMode={settings.viewMode}
           showLabels={settings.showLabels}
-          onBack={() => setScreen({ type: "home" })}
+          onBack={goHome}
           onRematch={(peerPubkey, peerName) => void createRematch(peerPubkey, peerName)}
         />
       )}

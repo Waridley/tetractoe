@@ -103,6 +103,17 @@ test("home and practice have no WCAG violations", async ({ page }) => {
   expect(await runAxe(page)).toEqual([]);
 });
 
+test("browser back from a match returns to the main menu", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Start practice game" }).click();
+  await expect(page.getByRole("heading", { name: "Local practice" })).toBeVisible();
+
+  await page.goBack();
+  await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
+});
+
 test("local practice detects a winning line", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
