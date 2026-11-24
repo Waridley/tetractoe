@@ -48,6 +48,17 @@ db.exec(`
     FOREIGN KEY (game_id) REFERENCES games(id) ON DELETE CASCADE
   );
 
+  CREATE TABLE IF NOT EXISTS game_profiles (
+    game_id TEXT NOT NULL,
+    actor_pubkey TEXT NOT NULL,
+    ciphertext TEXT NOT NULL,
+    iv TEXT NOT NULL,
+    signature TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (game_id, actor_pubkey),
+    FOREIGN KEY (game_id) REFERENCES games(id) ON DELETE CASCADE
+  );
+
   CREATE INDEX IF NOT EXISTS games_player_a_idx ON games(player_a);
   CREATE INDEX IF NOT EXISTS games_player_b_idx ON games(player_b);
 `);
@@ -74,6 +85,15 @@ export interface MoveRow {
   prev_hash: string;
   signature: string;
   created_at: string;
+}
+
+export interface ProfileRow {
+  game_id: string;
+  actor_pubkey: string;
+  ciphertext: string;
+  iv: string;
+  signature: string;
+  updated_at: string;
 }
 
 const gameColumns = db.prepare("PRAGMA table_info(games)").all() as unknown as Array<{ name: string }>;
@@ -123,6 +143,16 @@ export function publicMove(row: MoveRow) {
     ciphertext: row.ciphertext,
     iv: row.iv,
     prevHash: row.prev_hash,
+    signature: row.signature,
+  };
+}
+
+export function publicProfile(row: ProfileRow) {
+  return {
+    gameId: row.game_id,
+    actorPubkey: row.actor_pubkey,
+    ciphertext: row.ciphertext,
+    iv: row.iv,
     signature: row.signature,
   };
 }

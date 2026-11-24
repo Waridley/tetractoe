@@ -7,16 +7,19 @@ import {
   type GameState,
 } from "@tetralattice/rules";
 import {
+  canonicalJson,
   decryptState,
   deriveGameKey,
   encryptState,
   envelopeAad,
   hashEnvelope,
   signEnvelope,
+  signText,
   verifyEnvelope,
+  verifyText,
   type MoveEnvelope,
 } from "@tetralattice/crypto";
-import type { GameDetail, GameMeta } from "./api";
+import type { GameDetail, GameMeta, ProfileEnvelope } from "./api";
 import type { StoredIdentity } from "./storage";
 
 export function peerPubkeyFor(game: GameMeta, myPubkey: string): string {
@@ -124,6 +127,68 @@ export async function createMoveEnvelope(
   const signature = await signEnvelope(payload, identity.privateJwk);
 
   return { ...payload, signature };
+}
+
+function profileAad(gameId: string, actorPubkey: string): string {
+  return canonicalJson({ gameId, actorPubkey, purpose: "display-name" });
+}
+
+export async function createProfileEnvelope(
+  game: GameMeta,
+  identity: StoredIdentity,
+  peerPubkey: string,
+): Promise<ProfileEnvelope> {
+  const peerJwk = JSON.parse(peerPubkey) as JsonWebKey;
+  const gameKey = await deriveGameKey(identity.privateJwk, peerJwk, game.gameSalt, game.id);
+
+  const actorPubkey = identity.publicKeyId;
+  const { ciphertext, iv } = await encryptState(
+    { displayName: identity.displayName },
+    gameKey,
+    profileAad(game.id, actorPubkey),
+  );
+  const payload = { gameId: game.id, actorPubkey, ciphertext, iv };
+  const signature = await signText(identity.privateJwk, canonicalJson(payload));
+
+  return { ...payload, signature };
+}
+
+export async function loadPeerDisplayName(
+  detail: GameDetail,
+  identity: StoredIdentity,
+  peerPubkey: string,
+): Promise<string | null> {
+  const profile = detail.profiles.find((item) => item.actorPubkey === peerPubkey);
+  if (!profile) {
+    return null;
+  }
+  if (profile.gameId !== detail.game.id) {
+    throw new Error("Display name profile belongs to a different game");
+  }
+
+  const peerJwk = JSON.parse(peerPubkey) as JsonWebKey;
+  const payload = {
+    gameId: profile.gameId,
+    actorPubkey: profile.actorPubkey,
+    ciphertext: profile.ciphertext,
+    iv: profile.iv,
+  };
+  if (!(await verifyText(peerJwk, canonicalJson(payload), profile.signature))) {
+    throw new Error("Display name profile signature is invalid");
+  }
+
+  const gameKey = await deriveGameKey(identity.privateJwk, peerJwk, detail.game.gameSalt, detail.game.id);
+  const decrypted = (await decryptState(
+    profile.ciphertext,
+    profile.iv,
+    gameKey,
+    profileAad(profile.gameId, profile.actorPubkey),
+  )) as { displayName?: unknown };
+
+  if (typeof decrypted.displayName !== "string" || !decrypted.displayName.trim()) {
+    throw new Error("Display name profile is invalid");
+  }
+  return decrypted.displayName.trim();
 }
 
 export function applyAction(state: GameState, place: number | null, handoff: number | null): GameState {

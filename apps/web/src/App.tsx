@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { createIdentity, fingerprintFromJwk, publicKeyId } from "@tetralattice/crypto";
-import { createGame, ensureSession } from "./api";
+import { createGame, ensureSession, getGames, postProfile } from "./api";
 import { parseInviteFromLocation, verifyInvite, type Invite, type VerifiedInvite } from "./invite";
 import {
   loadContacts,
@@ -11,6 +11,7 @@ import {
   type Contact,
   type StoredIdentity,
 } from "./storage";
+import { createProfileEnvelope, peerPubkeyFor } from "./game";
 import { HomeScreen } from "./components/HomeScreen";
 import { LocalGameScreen } from "./components/LocalGameScreen";
 import { RemoteGameScreen } from "./components/RemoteGameScreen";
@@ -229,6 +230,27 @@ export default function App() {
     setEditingName(false);
   }
 
+  async function publishDisplayName(updated: StoredIdentity): Promise<boolean> {
+    try {
+      const games = await getGames();
+      const activeGames = games.filter(
+        (game) =>
+          !game.closedAt &&
+          (game.playerA === updated.publicKeyId || game.playerB === updated.publicKeyId),
+      );
+      const results = await Promise.allSettled(
+        activeGames.map(async (game) => {
+          const peerPubkey = peerPubkeyFor(game, updated.publicKeyId);
+          const profile = await createProfileEnvelope(game, updated, peerPubkey);
+          await postProfile(game.id, profile);
+        }),
+      );
+      return results.every((result) => result.status === "fulfilled");
+    } catch {
+      return false;
+    }
+  }
+
   async function saveDisplayName() {
     if (!identity) {
       return;
@@ -242,7 +264,15 @@ export default function App() {
     await saveIdentity(updated);
     setIdentity(updated);
     setEditingName(false);
-    setNameStatus({ message: "Display name saved.", error: false });
+    const published = await publishDisplayName(updated);
+    setNameStatus(
+      published
+        ? { message: "Display name saved.", error: false }
+        : {
+            message: "Display name saved locally. Active games could not be updated.",
+            error: false,
+          },
+    );
   }
 
   const retryConnection = useCallback(async () => {

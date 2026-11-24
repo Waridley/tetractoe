@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { fingerprintFromJwk } from "@tetralattice/crypto";
 import type { GameState } from "@tetralattice/rules";
 import { closeGame, getGame, getGames, type GameMeta } from "../api";
-import { loadGameState, peerPubkeyFor, playerIndexFor } from "../game";
+import { loadGameState, loadPeerDisplayName, peerPubkeyFor, playerIndexFor } from "../game";
 import { createInvite, inviteUrl } from "../invite";
 import type { Contact, StoredIdentity } from "../storage";
 
@@ -85,12 +85,18 @@ export function HomeScreen({
             const myIndex = playerIndexFor(meta, identity.publicKeyId);
             const existing = contacts.find((contact) => contact.pubkey === peer);
             const fingerprint = await fingerprintFromJwk(JSON.parse(peer) as JsonWebKey);
+            let remoteName: string | null = null;
+            try {
+              remoteName = await loadPeerDisplayName(detail, identity, peer);
+            } catch {
+              // Fall back to the local contact name if the profile cannot be read.
+            }
             return {
               meta: gameMeta,
               state,
               myIndex,
               peer,
-              peerName: existing?.name ?? `Player ${fingerprint}`,
+              peerName: remoteName ?? existing?.name ?? `Player ${fingerprint}`,
               fingerprint,
             } as GameSummary;
           } catch {
@@ -112,17 +118,24 @@ export function HomeScreen({
 
       const additions = new Map<string, Contact>();
       for (const summary of summaries) {
-        if (contacts.some((contact) => contact.pubkey === summary.peer)) {
+        const existing = contacts.find((contact) => contact.pubkey === summary.peer);
+        if (existing && existing.name === summary.peerName) {
           continue;
         }
         additions.set(summary.peer, {
           pubkey: summary.peer,
           name: summary.peerName,
-          fingerprint: summary.fingerprint,
+          fingerprint: existing?.fingerprint ?? summary.fingerprint,
         });
       }
       if (additions.size > 0) {
-        onContactsChange([...contacts, ...additions.values()]);
+        const updatedContacts = contacts.map(
+          (contact) => additions.get(contact.pubkey) ?? contact,
+        );
+        const newContacts = [...additions.values()].filter(
+          (contact) => !contacts.some((existing) => existing.pubkey === contact.pubkey),
+        );
+        onContactsChange([...updatedContacts, ...newContacts]);
       }
     } catch (caught) {
       setLoading(false);

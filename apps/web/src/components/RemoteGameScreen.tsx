@@ -6,6 +6,7 @@ import { ApiError, closeGame, getGame, postMove } from "../api";
 import {
   createMoveEnvelope,
   loadGameState,
+  loadPeerDisplayName,
   peerPubkeyFor,
   playerIndexFor,
   statusText,
@@ -37,6 +38,7 @@ export function RemoteGameScreen({
   const [state, setState] = useState<GameState | null>(null);
   const [latestEnvelope, setLatestEnvelope] = useState<MoveEnvelope | null>(null);
   const [peerPubkey, setPeerPubkey] = useState<string | null>(null);
+  const [peerDisplayName, setPeerDisplayName] = useState(peerName);
   const [busy, setBusy] = useState(false);
   const [pendingPlacement, setPendingPlacement] = useState<number | null>(null);
   const [selectedPiece, setSelectedPiece] = useState<number | null>(null);
@@ -47,6 +49,12 @@ export function RemoteGameScreen({
     const detail = await getGame(gameId);
     const peer = peerPubkeyFor(detail.game, identity.publicKeyId);
     const loaded = await loadGameState(detail, identity, peer);
+    let remoteName = peerName;
+    try {
+      remoteName = (await loadPeerDisplayName(detail, identity, peer)) ?? peerName;
+    } catch {
+      // Keep the locally known name if the remote profile cannot be read.
+    }
     let gameMeta = detail.game;
     if (loaded.state.status !== "active" && !gameMeta.closedAt) {
       try {
@@ -57,11 +65,12 @@ export function RemoteGameScreen({
     }
     setGame(gameMeta);
     setPeerPubkey(peer);
+    setPeerDisplayName(remoteName);
     setState(loaded.state);
     setLatestEnvelope(loaded.latestEnvelope);
     setPendingPlacement(null);
     setSelectedPiece(null);
-  }, [gameId, identity]);
+  }, [gameId, identity, peerName]);
 
   useEffect(() => {
     let cancelled = false;
@@ -276,7 +285,7 @@ export function RemoteGameScreen({
     ? "Sending move…"
     : archived
       ? "This game was archived because a newer game exists with this player."
-      : statusText(state, myIndex, peerName, pendingPlacement, selectedPiece);
+      : statusText(state, myIndex, peerDisplayName, pendingPlacement, selectedPiece);
 
   return (
     <>
@@ -298,7 +307,7 @@ export function RemoteGameScreen({
           </button>
         )}
         {peerPubkey && (state.status !== "active" || archived) && (
-          <button type="button" onClick={() => onRematch(peerPubkey, peerName)}>
+          <button type="button" onClick={() => onRematch(peerPubkey, peerDisplayName)}>
             Rematch
           </button>
         )}
@@ -311,7 +320,7 @@ export function RemoteGameScreen({
       )}
 
       <GameView
-        title={`Game with ${peerName}`}
+        title={`Game with ${peerDisplayName}`}
         state={state}
         viewMode={viewMode}
         showLabels={showLabels}

@@ -71,6 +71,49 @@ test("display name can be edited from the header", async ({ page }) => {
   await expect(page.locator(".identity-name strong")).toHaveText("Quarto Player");
 });
 
+test("display name changes propagate to an active game peer", async ({ browser, page: pageA }) => {
+  const errors: string[] = [];
+  pageA.on("pageerror", (error) => errors.push(`A: ${error.message}`));
+
+  await pageA.goto("/");
+  await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
+  await pageA.getByRole("button", { name: "Create invite link" }).click();
+  const inviteLink = await pageA.locator("#invite-link").inputValue();
+
+  const contextB = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const pageB = await contextB.newPage();
+  pageB.on("pageerror", (error) => errors.push(`B: ${error.message}`));
+  await pageB.goto(inviteLink);
+  await pageB.getByRole("button", { name: "Accept invite and start game" }).click();
+  await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
+
+  await pageA.reload();
+  await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
+  await pageA.getByRole("button", { name: /^Game with / }).first().click();
+  await expect(pageA.getByRole("heading", { name: /^Game with / })).toBeVisible();
+
+  await pageA.getByRole("button", { name: "Edit display name" }).click();
+  const nameInput = pageA.locator("#display-name");
+  await nameInput.fill("Alice");
+  await nameInput.press("Enter");
+  await expect(pageA.locator(".identity-name strong")).toHaveText("Alice");
+  await expect(
+    pageA.locator(".app-header p").filter({ hasText: "Display name saved." }),
+  ).toBeVisible();
+
+  await pageB.getByRole("button", { name: "Refresh" }).click();
+  await expect(pageB.getByRole("heading", { name: "Game with Alice" })).toBeVisible();
+
+  await pageB.getByRole("button", { name: "Back" }).click();
+  await expect(pageB.getByRole("heading", { name: "Your games" })).toBeVisible();
+  await expect(
+    pageB.locator('section[aria-labelledby="games-heading"] .card'),
+  ).toContainText("Game with Alice");
+
+  expect(errors).toEqual([]);
+  await contextB.close();
+});
+
 test("interface scale slider uses a compact touch area on mobile", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");

@@ -6,6 +6,7 @@ import { resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import {
+  canonicalJson,
   genesisHash,
   hashEnvelope,
   publicKeyId,
@@ -13,7 +14,15 @@ import {
   verifyEnvelope,
   verifyText,
 } from "@tetralattice/crypto";
-import { db, publicGame, publicMove, type GameRow, type MoveRow } from "./db.js";
+import {
+  db,
+  publicGame,
+  publicMove,
+  publicProfile,
+  type GameRow,
+  type MoveRow,
+  type ProfileRow,
+} from "./db.js";
 
 const app = Fastify({ logger: true });
 await app.register(cookie);
@@ -102,6 +111,14 @@ const envelopeSchema = z.object({
   ciphertext: z.string().min(1).max(200_000),
   iv: z.string().min(1).max(100),
   prevHash: z.string().min(1).max(200),
+  signature: z.string().min(1).max(500),
+});
+
+const profileSchema = z.object({
+  gameId: z.string().min(1).max(100),
+  actorPubkey: z.string().min(1).max(500),
+  ciphertext: z.string().min(1).max(50_000),
+  iv: z.string().min(1).max(100),
   signature: z.string().min(1).max(500),
 });
 
@@ -288,10 +305,14 @@ app.get("/api/games/:id", async (request, reply) => {
   const moves = db
     .prepare("SELECT * FROM moves WHERE game_id = ? ORDER BY seq ASC")
     .all(params.id) as unknown as MoveRow[];
+  const profiles = db
+    .prepare("SELECT * FROM game_profiles WHERE game_id = ? ORDER BY actor_pubkey ASC")
+    .all(params.id) as unknown as ProfileRow[];
 
   return {
     game: publicGame(row),
     moves: moves.map(publicMove),
+    profiles: profiles.map(publicProfile),
   };
 });
 
@@ -316,6 +337,76 @@ app.post("/api/games/:id/close", async (request, reply) => {
   }
 
   return { game: publicGame(row) };
+});
+
+app.post("/api/games/:id/profile", async (request, reply) => {
+  const pubkey = requireAuth(request, reply);
+  if (!pubkey) {
+    return;
+  }
+  if (!rateLimit(request, "profile", 120)) {
+    return reply.code(429).send({ error: "too many profile updates" });
+  }
+
+  const params = z.object({ id: z.string().min(1) }).parse(request.params);
+  const profile = profileSchema.parse(request.body);
+
+  if (profile.gameId !== params.id) {
+    return reply.code(400).send({ error: "game id mismatch" });
+  }
+  if (profile.actorPubkey !== pubkey) {
+    return reply.code(403).send({ error: "actor does not match session" });
+  }
+
+  const game = db.prepare("SELECT * FROM games WHERE id = ?").get(params.id) as unknown as GameRow | undefined;
+  if (!game) {
+    return reply.code(404).send({ error: "game not found" });
+  }
+  if (game.player_a !== pubkey && game.player_b !== pubkey) {
+    return reply.code(403).send({ error: "not a participant" });
+  }
+  if (game.closed_at) {
+    return reply.code(409).send({ error: "game is closed", game: publicGame(game) });
+  }
+
+  const actorJwk = parsePubkey(profile.actorPubkey);
+  if (!actorJwk) {
+    return reply.code(400).send({ error: "invalid actor public key" });
+  }
+
+  const payload = {
+    gameId: profile.gameId,
+    actorPubkey: profile.actorPubkey,
+    ciphertext: profile.ciphertext,
+    iv: profile.iv,
+  };
+  if (!(await verifyText(actorJwk, canonicalJson(payload), profile.signature))) {
+    return reply.code(400).send({ error: "invalid profile signature" });
+  }
+
+  const now = new Date().toISOString();
+  db.prepare(
+    `INSERT INTO game_profiles (game_id, actor_pubkey, ciphertext, iv, signature, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT(game_id, actor_pubkey)
+     DO UPDATE SET ciphertext = excluded.ciphertext,
+                   iv = excluded.iv,
+                   signature = excluded.signature,
+                   updated_at = excluded.updated_at`,
+  ).run(
+    params.id,
+    profile.actorPubkey,
+    profile.ciphertext,
+    profile.iv,
+    profile.signature,
+    now,
+  );
+
+  const row = db
+    .prepare("SELECT * FROM game_profiles WHERE game_id = ? AND actor_pubkey = ?")
+    .get(params.id, profile.actorPubkey) as unknown as ProfileRow;
+
+  return { profile: publicProfile(row) };
 });
 
 app.post("/api/games/:id/moves", async (request, reply) => {

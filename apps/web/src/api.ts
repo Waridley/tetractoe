@@ -13,9 +13,18 @@ export interface GameMeta {
   closedAt: string | null;
 }
 
+export interface ProfileEnvelope {
+  gameId: string;
+  actorPubkey: string;
+  ciphertext: string;
+  iv: string;
+  signature: string;
+}
+
 export interface GameDetail {
   game: GameMeta;
   moves: MoveEnvelope[];
+  profiles: ProfileEnvelope[];
 }
 
 export class ApiError extends Error {
@@ -114,4 +123,12 @@ export async function postMove(gameId: string, envelope: MoveEnvelope): Promise<
     method: "POST",
     body: JSON.stringify(envelope),
   });
+}
+
+export async function postProfile(gameId: string, profile: ProfileEnvelope): Promise<ProfileEnvelope> {
+  const data = await request<{ profile: ProfileEnvelope }>(`/api/games/${encodeURIComponent(gameId)}/profile`, {
+    method: "POST",
+    body: JSON.stringify(profile),
+  });
+  return data.profile;
 }
