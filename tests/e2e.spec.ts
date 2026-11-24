@@ -191,6 +191,23 @@ test("menu and cached game render while relay connection is pending", async ({ b
   await contextB.close();
 });
 
+test("relay status recovers after a successful reconnection", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
+
+  await page.route("**/api/**", (route) => route.abort());
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
+  await expect(page.locator("div.notice")).toContainText("The relay is unreachable");
+  await expect(page.getByRole("button", { name: "Retry relay connection" })).toBeVisible();
+
+  await page.unroute("**/api/**");
+  await page.getByRole("button", { name: "Retry relay connection" }).click();
+
+  await expect(page.locator("div.notice")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
+});
+
 test("interface scale slider uses a compact touch area on mobile", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");

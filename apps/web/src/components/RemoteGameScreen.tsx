@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { applyMove, findWinningLine } from "@tetralattice/rules";
 import type { GameState } from "@tetralattice/rules";
 import { fingerprintFromJwk, hashEnvelope, type MoveEnvelope } from "@tetralattice/crypto";
-import { ApiError, closeGame, getGame, postMove } from "../api";
+import { ApiError, closeGame, getGame, isRelayUnavailable, postMove } from "../api";
 import {
   createMoveEnvelope,
   loadGameState,
@@ -31,6 +31,7 @@ interface RemoteGameScreenProps {
   showLabels: boolean;
   onBack: () => void;
   onRematch: (peerPubkey: string, peerName: string) => void;
+  onRelayUnavailable: () => void;
 }
 
 export function RemoteGameScreen({
@@ -43,6 +44,7 @@ export function RemoteGameScreen({
   showLabels,
   onBack,
   onRematch,
+  onRelayUnavailable,
 }: RemoteGameScreenProps) {
   const [game, setGame] = useState<GameMeta | null>(null);
   const [state, setState] = useState<GameState | null>(null);
@@ -51,6 +53,7 @@ export function RemoteGameScreen({
   const [peerDisplayName, setPeerDisplayName] = useState(peerName);
   const [peerFingerprint, setPeerFingerprint] = useState<string | null>(null);
   const cachedGameRef = useRef<CachedGame | null>(null);
+  const refreshRequestRef = useRef(0);
   const [busy, setBusy] = useState(false);
   const [pendingPlacement, setPendingPlacement] = useState<number | null>(null);
   const [selectedPiece, setSelectedPiece] = useState<number | null>(null);
@@ -88,6 +91,7 @@ export function RemoteGameScreen({
       return;
     }
 
+    const requestId = ++refreshRequestRef.current;
     setRefreshing(true);
     try {
       const detail = await getGame(gameId);
@@ -108,6 +112,11 @@ export function RemoteGameScreen({
         }
       }
       const fingerprint = await fingerprintFromJwk(JSON.parse(peer) as JsonWebKey);
+
+      if (requestId !== refreshRequestRef.current) {
+        return;
+      }
+
       setGame(gameMeta);
       setPeerPubkey(peer);
       setPeerDisplayName(remoteName);
@@ -116,11 +125,37 @@ export function RemoteGameScreen({
       setLatestEnvelope(loaded.latestEnvelope);
       setPendingPlacement(null);
       setSelectedPiece(null);
+      setError(null);
       await persistGame(gameMeta, loaded.state, peer, remoteName, fingerprint);
+    } catch (caught) {
+      if (requestId !== refreshRequestRef.current) {
+        return;
+      }
+
+      if (isRelayUnavailable(caught)) {
+        onRelayUnavailable();
+        setError(null);
+        return;
+      }
+
+      const cached = cachedGameRef.current;
+      if (caught instanceof ApiError && caught.status === 404) {
+        setError(
+          cached && (cached.state.status !== "active" || Boolean(cached.meta.closedAt))
+            ? "This game is no longer stored on the relay. Showing the local archive."
+            : "This game could not be found.",
+        );
+      } else if (cached) {
+        setError("Could not refresh the game. Showing the locally cached game.");
+      } else {
+        setError(caught instanceof Error ? caught.message : "Could not load the game.");
+      }
     } finally {
-      setRefreshing(false);
+      if (requestId === refreshRequestRef.current) {
+        setRefreshing(false);
+      }
     }
-  }, [gameId, identity, peerName, relayReady]);
+  }, [gameId, identity, onRelayUnavailable, peerName, relayReady]);
 
   useEffect(() => {
     let cancelled = false;
@@ -146,28 +181,7 @@ export function RemoteGameScreen({
       if (busy || pendingPlacement !== null || selectedPiece !== null || !relayReady) {
         return;
       }
-      try {
-        await refresh();
-        if (!cancelled) {
-          setError(null);
-        }
-      } catch (caught) {
-        if (!cancelled) {
-          if (caught instanceof ApiError && caught.status === 404) {
-            const cached = cachedGameRef.current;
-            setError(
-              cached &&
-                (cached.state.status !== "active" || Boolean(cached.meta.closedAt))
-                ? "This game is no longer stored on the relay. Showing the local archive."
-                : "This game could not be found.",
-            );
-          } else if (cachedGameRef.current) {
-            setError("Could not refresh the game. Showing the locally cached game.");
-          } else {
-            setError(caught instanceof Error ? caught.message : "Could not load the game.");
-          }
-        }
-      }
+      await refresh();
     }
 
     async function start() {
@@ -231,11 +245,10 @@ export function RemoteGameScreen({
     } catch (caught) {
       if (caught instanceof ApiError && caught.status === 409) {
         setMessage("Another move arrived first. Refreshing the game.");
-        try {
-          await refresh();
-        } catch {
-          setError("Could not refresh the game.");
-        }
+        await refresh();
+      } else if (isRelayUnavailable(caught)) {
+        onRelayUnavailable();
+        setMessage("Relay is unavailable. Reconnect to send this move.");
       } else {
         setError(caught instanceof Error ? caught.message : "Could not send the move.");
       }
@@ -286,11 +299,10 @@ export function RemoteGameScreen({
     } catch (caught) {
       if (caught instanceof ApiError && caught.status === 409) {
         setMessage("Another move arrived first. Refreshing the game.");
-        try {
-          await refresh();
-        } catch {
-          setError("Could not refresh the game.");
-        }
+        await refresh();
+      } else if (isRelayUnavailable(caught)) {
+        onRelayUnavailable();
+        setMessage("Relay is unavailable. Reconnect to forfeit.");
       } else {
         setError(caught instanceof Error ? caught.message : "Could not forfeit the game.");
       }
@@ -388,6 +400,19 @@ export function RemoteGameScreen({
     ? "This game was archived because a newer game exists with this player."
     : statusText(state, myIndex, peerDisplayName, pendingPlacement, selectedPiece);
 
+  let pendingLabel: string | null = null;
+  let pendingBusy = false;
+  if (!relayReady && !offline) {
+    pendingLabel = "Connecting to relay…";
+    pendingBusy = true;
+  } else if (busy) {
+    pendingLabel = "Sending game update…";
+    pendingBusy = true;
+  } else if (refreshing) {
+    pendingLabel = "Refreshing game status…";
+    pendingBusy = true;
+  }
+
   return (
     <>
       {error && (
@@ -397,15 +422,6 @@ export function RemoteGameScreen({
       )}
       {offline && (
         <p className="refresh-status">Relay unavailable — showing the cached game.</p>
-      )}
-      {!relayReady && !offline && (
-        <Throbber label="Connecting to relay…" />
-      )}
-      {relayReady && refreshing && (
-        <Throbber label="Refreshing game…" />
-      )}
-      {busy && (
-        <Throbber label="Sending game update…" />
       )}
       <div className="toolbar">
         <button type="button" className="secondary" onClick={onBack}>
@@ -443,6 +459,8 @@ export function RemoteGameScreen({
         viewMode={viewMode}
         showLabels={showLabels}
         statusText={status}
+        pendingLabel={pendingLabel}
+        pendingBusy={pendingBusy}
         pendingPlacement={pendingPlacement}
         selectedPiece={selectedPiece}
         myTurn={state.turn === myIndex && !archived}

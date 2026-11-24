@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createIdentity, fingerprintFromJwk, publicKeyId } from "@tetralattice/crypto";
-import { createGame, ensureSession, getGames, postProfile } from "./api";
+import { createGame, ensureSession, getGames, isRelayUnavailable, postProfile } from "./api";
 import { parseInviteFromLocation, verifyInvite, type Invite, type VerifiedInvite } from "./invite";
 import {
   loadContacts,
@@ -115,6 +115,7 @@ export default function App() {
   const [nameDraft, setNameDraft] = useState("");
   const [editingName, setEditingName] = useState(false);
   const [nameStatus, setNameStatus] = useState<{ message: string; error: boolean } | null>(null);
+  const connectionAttemptRef = useRef(0);
 
   useEffect(() => {
     document.documentElement.style.setProperty("--ui-scale", String(settings.uiScale));
@@ -276,17 +277,28 @@ export default function App() {
     );
   }
 
+  const markRelayUnavailable = useCallback(() => {
+    setOffline(true);
+  }, []);
+
   const retryConnection = useCallback(async () => {
     if (!identity) {
       return;
     }
+
+    const attempt = ++connectionAttemptRef.current;
     try {
       await ensureSession(identity);
+      if (attempt !== connectionAttemptRef.current) {
+        return;
+      }
       setOffline(false);
       setSessionReady(true);
       setActionError(null);
     } catch {
-      setOffline(true);
+      if (attempt === connectionAttemptRef.current) {
+        setOffline(true);
+      }
     }
   }, [identity]);
 
@@ -302,6 +314,19 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, [identity, offline, retryConnection]);
 
+  useEffect(() => {
+    if (!offline) {
+      return;
+    }
+
+    const handleOnline = () => {
+      void retryConnection();
+    };
+
+    window.addEventListener("online", handleOnline);
+    return () => window.removeEventListener("online", handleOnline);
+  }, [offline, retryConnection]);
+
   const createGameWith = useCallback(
     async (contact: Contact) => {
       setBusy(true);
@@ -310,12 +335,15 @@ export default function App() {
         const game = await createGame(contact.pubkey);
         navigate({ type: "game", gameId: game.id, peerName: contact.name });
       } catch (caught) {
+        if (isRelayUnavailable(caught)) {
+          markRelayUnavailable();
+        }
         setActionError(caught instanceof Error ? caught.message : "Could not create a game.");
       } finally {
         setBusy(false);
       }
     },
-    [navigate],
+    [markRelayUnavailable, navigate],
   );
 
   const createRematch = useCallback(async (peerPubkey: string, peerName: string) => {
@@ -325,11 +353,14 @@ export default function App() {
       const game = await createGame(peerPubkey);
       navigate({ type: "game", gameId: game.id, peerName }, true);
     } catch (caught) {
+      if (isRelayUnavailable(caught)) {
+        markRelayUnavailable();
+      }
       setActionError(caught instanceof Error ? caught.message : "Could not create a rematch.");
     } finally {
       setBusy(false);
     }
-  }, [navigate]);
+  }, [markRelayUnavailable, navigate]);
 
   function exportBackup() {
     if (!identity) {
@@ -434,6 +465,9 @@ export default function App() {
       clearJoinParam();
       navigate({ type: "game", gameId: game.id, peerName: contact.name });
     } catch (caught) {
+      if (isRelayUnavailable(caught)) {
+        markRelayUnavailable();
+      }
       setJoinError(caught instanceof Error ? caught.message : "Could not accept the invite.");
     } finally {
       setBusy(false);
@@ -659,6 +693,7 @@ export default function App() {
             onCreateGame={(contact) => void createGameWith(contact)}
             onPractice={() => navigate({ type: "practice" })}
             onRetryConnection={() => void retryConnection()}
+            onRelayUnavailable={markRelayUnavailable}
           />
         )}
 
@@ -682,6 +717,7 @@ export default function App() {
           showLabels={settings.showLabels}
           onBack={goHome}
           onRematch={(peerPubkey, peerName) => void createRematch(peerPubkey, peerName)}
+          onRelayUnavailable={markRelayUnavailable}
         />
       )}
 

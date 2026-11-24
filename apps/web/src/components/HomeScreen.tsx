@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fingerprintFromJwk } from "@tetralattice/crypto";
-import { closeGame, getGame, getGames } from "../api";
+import { closeGame, getGame, getGames, isRelayUnavailable } from "../api";
 import { loadGameState, loadPeerDisplayName, peerPubkeyFor, playerIndexFor } from "../game";
 import { createInvite, inviteUrl } from "../invite";
 import {
@@ -22,6 +22,7 @@ interface HomeScreenProps {
   onCreateGame: (contact: Contact) => void;
   onPractice: () => void;
   onRetryConnection: () => void;
+  onRelayUnavailable: () => void;
 }
 
 function gameStatus(summary: CachedGame): string {
@@ -52,9 +53,11 @@ export function HomeScreen({
   onCreateGame,
   onPractice,
   onRetryConnection,
+  onRelayUnavailable,
 }: HomeScreenProps) {
   const [games, setGames] = useState<CachedGame[]>([]);
   const gamesRef = useRef<CachedGame[]>([]);
+  const refreshRequestRef = useRef(0);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -66,7 +69,9 @@ export function HomeScreen({
       return;
     }
 
+    const requestId = ++refreshRequestRef.current;
     setRefreshing(true);
+    setError(null);
     try {
       const metas = await getGames();
       const results = await Promise.all(
@@ -122,6 +127,10 @@ export function HomeScreen({
         merged.push(cached);
       }
 
+      if (requestId !== refreshRequestRef.current) {
+        return;
+      }
+
       gamesRef.current = merged;
       setGames(merged);
       setError(
@@ -158,12 +167,22 @@ export function HomeScreen({
         onContactsChange([...updatedContacts, ...newContacts]);
       }
     } catch (caught) {
+      if (requestId !== refreshRequestRef.current) {
+        return;
+      }
       setLoading(false);
-      setError(caught instanceof Error ? caught.message : "Could not load games.");
+      if (isRelayUnavailable(caught)) {
+        onRelayUnavailable();
+        setError(null);
+      } else {
+        setError(caught instanceof Error ? caught.message : "Could not load games.");
+      }
     } finally {
-      setRefreshing(false);
+      if (requestId === refreshRequestRef.current) {
+        setRefreshing(false);
+      }
     }
-  }, [contacts, identity, onContactsChange, relayReady]);
+  }, [contacts, identity, onContactsChange, onRelayUnavailable, relayReady]);
 
   useEffect(() => {
     let cancelled = false;
@@ -263,9 +282,6 @@ export function HomeScreen({
 
       <section aria-labelledby="games-heading">
         <h2 id="games-heading">Your games</h2>
-        {refreshing && games.length > 0 && (
-          <Throbber label="Refreshing game status…" />
-        )}
         {loading && games.length === 0 && relayReady && (
           <Throbber label="Loading games…" />
         )}
@@ -274,19 +290,27 @@ export function HomeScreen({
             {error}
           </p>
         )}
-        {!loading && activeGames.length === 0 && !error && (
+        {!loading && games.length === 0 && !error && (
           <p>
             {completedGames.length > 0
               ? "No active games. Completed games are in the game log below."
               : "No games yet. Invite someone below, or start a local practice game."}
           </p>
         )}
-        {!loading && activeGames.length > 0 && (
-          <p className="notice" role="status" aria-live="polite">
-            {waitingCount === 0
-              ? "No games are waiting for your move."
-              : `${waitingCount} game${waitingCount === 1 ? "" : "s"} waiting for your move.`}
-          </p>
+        {!loading && games.length > 0 && (
+          refreshing ? (
+            <p className={activeGames.length > 0 ? "notice" : undefined}>
+              <Throbber label="Refreshing game status…" />
+            </p>
+          ) : activeGames.length > 0 ? (
+            <p className="notice" role="status" aria-live="polite">
+              {waitingCount === 0
+                ? "No games are waiting for your move."
+                : `${waitingCount} game${waitingCount === 1 ? "" : "s"} waiting for your move.`}
+            </p>
+          ) : !error ? (
+            <p>No active games. Completed games are in the game log below.</p>
+          ) : null
         )}
         <ul className="card-list">
           {activeGames.map((summary) => (

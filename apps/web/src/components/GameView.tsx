@@ -10,6 +10,8 @@ interface GameViewProps {
   viewMode: "2d" | "3d";
   showLabels: boolean;
   statusText: string;
+  pendingLabel?: string | null;
+  pendingBusy?: boolean;
   pendingPlacement: number | null;
   selectedPiece: number | null;
   myTurn: boolean;
@@ -26,6 +28,8 @@ export function GameView({
   viewMode,
   showLabels,
   statusText,
+  pendingLabel = null,
+  pendingBusy = false,
   pendingPlacement,
   selectedPiece,
   myTurn,
@@ -48,8 +52,19 @@ export function GameView({
   return (
     <section className="game" aria-labelledby="game-heading">
       <h2 id="game-heading">{title}</h2>
-      <p className="status" role="status" aria-live="polite">
-        {statusText}
+      <p
+        className="status"
+        role={pendingLabel ? undefined : "status"}
+        aria-live={pendingLabel ? undefined : "polite"}
+      >
+        {pendingLabel ? (
+          <span className="refresh-status" role="status" aria-live="polite">
+            {pendingBusy && <span className="throbber" aria-hidden="true" />}
+            {pendingLabel}
+          </span>
+        ) : (
+          statusText
+        )}
       </p>
 
       <div className="game-layout">
