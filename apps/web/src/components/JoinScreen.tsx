@@ -1,4 +1,5 @@
 import type { VerifiedInvite } from "../invite";
+import { Throbber } from "./Throbber";
 
 interface JoinScreenProps {
   invite: VerifiedInvite;
@@ -29,12 +30,13 @@ export function JoinScreen({ invite, busy, error, onAccept, onCancel }: JoinScre
 
         <div className="toolbar">
           <button type="button" onClick={onAccept} disabled={busy}>
-            {busy ? "Creating game…" : "Accept invite and start game"}
+            Accept invite and start game
           </button>
           <button type="button" className="secondary" onClick={onCancel} disabled={busy}>
             Cancel
           </button>
         </div>
+        {busy && <Throbber label="Creating game…" />}
       </section>
     </div>
   );

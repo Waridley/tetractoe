@@ -10,11 +10,13 @@ import {
   type Contact,
   type StoredIdentity,
 } from "../storage";
+import { Throbber } from "./Throbber";
 
 interface HomeScreenProps {
   identity: StoredIdentity;
   contacts: Contact[];
   offline: boolean;
+  relayReady: boolean;
   onContactsChange: (contacts: Contact[]) => void;
   onOpenGame: (gameId: string, peerName: string) => void;
   onCreateGame: (contact: Contact) => void;
@@ -44,6 +46,7 @@ export function HomeScreen({
   identity,
   contacts,
   offline,
+  relayReady,
   onContactsChange,
   onOpenGame,
   onCreateGame,
@@ -53,16 +56,17 @@ export function HomeScreen({
   const [games, setGames] = useState<CachedGame[]>([]);
   const gamesRef = useRef<CachedGame[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [inviteLink, setInviteLink] = useState<string | null>(null);
   const [copyStatus, setCopyStatus] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
-    if (offline) {
-      setLoading(false);
+    if (!relayReady) {
       return;
     }
 
+    setRefreshing(true);
     try {
       const metas = await getGames();
       const results = await Promise.all(
@@ -156,8 +160,10 @@ export function HomeScreen({
     } catch (caught) {
       setLoading(false);
       setError(caught instanceof Error ? caught.message : "Could not load games.");
+    } finally {
+      setRefreshing(false);
     }
-  }, [contacts, identity, offline, onContactsChange]);
+  }, [contacts, identity, onContactsChange, relayReady]);
 
   useEffect(() => {
     let cancelled = false;
@@ -243,9 +249,12 @@ export function HomeScreen({
 
   return (
     <div>
+      {!relayReady && !offline && (
+        <Throbber label="Connecting to relay…" />
+      )}
       {offline && (
         <div className="notice" role="status">
-          <p>The relay is unreachable. Local practice still works.</p>
+          <p>The relay is unreachable. Showing cached games; local practice still works.</p>
           <button type="button" onClick={onRetryConnection}>
             Retry relay connection
           </button>
@@ -254,7 +263,12 @@ export function HomeScreen({
 
       <section aria-labelledby="games-heading">
         <h2 id="games-heading">Your games</h2>
-        {loading && games.length === 0 && <p role="status">Loading games…</p>}
+        {refreshing && games.length > 0 && (
+          <Throbber label="Refreshing game status…" />
+        )}
+        {loading && games.length === 0 && relayReady && (
+          <Throbber label="Loading games…" />
+        )}
         {error && (
           <p className="alert" role="alert">
             {error}

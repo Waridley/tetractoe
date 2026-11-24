@@ -19,11 +19,14 @@ import {
   type StoredIdentity,
 } from "../storage";
 import { GameView } from "./GameView";
+import { Throbber } from "./Throbber";
 
 interface RemoteGameScreenProps {
   identity: StoredIdentity;
   gameId: string;
   peerName: string;
+  offline: boolean;
+  relayReady: boolean;
   viewMode: "2d" | "3d";
   showLabels: boolean;
   onBack: () => void;
@@ -34,6 +37,8 @@ export function RemoteGameScreen({
   identity,
   gameId,
   peerName,
+  offline,
+  relayReady,
   viewMode,
   showLabels,
   onBack,
@@ -51,6 +56,7 @@ export function RemoteGameScreen({
   const [selectedPiece, setSelectedPiece] = useState<number | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
 
   async function persistGame(
     gameMeta: GameMeta,
@@ -78,34 +84,43 @@ export function RemoteGameScreen({
   }
 
   const refresh = useCallback(async () => {
-    const detail = await getGame(gameId);
-    const peer = peerPubkeyFor(detail.game, identity.publicKeyId);
-    const loaded = await loadGameState(detail, identity, peer);
-    let remoteName = peerName;
+    if (!relayReady) {
+      return;
+    }
+
+    setRefreshing(true);
     try {
-      remoteName = (await loadPeerDisplayName(detail, identity, peer)) ?? peerName;
-    } catch {
-      // Keep the locally known name if the remote profile cannot be read.
-    }
-    let gameMeta = detail.game;
-    if (loaded.state.status !== "active" && !gameMeta.closedAt) {
+      const detail = await getGame(gameId);
+      const peer = peerPubkeyFor(detail.game, identity.publicKeyId);
+      const loaded = await loadGameState(detail, identity, peer);
+      let remoteName = peerName;
       try {
-        gameMeta = await closeGame(gameMeta.id);
+        remoteName = (await loadPeerDisplayName(detail, identity, peer)) ?? peerName;
       } catch {
-        // Closing is metadata only; the finished game can still be displayed.
+        // Keep the locally known name if the remote profile cannot be read.
       }
+      let gameMeta = detail.game;
+      if (loaded.state.status !== "active" && !gameMeta.closedAt) {
+        try {
+          gameMeta = await closeGame(gameMeta.id);
+        } catch {
+          // Closing is metadata only; the finished game can still be displayed.
+        }
+      }
+      const fingerprint = await fingerprintFromJwk(JSON.parse(peer) as JsonWebKey);
+      setGame(gameMeta);
+      setPeerPubkey(peer);
+      setPeerDisplayName(remoteName);
+      setPeerFingerprint(fingerprint);
+      setState(loaded.state);
+      setLatestEnvelope(loaded.latestEnvelope);
+      setPendingPlacement(null);
+      setSelectedPiece(null);
+      await persistGame(gameMeta, loaded.state, peer, remoteName, fingerprint);
+    } finally {
+      setRefreshing(false);
     }
-    const fingerprint = await fingerprintFromJwk(JSON.parse(peer) as JsonWebKey);
-    setGame(gameMeta);
-    setPeerPubkey(peer);
-    setPeerDisplayName(remoteName);
-    setPeerFingerprint(fingerprint);
-    setState(loaded.state);
-    setLatestEnvelope(loaded.latestEnvelope);
-    setPendingPlacement(null);
-    setSelectedPiece(null);
-    await persistGame(gameMeta, loaded.state, peer, remoteName, fingerprint);
-  }, [gameId, identity, peerName]);
+  }, [gameId, identity, peerName, relayReady]);
 
   useEffect(() => {
     let cancelled = false;
@@ -128,7 +143,7 @@ export function RemoteGameScreen({
     }
 
     async function tick() {
-      if (busy || pendingPlacement !== null || selectedPiece !== null) {
+      if (busy || pendingPlacement !== null || selectedPiece !== null || !relayReady) {
         return;
       }
       try {
@@ -179,6 +194,10 @@ export function RemoteGameScreen({
     if (!game || game.closedAt || !state || !peerPubkey || busy) {
       return;
     }
+    if (!relayReady) {
+      setMessage("Relay is unavailable. Reconnect to send this move.");
+      return;
+    }
 
     setBusy(true);
     setError(null);
@@ -227,6 +246,10 @@ export function RemoteGameScreen({
 
   async function forfeit() {
     if (!game || game.closedAt || !state || !peerPubkey || busy || state.status !== "active") {
+      return;
+    }
+    if (!relayReady) {
+      setMessage("Relay is unavailable. Reconnect to forfeit.");
       return;
     }
 
@@ -346,9 +369,12 @@ export function RemoteGameScreen({
   if (!game || !state) {
     return (
       <section className="game">
-        <p role="status" aria-live="polite">
-          Loading game…
-        </p>
+        <Throbber label="Loading game…" />
+        {offline && (
+          <p className="refresh-status">
+            The relay is unreachable and this game is not cached on this device.
+          </p>
+        )}
         <button type="button" className="secondary" onClick={onBack}>
           Back
         </button>
@@ -358,11 +384,9 @@ export function RemoteGameScreen({
 
   const myIndex = playerIndexFor(game, identity.publicKeyId);
   const archived = Boolean(game.closedAt && state.status === "active");
-  const status = busy
-    ? "Sending move…"
-    : archived
-      ? "This game was archived because a newer game exists with this player."
-      : statusText(state, myIndex, peerDisplayName, pendingPlacement, selectedPiece);
+  const status = archived
+    ? "This game was archived because a newer game exists with this player."
+    : statusText(state, myIndex, peerDisplayName, pendingPlacement, selectedPiece);
 
   return (
     <>
@@ -370,6 +394,18 @@ export function RemoteGameScreen({
         <p className="alert" role="alert">
           {error}
         </p>
+      )}
+      {offline && (
+        <p className="refresh-status">Relay unavailable — showing the cached game.</p>
+      )}
+      {!relayReady && !offline && (
+        <Throbber label="Connecting to relay…" />
+      )}
+      {relayReady && refreshing && (
+        <Throbber label="Refreshing game…" />
+      )}
+      {busy && (
+        <Throbber label="Sending game update…" />
       )}
       <div className="toolbar">
         <button type="button" className="secondary" onClick={onBack}>

@@ -16,6 +16,7 @@ import { HomeScreen } from "./components/HomeScreen";
 import { LocalGameScreen } from "./components/LocalGameScreen";
 import { RemoteGameScreen } from "./components/RemoteGameScreen";
 import { JoinScreen } from "./components/JoinScreen";
+import { Throbber } from "./components/Throbber";
 
 type Screen =
   | { type: "home" }
@@ -455,9 +456,7 @@ export default function App() {
     return (
       <main className="app">
         <h1>Tetralattice</h1>
-        <p role="status" aria-live="polite">
-          Creating your local identity…
-        </p>
+        <Throbber label="Creating your local identity…" />
       </main>
     );
   }
@@ -649,24 +648,19 @@ export default function App() {
           </p>
         )}
 
-        {screen.type === "home" && !sessionReady && (
-        <p role="status" aria-live="polite">
-          Connecting to the relay…
-        </p>
-      )}
-
-      {screen.type === "home" && sessionReady && (
-        <HomeScreen
-          identity={identity}
-          contacts={contacts}
-          offline={offline}
-          onContactsChange={(next) => void updateContacts(next)}
-          onOpenGame={(gameId, peerName) => navigate({ type: "game", gameId, peerName })}
-          onCreateGame={(contact) => void createGameWith(contact)}
-          onPractice={() => navigate({ type: "practice" })}
-          onRetryConnection={() => void retryConnection()}
-        />
-      )}
+        {screen.type === "home" && (
+          <HomeScreen
+            identity={identity}
+            contacts={contacts}
+            offline={offline}
+            relayReady={sessionReady && !offline}
+            onContactsChange={(next) => void updateContacts(next)}
+            onOpenGame={(gameId, peerName) => navigate({ type: "game", gameId, peerName })}
+            onCreateGame={(contact) => void createGameWith(contact)}
+            onPractice={() => navigate({ type: "practice" })}
+            onRetryConnection={() => void retryConnection()}
+          />
+        )}
 
       {screen.type === "practice" && (
         <LocalGameScreen
@@ -682,6 +676,8 @@ export default function App() {
           identity={identity}
           gameId={screen.gameId}
           peerName={screen.peerName}
+          offline={offline}
+          relayReady={sessionReady && !offline}
           viewMode={settings.viewMode}
           showLabels={settings.showLabels}
           onBack={goHome}

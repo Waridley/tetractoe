@@ -151,7 +151,42 @@ test("cached game list and archived logs survive an unreachable relay", async ({
   await pageA.locator(".game-log .card").click();
   await expect(pageA.getByRole("heading", { name: /^Game with / })).toBeVisible();
   await expect(pageA.locator(".status")).toContainText("You forfeited");
-  await expect(pageA.locator(".alert")).toContainText("locally cached game");
+  await expect(pageA.locator(".refresh-status")).toContainText("showing the cached game");
+
+  await contextB.close();
+});
+
+test("menu and cached game render while relay connection is pending", async ({ browser, page: pageA }) => {
+  await pageA.goto("/");
+  await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
+  await pageA.getByRole("button", { name: "Create invite link" }).click();
+  const inviteLink = await pageA.locator("#invite-link").inputValue();
+
+  const contextB = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const pageB = await contextB.newPage();
+  await pageB.goto(inviteLink);
+  await pageB.getByRole("button", { name: "Accept invite and start game" }).click();
+  await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
+
+  await pageA.reload();
+  const gameCard = pageA.getByRole("button", { name: /^Game with / }).first();
+  await expect(gameCard).toBeVisible();
+
+  await pageA.route("**/api/**", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 5000));
+    await route.continue();
+  });
+  await pageA.reload();
+
+  await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
+  await expect(pageA.locator(".refresh-status").first()).toContainText("Connecting to relay");
+  await expect(gameCard).toBeVisible();
+
+  await gameCard.click();
+  await expect(pageA.getByRole("heading", { name: /^Game with / })).toBeVisible();
+  await expect(pageA.getByRole("button", { name: "A1, empty" })).toBeVisible();
+  await expect(pageA.locator(".tray .piece-button")).toHaveCount(16);
+  await expect(pageA.locator(".refresh-status").first()).toContainText("Connecting to relay");
 
   await contextB.close();
 });
