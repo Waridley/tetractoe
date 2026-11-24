@@ -15,6 +15,7 @@ The repository directory is named `quarto`, but the product name is **Tetralatti
 - Client-held P-256 identity; signed auth; signed invite links.
 - End-to-end encrypted game state; the relay cannot read the board.
 - Contact book stored locally for rematches.
+- Active and archived game lists cached locally so they survive reloads and relay outages; closed games are removed from the relay after a configurable retention window.
 - Identity backup export and restore.
 - Editable display name and system theme preference defaults.
 - PWA manifest and service worker.
@@ -68,6 +69,7 @@ The Playwright suite starts/reuses the relay and web dev server, then tests the 
 - `DB_PATH` — SQLite file, default `data/tetralattice.db`
 - `WEB_DIST` — built PWA directory, default `../../apps/web/dist`
 - `COOKIE_SECURE` — default `true` in production
+- `CLOSED_GAME_RETENTION_MS` — how long closed games remain on the relay before cleanup; default 30 days
 - `NODE_ENV` — set to `production` for CSP and secure cookies
 
 Load it explicitly if desired:

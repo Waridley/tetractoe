@@ -1,19 +1,15 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { fingerprintFromJwk } from "@tetralattice/crypto";
-import type { GameState } from "@tetralattice/rules";
-import { closeGame, getGame, getGames, type GameMeta } from "../api";
+import { closeGame, getGame, getGames } from "../api";
 import { loadGameState, loadPeerDisplayName, peerPubkeyFor, playerIndexFor } from "../game";
 import { createInvite, inviteUrl } from "../invite";
-import type { Contact, StoredIdentity } from "../storage";
-
-interface GameSummary {
-  meta: GameMeta;
-  state: GameState;
-  myIndex: 0 | 1;
-  peer: string;
-  peerName: string;
-  fingerprint: string;
-}
+import {
+  loadCachedGames,
+  saveCachedGames,
+  type CachedGame,
+  type Contact,
+  type StoredIdentity,
+} from "../storage";
 
 interface HomeScreenProps {
   identity: StoredIdentity;
@@ -26,7 +22,7 @@ interface HomeScreenProps {
   onRetryConnection: () => void;
 }
 
-function gameStatus(summary: GameSummary): string {
+function gameStatus(summary: CachedGame): string {
   if (summary.meta.closedAt && summary.state.status === "active") {
     return "Archived duplicate";
   }
@@ -54,7 +50,8 @@ export function HomeScreen({
   onPractice,
   onRetryConnection,
 }: HomeScreenProps) {
-  const [games, setGames] = useState<GameSummary[]>([]);
+  const [games, setGames] = useState<CachedGame[]>([]);
+  const gamesRef = useRef<CachedGame[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [inviteLink, setInviteLink] = useState<string | null>(null);
@@ -98,23 +95,42 @@ export function HomeScreen({
               peer,
               peerName: remoteName ?? existing?.name ?? `Player ${fingerprint}`,
               fingerprint,
-            } as GameSummary;
+            } as CachedGame;
           } catch {
             return null;
           }
         }),
       );
 
-      const summaries = results.filter((summary): summary is GameSummary => summary !== null);
+      const summaries = results.filter((summary): summary is CachedGame => summary !== null);
       const skipped = metas.length - summaries.length;
+      const summaryIds = new Set(summaries.map((summary) => summary.meta.id));
+      const serverIds = new Set(metas.map((game) => game.id));
+      const merged = [...summaries];
+      for (const cached of gamesRef.current) {
+        if (summaryIds.has(cached.meta.id)) {
+          continue;
+        }
+        const archived = cached.state.status !== "active" || Boolean(cached.meta.closedAt);
+        if (!archived && !serverIds.has(cached.meta.id)) {
+          continue;
+        }
+        merged.push(cached);
+      }
 
-      setGames(summaries);
+      gamesRef.current = merged;
+      setGames(merged);
       setError(
         skipped > 0
           ? `${skipped} game${skipped === 1 ? "" : "s"} could not be loaded and may be damaged.`
           : null,
       );
       setLoading(false);
+      try {
+        await saveCachedGames(identity.publicKeyId, merged);
+      } catch {
+        // Caching is best-effort; the UI can still use the current in-memory data.
+      }
 
       const additions = new Map<string, Contact>();
       for (const summary of summaries) {
@@ -146,13 +162,33 @@ export function HomeScreen({
   useEffect(() => {
     let cancelled = false;
 
+    async function start() {
+      try {
+        const cached = await loadCachedGames(identity.publicKeyId);
+        if (cancelled) {
+          return;
+        }
+        gamesRef.current = cached;
+        setGames(cached);
+        if (cached.length > 0) {
+          setLoading(false);
+        }
+      } catch {
+        // The cache is optional; server refresh will populate the list.
+      }
+
+      if (!cancelled) {
+        await refresh();
+      }
+    }
+
     async function tick() {
       if (!cancelled) {
         await refresh();
       }
     }
 
-    void tick();
+    void start();
     const timer = window.setInterval(() => {
       void tick();
     }, 10000);
@@ -163,7 +199,7 @@ export function HomeScreen({
       window.clearInterval(timer);
       window.removeEventListener("focus", tick);
     };
-  }, [refresh]);
+  }, [identity.publicKeyId, refresh]);
 
   async function handleInvite() {
     setCopyStatus(null);
@@ -187,7 +223,7 @@ export function HomeScreen({
     }
   }
 
-  const activeByPeer = new Map<string, GameSummary>();
+  const activeByPeer = new Map<string, CachedGame>();
   for (const summary of games) {
     if (
       summary.state.status === "active" &&
@@ -218,7 +254,7 @@ export function HomeScreen({
 
       <section aria-labelledby="games-heading">
         <h2 id="games-heading">Your games</h2>
-        {loading && <p role="status">Loading games…</p>}
+        {loading && games.length === 0 && <p role="status">Loading games…</p>}
         {error && (
           <p className="alert" role="alert">
             {error}

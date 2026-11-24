@@ -114,6 +114,48 @@ test("display name changes propagate to an active game peer", async ({ browser, 
   await contextB.close();
 });
 
+test("cached game list and archived logs survive an unreachable relay", async ({ browser, page: pageA }) => {
+  await pageA.goto("/");
+  await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
+  await pageA.getByRole("button", { name: "Create invite link" }).click();
+  const inviteLink = await pageA.locator("#invite-link").inputValue();
+
+  const contextB = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const pageB = await contextB.newPage();
+  await pageB.goto(inviteLink);
+  await pageB.getByRole("button", { name: "Accept invite and start game" }).click();
+  await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
+
+  await pageA.reload();
+  await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
+  await pageA.getByRole("button", { name: /^Game with / }).first().click();
+  await expect(pageA.getByRole("heading", { name: /^Game with / })).toBeVisible();
+
+  await pageA.getByRole("button", { name: "Forfeit" }).click();
+  await expect(pageA.locator(".status")).toContainText("You forfeited");
+  await pageA.getByRole("button", { name: "Back" }).click();
+  await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
+
+  await pageA.locator(".game-log summary").click();
+  await expect(pageA.locator(".game-log .card")).toHaveCount(1);
+  await expect(pageA.locator(".game-log")).toContainText("won by forfeit");
+
+  // Reload with every relay request blocked; the device cache should still render.
+  await pageA.route("**/api/**", (route) => route.abort());
+  await pageA.reload();
+  await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
+  await pageA.locator(".game-log summary").click();
+  await expect(pageA.locator(".game-log .card")).toHaveCount(1);
+  await expect(pageA.locator(".game-log")).toContainText("won by forfeit");
+
+  await pageA.locator(".game-log .card").click();
+  await expect(pageA.getByRole("heading", { name: /^Game with / })).toBeVisible();
+  await expect(pageA.locator(".status")).toContainText("You forfeited");
+  await expect(pageA.locator(".alert")).toContainText("locally cached game");
+
+  await contextB.close();
+});
+
 test("interface scale slider uses a compact touch area on mobile", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");

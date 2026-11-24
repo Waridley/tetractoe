@@ -30,6 +30,12 @@ await app.register(cookie);
 const SESSION_COOKIE = "tl_session";
 const SESSION_TTL = 1000 * 60 * 60 * 24 * 30;
 const NONCE_TTL = 1000 * 60 * 5;
+const DEFAULT_CLOSED_GAME_RETENTION_MS = 1000 * 60 * 60 * 24 * 30;
+const configuredRetention = Number(process.env.CLOSED_GAME_RETENTION_MS);
+const CLOSED_GAME_RETENTION_MS =
+  Number.isFinite(configuredRetention) && configuredRetention >= 0
+    ? configuredRetention
+    : DEFAULT_CLOSED_GAME_RETENTION_MS;
 
 const nonces = new Map<string, { pubkey: string; expires: number }>();
 const rateBuckets = new Map<string, { count: number; reset: number }>();
@@ -49,6 +55,13 @@ function rateLimit(request: FastifyRequest, bucket: string, limit: number, windo
   return true;
 }
 
+function purgeClosedGames(): void {
+  const cutoff = new Date(Date.now() - CLOSED_GAME_RETENTION_MS).toISOString();
+  db.prepare("DELETE FROM games WHERE closed_at IS NOT NULL AND closed_at <= ?").run(cutoff);
+}
+
+purgeClosedGames();
+
 const cleanupTimer = setInterval(() => {
   const now = Date.now();
   for (const [nonce, record] of nonces) {
@@ -62,6 +75,7 @@ const cleanupTimer = setInterval(() => {
     }
   }
   db.prepare("DELETE FROM sessions WHERE expires <= ?").run(now);
+  purgeClosedGames();
 }, 60 * 60 * 1000);
 cleanupTimer.unref();
 

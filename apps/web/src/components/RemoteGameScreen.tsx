@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { applyMove, findWinningLine } from "@tetralattice/rules";
 import type { GameState } from "@tetralattice/rules";
-import { hashEnvelope, type MoveEnvelope } from "@tetralattice/crypto";
+import { fingerprintFromJwk, hashEnvelope, type MoveEnvelope } from "@tetralattice/crypto";
 import { ApiError, closeGame, getGame, postMove } from "../api";
 import {
   createMoveEnvelope,
@@ -12,7 +12,12 @@ import {
   statusText,
 } from "../game";
 import type { GameMeta } from "../api";
-import type { StoredIdentity } from "../storage";
+import {
+  loadCachedGame,
+  saveCachedGame,
+  type CachedGame,
+  type StoredIdentity,
+} from "../storage";
 import { GameView } from "./GameView";
 
 interface RemoteGameScreenProps {
@@ -39,11 +44,38 @@ export function RemoteGameScreen({
   const [latestEnvelope, setLatestEnvelope] = useState<MoveEnvelope | null>(null);
   const [peerPubkey, setPeerPubkey] = useState<string | null>(null);
   const [peerDisplayName, setPeerDisplayName] = useState(peerName);
+  const [peerFingerprint, setPeerFingerprint] = useState<string | null>(null);
+  const cachedGameRef = useRef<CachedGame | null>(null);
   const [busy, setBusy] = useState(false);
   const [pendingPlacement, setPendingPlacement] = useState<number | null>(null);
   const [selectedPiece, setSelectedPiece] = useState<number | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  async function persistGame(
+    gameMeta: GameMeta,
+    nextState: GameState,
+    peer: string,
+    name: string,
+    fingerprint: string | null,
+  ): Promise<void> {
+    const peerFingerprint =
+      fingerprint ?? (await fingerprintFromJwk(JSON.parse(peer) as JsonWebKey));
+    const summary: CachedGame = {
+      meta: gameMeta,
+      state: nextState,
+      myIndex: playerIndexFor(gameMeta, identity.publicKeyId),
+      peer,
+      peerName: name,
+      fingerprint: peerFingerprint,
+    };
+    cachedGameRef.current = summary;
+    try {
+      await saveCachedGame(identity.publicKeyId, summary);
+    } catch {
+      // The in-memory game remains usable if local caching fails.
+    }
+  }
 
   const refresh = useCallback(async () => {
     const detail = await getGame(gameId);
@@ -63,17 +95,37 @@ export function RemoteGameScreen({
         // Closing is metadata only; the finished game can still be displayed.
       }
     }
+    const fingerprint = await fingerprintFromJwk(JSON.parse(peer) as JsonWebKey);
     setGame(gameMeta);
     setPeerPubkey(peer);
     setPeerDisplayName(remoteName);
+    setPeerFingerprint(fingerprint);
     setState(loaded.state);
     setLatestEnvelope(loaded.latestEnvelope);
     setPendingPlacement(null);
     setSelectedPiece(null);
+    await persistGame(gameMeta, loaded.state, peer, remoteName, fingerprint);
   }, [gameId, identity, peerName]);
 
   useEffect(() => {
     let cancelled = false;
+
+    async function loadCache() {
+      try {
+        const cached = await loadCachedGame(identity.publicKeyId, gameId);
+        if (cancelled || !cached) {
+          return;
+        }
+        cachedGameRef.current = cached;
+        setGame((current) => current ?? cached.meta);
+        setState((current) => current ?? cached.state);
+        setPeerPubkey((current) => current ?? cached.peer);
+        setPeerFingerprint((current) => current ?? cached.fingerprint);
+        setPeerDisplayName((current) => (current === peerName ? cached.peerName : current));
+      } catch {
+        // The cache is optional; the relay remains the source of truth.
+      }
+    }
 
     async function tick() {
       if (busy || pendingPlacement !== null || selectedPiece !== null) {
@@ -86,12 +138,31 @@ export function RemoteGameScreen({
         }
       } catch (caught) {
         if (!cancelled) {
-          setError(caught instanceof Error ? caught.message : "Could not load the game.");
+          if (caught instanceof ApiError && caught.status === 404) {
+            const cached = cachedGameRef.current;
+            setError(
+              cached &&
+                (cached.state.status !== "active" || Boolean(cached.meta.closedAt))
+                ? "This game is no longer stored on the relay. Showing the local archive."
+                : "This game could not be found.",
+            );
+          } else if (cachedGameRef.current) {
+            setError("Could not refresh the game. Showing the locally cached game.");
+          } else {
+            setError(caught instanceof Error ? caught.message : "Could not load the game.");
+          }
         }
       }
     }
 
-    void tick();
+    async function start() {
+      await loadCache();
+      if (!cancelled) {
+        await tick();
+      }
+    }
+
+    void start();
     const timer = window.setInterval(() => {
       void tick();
     }, 5000);
@@ -102,7 +173,7 @@ export function RemoteGameScreen({
       window.clearInterval(timer);
       window.removeEventListener("focus", tick);
     };
-  }, [busy, pendingPlacement, selectedPiece, refresh]);
+  }, [busy, gameId, identity.publicKeyId, peerName, pendingPlacement, refresh, selectedPiece]);
 
   async function commit(place: number | null, handoff: number | null) {
     if (!game || game.closedAt || !state || !peerPubkey || busy) {
@@ -120,9 +191,11 @@ export function RemoteGameScreen({
       await postMove(game.id, envelope);
 
       let notice = "Move sent.";
+      let gameMeta = game;
       if (next.status !== "active" && !game.closedAt) {
         try {
           const closed = await closeGame(game.id);
+          gameMeta = closed;
           setGame(closed);
           notice = "Game ended and moved to the log.";
         } catch {
@@ -135,6 +208,7 @@ export function RemoteGameScreen({
       setPendingPlacement(null);
       setSelectedPiece(null);
       setMessage(notice);
+      await persistGame(gameMeta, next, peerPubkey, peerDisplayName, peerFingerprint);
     } catch (caught) {
       if (caught instanceof ApiError && caught.status === 409) {
         setMessage("Another move arrived first. Refreshing the game.");
@@ -168,9 +242,11 @@ export function RemoteGameScreen({
       await postMove(game.id, envelope);
 
       let notice = "You forfeited the game.";
+      let gameMeta = game;
       if (!game.closedAt) {
         try {
           const closed = await closeGame(game.id);
+          gameMeta = closed;
           setGame(closed);
           notice = "You forfeited. The game has been moved to the log.";
         } catch {
@@ -183,6 +259,7 @@ export function RemoteGameScreen({
       setPendingPlacement(null);
       setSelectedPiece(null);
       setMessage(notice);
+      await persistGame(gameMeta, next, peerPubkey, peerDisplayName, peerFingerprint);
     } catch (caught) {
       if (caught instanceof ApiError && caught.status === 409) {
         setMessage("Another move arrived first. Refreshing the game.");
@@ -248,7 +325,7 @@ export function RemoteGameScreen({
     void commit(pendingPlacement, selectedPiece);
   }
 
-  if (error) {
+  if (error && (!game || !state)) {
     return (
       <section className="game">
         <p className="alert" role="alert">
@@ -289,6 +366,11 @@ export function RemoteGameScreen({
 
   return (
     <>
+      {error && (
+        <p className="alert" role="alert">
+          {error}
+        </p>
+      )}
       <div className="toolbar">
         <button type="button" className="secondary" onClick={onBack}>
           Back

@@ -1,4 +1,6 @@
 import type { Identity } from "@tetralattice/crypto";
+import type { GameState } from "@tetralattice/rules";
+import type { GameMeta } from "./api";
 
 export interface StoredIdentity extends Identity {
   displayName: string;
@@ -11,10 +13,26 @@ export interface Contact {
   fingerprint: string;
 }
 
+export interface CachedGame {
+  meta: GameMeta;
+  state: GameState;
+  myIndex: 0 | 1;
+  peer: string;
+  peerName: string;
+  fingerprint: string;
+}
+
+interface GameCache {
+  owner: string;
+  games: CachedGame[];
+  savedAt: string;
+}
+
 const DB_NAME = "tetralattice";
 const STORE_NAME = "kv";
 const IDENTITY_KEY = "identity";
 const CONTACTS_KEY = "contacts";
+const GAMES_KEY = "games";
 
 let databasePromise: Promise<IDBDatabase> | null = null;
 
@@ -72,6 +90,34 @@ export async function loadContacts(): Promise<Contact[]> {
 
 export async function saveContacts(contacts: Contact[]): Promise<void> {
   await setValue(CONTACTS_KEY, contacts);
+}
+
+export async function loadCachedGames(owner: string): Promise<CachedGame[]> {
+  const cache = await getValue<GameCache>(GAMES_KEY);
+  if (!cache || cache.owner !== owner) {
+    return [];
+  }
+  return cache.games ?? [];
+}
+
+export async function saveCachedGames(owner: string, games: CachedGame[]): Promise<void> {
+  await setValue(GAMES_KEY, {
+    owner,
+    games,
+    savedAt: new Date().toISOString(),
+  });
+}
+
+export async function saveCachedGame(owner: string, game: CachedGame): Promise<void> {
+  const games = await loadCachedGames(owner);
+  const next = games.filter((item) => item.meta.id !== game.meta.id);
+  next.push(game);
+  await saveCachedGames(owner, next);
+}
+
+export async function loadCachedGame(owner: string, gameId: string): Promise<CachedGame | null> {
+  const games = await loadCachedGames(owner);
+  return games.find((item) => item.meta.id === gameId) ?? null;
 }
 
 export async function requestPersistentStorage(): Promise<void> {
