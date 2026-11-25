@@ -166,7 +166,7 @@ app.setErrorHandler((error, _request, reply) => {
 app.get("/api/health", async () => ({ ok: true }));
 
 app.post("/api/auth/challenge", async (request, reply) => {
-  if (!rateLimit(request, "auth", 30)) {
+  if (!rateLimit(request, "auth", 120)) {
     return reply.code(429).send({ error: "too many auth attempts" });
   }
   const body = z.object({ pubkey: z.string().min(1).max(500) }).parse(request.body);
@@ -180,7 +180,7 @@ app.post("/api/auth/challenge", async (request, reply) => {
 });
 
 app.post("/api/auth/session", async (request, reply) => {
-  if (!rateLimit(request, "session", 30)) {
+  if (!rateLimit(request, "session", 120)) {
     return reply.code(429).send({ error: "too many auth attempts" });
   }
   const body = z

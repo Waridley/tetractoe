@@ -20,6 +20,7 @@ export interface CachedGame {
   peer: string;
   peerName: string;
   fingerprint: string;
+  resultAcknowledgedAt?: string | null;
 }
 
 interface GameCache {

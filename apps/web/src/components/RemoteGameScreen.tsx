@@ -67,6 +67,7 @@ export function RemoteGameScreen({
     peer: string,
     name: string,
     fingerprint: string | null,
+    acknowledgedAt?: string | null,
   ): Promise<void> {
     const peerFingerprint =
       fingerprint ?? (await fingerprintFromJwk(JSON.parse(peer) as JsonWebKey));
@@ -77,6 +78,8 @@ export function RemoteGameScreen({
       peer,
       peerName: name,
       fingerprint: peerFingerprint,
+      resultAcknowledgedAt:
+        acknowledgedAt ?? cachedGameRef.current?.resultAcknowledgedAt ?? null,
     };
     cachedGameRef.current = summary;
     try {
@@ -88,6 +91,9 @@ export function RemoteGameScreen({
 
   const refresh = useCallback(async () => {
     if (!relayReady) {
+      return;
+    }
+    if (cachedGameRef.current && cachedGameRef.current.state.status !== "active") {
       return;
     }
 
@@ -103,21 +109,13 @@ export function RemoteGameScreen({
       } catch {
         // Keep the locally known name if the remote profile cannot be read.
       }
-      let gameMeta = detail.game;
-      if (loaded.state.status !== "active" && !gameMeta.closedAt) {
-        try {
-          gameMeta = await closeGame(gameMeta.id);
-        } catch {
-          // Closing is metadata only; the finished game can still be displayed.
-        }
-      }
       const fingerprint = await fingerprintFromJwk(JSON.parse(peer) as JsonWebKey);
 
       if (requestId !== refreshRequestRef.current) {
         return;
       }
 
-      setGame(gameMeta);
+      setGame(detail.game);
       setPeerPubkey(peer);
       setPeerDisplayName(remoteName);
       setPeerFingerprint(fingerprint);
@@ -126,7 +124,7 @@ export function RemoteGameScreen({
       setPendingPlacement(null);
       setSelectedPiece(null);
       setError(null);
-      await persistGame(gameMeta, loaded.state, peer, remoteName, fingerprint);
+      await persistGame(detail.game, loaded.state, peer, remoteName, fingerprint);
     } catch (caught) {
       if (requestId !== refreshRequestRef.current) {
         return;
@@ -223,25 +221,17 @@ export function RemoteGameScreen({
       const envelope = await createMoveEnvelope(game, next, identity, peerPubkey, previousHash);
       await postMove(game.id, envelope);
 
-      let notice = "Move sent.";
-      let gameMeta = game;
-      if (next.status !== "active" && !game.closedAt) {
-        try {
-          const closed = await closeGame(game.id);
-          gameMeta = closed;
-          setGame(closed);
-          notice = "Game ended and moved to the log.";
-        } catch {
-          notice = "Game ended, but the game log could not be updated.";
-        }
-      }
+      const notice =
+        next.status === "active"
+          ? "Move sent."
+          : "Game over. Review the result, then press Done or Rematch.";
 
       setState(next);
       setLatestEnvelope(envelope);
       setPendingPlacement(null);
       setSelectedPiece(null);
       setMessage(notice);
-      await persistGame(gameMeta, next, peerPubkey, peerDisplayName, peerFingerprint);
+      await persistGame(game, next, peerPubkey, peerDisplayName, peerFingerprint);
     } catch (caught) {
       if (caught instanceof ApiError && caught.status === 409) {
         setMessage("Another move arrived first. Refreshing the game.");
@@ -277,25 +267,14 @@ export function RemoteGameScreen({
       const envelope = await createMoveEnvelope(game, next, identity, peerPubkey, previousHash);
       await postMove(game.id, envelope);
 
-      let notice = "You forfeited the game.";
-      let gameMeta = game;
-      if (!game.closedAt) {
-        try {
-          const closed = await closeGame(game.id);
-          gameMeta = closed;
-          setGame(closed);
-          notice = "You forfeited. The game has been moved to the log.";
-        } catch {
-          notice = "You forfeited, but the game log could not be updated.";
-        }
-      }
+      const notice = "You forfeited. Press Done to confirm the result or Rematch to start a new game.";
 
       setState(next);
       setLatestEnvelope(envelope);
       setPendingPlacement(null);
       setSelectedPiece(null);
       setMessage(notice);
-      await persistGame(gameMeta, next, peerPubkey, peerDisplayName, peerFingerprint);
+      await persistGame(game, next, peerPubkey, peerDisplayName, peerFingerprint);
     } catch (caught) {
       if (caught instanceof ApiError && caught.status === 409) {
         setMessage("Another move arrived first. Refreshing the game.");
@@ -305,6 +284,89 @@ export function RemoteGameScreen({
         setMessage("Relay is unavailable. Reconnect to forfeit.");
       } else {
         setError(caught instanceof Error ? caught.message : "Could not forfeit the game.");
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function finishGame() {
+    if (!game || !state || state.status === "active" || busy || !peerPubkey) {
+      return;
+    }
+    if (!relayReady) {
+      setMessage("Relay is unavailable. Reconnect to confirm the result.");
+      return;
+    }
+
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+
+    try {
+      let gameMeta = game;
+      if (!gameMeta.closedAt) {
+        gameMeta = await closeGame(game.id);
+        setGame(gameMeta);
+      }
+      await persistGame(
+        gameMeta,
+        state,
+        peerPubkey,
+        peerDisplayName,
+        peerFingerprint,
+        new Date().toISOString(),
+      );
+      onBack();
+    } catch (caught) {
+      if (isRelayUnavailable(caught)) {
+        onRelayUnavailable();
+        setMessage("Relay is unavailable. Reconnect to confirm the result.");
+      } else {
+        setError(caught instanceof Error ? caught.message : "Could not confirm the result.");
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function rematchGame() {
+    if (!game || !state || busy || !peerPubkey) {
+      return;
+    }
+    if (state.status === "active" && !game.closedAt) {
+      return;
+    }
+    if (!relayReady) {
+      setMessage("Relay is unavailable. Reconnect to start a rematch.");
+      return;
+    }
+
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+
+    try {
+      let gameMeta = game;
+      if (!gameMeta.closedAt) {
+        gameMeta = await closeGame(game.id);
+        setGame(gameMeta);
+      }
+      await persistGame(
+        gameMeta,
+        state,
+        peerPubkey,
+        peerDisplayName,
+        peerFingerprint,
+        new Date().toISOString(),
+      );
+      onRematch(peerPubkey, peerDisplayName);
+    } catch (caught) {
+      if (isRelayUnavailable(caught)) {
+        onRelayUnavailable();
+        setMessage("Relay is unavailable. Reconnect to start a rematch.");
+      } else {
+        setError(caught instanceof Error ? caught.message : "Could not start a rematch.");
       }
     } finally {
       setBusy(false);
@@ -405,10 +467,10 @@ export function RemoteGameScreen({
   if (!relayReady && !offline) {
     pendingLabel = "Connecting to relay…";
     pendingBusy = true;
-  } else if (busy) {
+  } else if (state.status === "active" && !archived && busy) {
     pendingLabel = "Sending game update…";
     pendingBusy = true;
-  } else if (refreshing) {
+  } else if (state.status === "active" && !archived && refreshing) {
     pendingLabel = "Refreshing game status…";
     pendingBusy = true;
   }
@@ -427,9 +489,11 @@ export function RemoteGameScreen({
         <button type="button" className="secondary" onClick={onBack}>
           Back
         </button>
-        <button type="button" className="secondary" onClick={() => void refresh()}>
-          Refresh
-        </button>
+        {state.status === "active" && !archived && (
+          <button type="button" className="secondary" disabled={busy} onClick={() => void refresh()}>
+            Refresh
+          </button>
+        )}
         {state.status === "active" && !archived && (
           <button
             type="button"
@@ -440,8 +504,13 @@ export function RemoteGameScreen({
             Forfeit
           </button>
         )}
+        {state.status !== "active" && !archived && (
+          <button type="button" disabled={busy} onClick={() => void finishGame()}>
+            Done
+          </button>
+        )}
         {peerPubkey && (state.status !== "active" || archived) && (
-          <button type="button" onClick={() => onRematch(peerPubkey, peerDisplayName)}>
+          <button type="button" disabled={busy} onClick={() => void rematchGame()}>
             Rematch
           </button>
         )}

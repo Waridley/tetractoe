@@ -8,14 +8,14 @@ The repository directory is named `quarto`, but the product name is **Tetralatti
 
 - 4×4 board and 16 unique pieces with four binary attributes.
 - Opening handoff, placement, handoff, win/draw detection, and forfeit.
-- One open game per player pair; creating another game with the same player reopens the existing active game.
-- Completed games move to a game log and leave the active “Your games” list.
+- One open game per player pair; rematches close the finished game before creating or reusing the newer open game.
+- Finished games stay in a review list until the player presses Done or Rematch; Done files the result in the game log and Rematch starts a new game.
 - Local hotseat practice mode.
 - Accessible 2D top-down board and optional CSS-based 3D isometric view.
 - Client-held P-256 identity; signed auth; signed invite links.
 - End-to-end encrypted game state; the relay cannot read the board.
 - Contact book stored locally for rematches.
-- Active and archived game lists cached locally so they survive reloads and relay outages; closed games are removed from the relay after a configurable retention window.
+- Active, review, and archived game lists cached locally so they survive reloads and relay outages; closed games are removed from the relay after a configurable retention window.
 - Identity backup export and restore.
 - Editable display name and system theme preference defaults.
 - PWA manifest and service worker.

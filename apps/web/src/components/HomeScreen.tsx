@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fingerprintFromJwk } from "@tetralattice/crypto";
-import { closeGame, getGame, getGames, isRelayUnavailable } from "../api";
+import { getGame, getGames, isRelayUnavailable } from "../api";
 import { loadGameState, loadPeerDisplayName, peerPubkeyFor, playerIndexFor } from "../game";
 import { createInvite, inviteUrl } from "../invite";
 import {
@@ -74,20 +74,18 @@ export function HomeScreen({
     setError(null);
     try {
       const metas = await getGames();
+      const cachedById = new Map(gamesRef.current.map((game) => [game.meta.id, game]));
       const results = await Promise.all(
         metas.map(async (meta) => {
+          const cached = cachedById.get(meta.id);
+          if (cached && cached.state.status !== "active") {
+            return cached;
+          }
+
           try {
             const detail = await getGame(meta.id);
             const peer = peerPubkeyFor(meta, identity.publicKeyId);
             const { state } = await loadGameState(detail, identity, peer);
-            let gameMeta = meta;
-            if (state.status !== "active" && !gameMeta.closedAt) {
-              try {
-                gameMeta = await closeGame(gameMeta.id);
-              } catch {
-                // The result can still be shown in the log even if metadata update fails.
-              }
-            }
             const myIndex = playerIndexFor(meta, identity.publicKeyId);
             const existing = contacts.find((contact) => contact.pubkey === peer);
             const fingerprint = await fingerprintFromJwk(JSON.parse(peer) as JsonWebKey);
@@ -98,12 +96,13 @@ export function HomeScreen({
               // Fall back to the local contact name if the profile cannot be read.
             }
             return {
-              meta: gameMeta,
+              meta,
               state,
               myIndex,
               peer,
               peerName: remoteName ?? existing?.name ?? `Player ${fingerprint}`,
               fingerprint,
+              resultAcknowledgedAt: cached?.resultAcknowledgedAt ?? null,
             } as CachedGame;
           } catch {
             return null;
@@ -259,8 +258,13 @@ export function HomeScreen({
     }
   }
   const activeGames = [...activeByPeer.values()];
-  const completedGames = games.filter(
-    (summary) => summary.state.status !== "active" || summary.meta.closedAt,
+  const reviewGames = games.filter(
+    (summary) => summary.state.status !== "active" && !summary.resultAcknowledgedAt,
+  );
+  const logGames = games.filter(
+    (summary) =>
+      Boolean(summary.resultAcknowledgedAt) ||
+      (summary.state.status === "active" && Boolean(summary.meta.closedAt)),
   );
   const waitingCount = activeGames.filter(
     (summary) => summary.state.turn === summary.myIndex,
@@ -291,15 +295,11 @@ export function HomeScreen({
           </p>
         )}
         {!loading && games.length === 0 && !error && (
-          <p>
-            {completedGames.length > 0
-              ? "No active games. Completed games are in the game log below."
-              : "No games yet. Invite someone below, or start a local practice game."}
-          </p>
+          <p>No games yet. Invite someone below, or start a local practice game.</p>
         )}
         {!loading && games.length > 0 && (
-          refreshing ? (
-            <p className={activeGames.length > 0 ? "notice" : undefined}>
+          refreshing && activeGames.length > 0 ? (
+            <p className="notice">
               <Throbber label="Refreshing game status…" />
             </p>
           ) : activeGames.length > 0 ? (
@@ -309,7 +309,11 @@ export function HomeScreen({
                 : `${waitingCount} game${waitingCount === 1 ? "" : "s"} waiting for your move.`}
             </p>
           ) : !error ? (
-            <p>No active games. Completed games are in the game log below.</p>
+            <p>
+              {reviewGames.length > 0
+                ? "No active games. Finished games below are waiting for your review."
+                : "No active games. Completed games are in the game log below."}
+            </p>
           ) : null
         )}
         <ul className="card-list">
@@ -331,13 +335,40 @@ export function HomeScreen({
         </ul>
       </section>
 
+      {reviewGames.length > 0 && (
+        <section aria-labelledby="review-heading">
+          <h2 id="review-heading">Finished games to review</h2>
+          <p className="muted">
+            Open a finished game to confirm the result. Press Done to file it in the game log, or
+            Rematch to start a new game.
+          </p>
+          <ul className="card-list">
+            {reviewGames.map((summary) => (
+              <li key={summary.meta.id}>
+                <button
+                  type="button"
+                  className="card"
+                  onClick={() => onOpenGame(summary.meta.id, summary.peerName)}
+                >
+                  <span className="card-title">Game with {summary.peerName}</span>
+                  <span className="card-subtitle">{gameStatus(summary)}</span>
+                  <span className="card-meta">
+                    Ended {new Date(summary.meta.updatedAt).toLocaleString()}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       <details className="game-log">
-        <summary>Game log ({completedGames.length})</summary>
-        {completedGames.length === 0 ? (
+        <summary>Game log ({logGames.length})</summary>
+        {logGames.length === 0 ? (
           <p>No completed games yet.</p>
         ) : (
           <ul className="card-list">
-            {completedGames.map((summary) => (
+            {logGames.map((summary) => (
               <li key={summary.meta.id}>
                 <button
                   type="button"

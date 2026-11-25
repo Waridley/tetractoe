@@ -133,8 +133,20 @@ test("cached game list and archived logs survive an unreachable relay", async ({
 
   await pageA.getByRole("button", { name: "Forfeit" }).click();
   await expect(pageA.locator(".status")).toContainText("You forfeited");
+  await expect(pageA.getByRole("button", { name: "Done" })).toBeVisible();
   await pageA.getByRole("button", { name: "Back" }).click();
   await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
+
+  const reviewCards = pageA.locator('section[aria-labelledby="review-heading"] .card');
+  await expect(reviewCards).toHaveCount(1);
+  await expect(reviewCards).toContainText("won by forfeit");
+
+  await reviewCards.first().click();
+  await expect(pageA.getByRole("heading", { name: /^Game with / })).toBeVisible();
+  await expect(pageA.getByRole("button", { name: "Done" })).toBeVisible();
+  await pageA.getByRole("button", { name: "Done" }).click();
+  await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
+  await expect(reviewCards).toHaveCount(0);
 
   await pageA.locator(".game-log summary").click();
   await expect(pageA.locator(".game-log .card")).toHaveCount(1);
@@ -562,7 +574,7 @@ test("creating a game with an existing peer reuses the open game", async ({ brow
   await contextB.close();
 });
 
-test("forfeit at any time ends the game and moves it to the log", async ({ browser, page: pageA }) => {
+test("forfeit at any time ends the game and Done files it in the log", async ({ browser, page: pageA }) => {
   await pageA.goto("/");
   await pageA.getByRole("button", { name: "Create invite link" }).click();
   const inviteLink = await pageA.locator("#invite-link").inputValue();
@@ -584,20 +596,67 @@ test("forfeit at any time ends the game and moves it to the log", async ({ brows
 
   await pageA.getByRole("button", { name: "Forfeit" }).click();
   await expect(pageA.locator(".status")).toContainText("You forfeited");
+  await expect(pageA.getByRole("button", { name: "Done" })).toBeVisible();
   await expect(pageA.getByRole("button", { name: "Rematch" })).toBeVisible();
 
-  await pageA.getByRole("button", { name: "Back" }).click();
+  await pageA.getByRole("button", { name: "Done" }).click();
   await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
   await expect(
     pageA.locator('section[aria-labelledby="games-heading"] .card-list .card'),
+  ).toHaveCount(0);
+  await expect(
+    pageA.locator('section[aria-labelledby="review-heading"] .card'),
   ).toHaveCount(0);
   await pageA.locator(".game-log summary").click();
   await expect(pageA.locator(".game-log .card")).toHaveCount(1);
   await expect(pageA.locator(".game-log")).toContainText("won by forfeit");
   expect(await runAxe(pageA)).toEqual([]);
 
-  await pageB.getByRole("button", { name: "Refresh" }).click();
   await expect(pageB.locator(".status")).toContainText("forfeited; you win");
+
+  await contextB.close();
+});
+
+test("finished games stay in review and rematch reuses the newer game", async ({ browser, page: pageA }) => {
+  await pageA.goto("/");
+  await pageA.getByRole("button", { name: "Create invite link" }).click();
+  const inviteLink = await pageA.locator("#invite-link").inputValue();
+
+  const contextB = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const pageB = await contextB.newPage();
+  await pageB.goto(inviteLink);
+  await pageB.getByRole("button", { name: "Accept invite and start game" }).click();
+  await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
+
+  await pageA.reload();
+  await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
+  const activeCards = pageA.locator('section[aria-labelledby="games-heading"] .card-list .card');
+  await expect(activeCards).toHaveCount(1);
+
+  await pageB.getByRole("button", { name: "Forfeit" }).click();
+  await expect(pageB.locator(".status")).toContainText("You forfeited");
+  await pageB.getByRole("button", { name: "Rematch" }).click();
+  await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
+
+  await pageA.reload();
+  await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
+  const reviewCards = pageA.locator('section[aria-labelledby="review-heading"] .card');
+  await expect(reviewCards).toHaveCount(1);
+  await expect(reviewCards).toContainText("won by forfeit");
+  await expect(activeCards).toHaveCount(1);
+  await expect(pageA.locator(".game-log .card")).toHaveCount(0);
+
+  await reviewCards.first().click();
+  await expect(pageA.getByRole("button", { name: "Rematch" })).toBeVisible();
+  await pageA.getByRole("button", { name: "Rematch" }).click();
+  await expect(pageA.getByRole("heading", { name: /^Game with / })).toBeVisible();
+
+  await pageA.getByRole("button", { name: "Back" }).click();
+  await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
+  await expect(activeCards).toHaveCount(1);
+  await expect(reviewCards).toHaveCount(0);
+  await pageA.locator(".game-log summary").click();
+  await expect(pageA.locator(".game-log .card")).toHaveCount(1);
 
   await contextB.close();
 });
@@ -686,11 +745,15 @@ test("full asynchronous game reaches a winning line", async ({ browser, page: pa
 
   await pageA.getByRole("button", { name: "Refresh" }).click();
   await expect(pageA.locator(".status")).toContainText("wins with a color line at A1, B1, C1, D1");
+  await expect(pageA.getByRole("button", { name: "Done" })).toBeVisible();
 
-  await pageA.getByRole("button", { name: "Back" }).click();
+  await pageA.getByRole("button", { name: "Done" }).click();
   await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
   await expect(
     pageA.locator('section[aria-labelledby="games-heading"] .card-list .card'),
+  ).toHaveCount(0);
+  await expect(
+    pageA.locator('section[aria-labelledby="review-heading"] .card'),
   ).toHaveCount(0);
   await pageA.locator(".game-log summary").click();
   await expect(pageA.locator(".game-log .card")).toHaveCount(1);
