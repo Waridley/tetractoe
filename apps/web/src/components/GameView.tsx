@@ -1,8 +1,9 @@
-import { describeBoard, pieceDescription, squareName } from "@tetralattice/rules";
+import { describeBoard, squareName } from "@tetralattice/rules";
 import type { GameState } from "@tetralattice/rules";
 import { Board } from "./Board";
 import { Tray } from "./Tray";
 import { PieceIcon } from "./PieceIcon";
+import { PieceAttributes } from "./PieceAttributes";
 
 interface GameViewProps {
   title: string;
@@ -94,7 +95,7 @@ export function GameView({
           {state.currentPiece !== null ? (
             <div className="current-piece">
               <PieceIcon piece={state.currentPiece} size="3rem" />
-              <span>{pieceDescription(state.currentPiece)}</span>
+              <PieceAttributes piece={state.currentPiece} />
             </div>
           ) : (
             <p>
@@ -117,7 +118,7 @@ export function GameView({
           </h3>
           {selectedPiece !== null && (
             <div className="piece-tooltip" role="status" aria-live="polite">
-              {pieceDescription(selectedPiece)}
+              <PieceAttributes piece={selectedPiece} />
             </div>
           )}
           <Tray
@@ -134,9 +135,13 @@ export function GameView({
             disabled={submitDisabled}
             onClick={onSubmit}
           >
-            {selectedPiece !== null
-              ? `Hand over ${pieceDescription(selectedPiece)}`
-              : "Hand over selected piece"}
+            {selectedPiece !== null ? (
+              <>
+                Hand over <PieceAttributes piece={selectedPiece} />
+              </>
+            ) : (
+              "Hand over selected piece"
+            )}
           </button>
 
           {myTurn && state.currentPiece !== null && pendingPlacement === null && active && (

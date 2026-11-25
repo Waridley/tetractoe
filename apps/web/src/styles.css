@@ -533,10 +533,12 @@ p {
 .side-panel {
   flex: 1 1 20rem;
   min-width: 0;
+  container-type: inline-size;
 }
 
 .current-piece {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.75rem;
   padding: 0.75rem;
@@ -622,6 +624,26 @@ p {
   text-align: center;
   overflow-wrap: break-word;
   box-shadow: 0 0.3rem 0.8rem rgba(0, 0, 0, 0.2);
+}
+
+.piece-attributes {
+  display: inline-grid;
+  grid-template-columns: max-content max-content;
+  column-gap: 0.55em;
+  row-gap: 0;
+  line-height: 1.2;
+  vertical-align: middle;
+}
+
+.piece-attribute {
+  white-space: nowrap;
+}
+
+@container (max-width: 6.5rem) {
+  .piece-attributes {
+    grid-template-columns: max-content;
+    column-gap: 0;
+  }
 }
 
 .hint {

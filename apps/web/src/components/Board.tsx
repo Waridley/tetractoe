@@ -2,6 +2,7 @@ import { useRef } from "react";
 import type { GameState } from "@tetralattice/rules";
 import { pieceDescription, squareName } from "@tetralattice/rules";
 import { PieceIcon } from "./PieceIcon";
+import { PieceAttributes } from "./PieceAttributes";
 
 interface BoardProps {
   state: GameState;
@@ -74,7 +75,7 @@ export function Board({ state, viewMode, onPlace, disabled, pendingPlacement, sh
                   {displayedPiece !== null && <PieceIcon piece={displayedPiece} size="2.8rem" />}
                   {showLabels && displayedPiece !== null && (
                     <span className="piece-labels" aria-hidden="true">
-                      {pieceDescription(displayedPiece)}
+                      <PieceAttributes piece={displayedPiece} />
                     </span>
                   )}
                 </button>
