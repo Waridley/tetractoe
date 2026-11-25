@@ -58,6 +58,7 @@ export function HomeScreen({
   const [games, setGames] = useState<CachedGame[]>([]);
   const gamesRef = useRef<CachedGame[]>([]);
   const refreshRequestRef = useRef(0);
+  const initialRefreshDoneRef = useRef(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -178,6 +179,7 @@ export function HomeScreen({
       }
     } finally {
       if (requestId === refreshRequestRef.current) {
+        initialRefreshDoneRef.current = true;
         setRefreshing(false);
       }
     }
@@ -269,23 +271,28 @@ export function HomeScreen({
   const waitingCount = activeGames.filter(
     (summary) => summary.state.turn === summary.myIndex,
   ).length;
+  const opponentTurnActive = activeGames.some(
+    (summary) => summary.state.turn !== summary.myIndex,
+  );
+  const showRefreshStatus = !initialRefreshDoneRef.current || opponentTurnActive;
 
   return (
     <div>
-      {!relayReady && !offline && (
-        <Throbber label="Connecting to relay…" />
-      )}
-      {offline && (
-        <div className="notice" role="status">
-          <p>The relay is unreachable. Showing cached games; local practice still works.</p>
-          <button type="button" onClick={onRetryConnection}>
-            Retry relay connection
-          </button>
-        </div>
-      )}
-
       <section aria-labelledby="games-heading">
         <h2 id="games-heading">Your games</h2>
+        {!relayReady && !offline && (
+          <p className="notice">
+            <Throbber label="Connecting to relay…" />
+          </p>
+        )}
+        {offline && (
+          <div className="notice" role="status">
+            <p>The relay is unreachable. Showing cached games; local practice still works.</p>
+            <button type="button" onClick={onRetryConnection}>
+              Retry relay connection
+            </button>
+          </div>
+        )}
         {loading && games.length === 0 && relayReady && (
           <Throbber label="Loading games…" />
         )}
@@ -298,7 +305,7 @@ export function HomeScreen({
           <p>No games yet. Invite someone below, or start a local practice game.</p>
         )}
         {!loading && games.length > 0 && (
-          refreshing && activeGames.length > 0 ? (
+          refreshing && showRefreshStatus && activeGames.length > 0 ? (
             <p className="notice">
               <Throbber label="Refreshing game status…" />
             </p>

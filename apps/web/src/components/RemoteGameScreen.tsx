@@ -54,6 +54,8 @@ export function RemoteGameScreen({
   const [peerFingerprint, setPeerFingerprint] = useState<string | null>(null);
   const cachedGameRef = useRef<CachedGame | null>(null);
   const refreshRequestRef = useRef(0);
+  const initialRefreshDoneRef = useRef(false);
+  const manualRefreshRef = useRef(false);
   const [busy, setBusy] = useState(false);
   const [pendingPlacement, setPendingPlacement] = useState<number | null>(null);
   const [selectedPiece, setSelectedPiece] = useState<number | null>(null);
@@ -89,7 +91,7 @@ export function RemoteGameScreen({
     }
   }
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (manual = false) => {
     if (!relayReady) {
       return;
     }
@@ -98,6 +100,7 @@ export function RemoteGameScreen({
     }
 
     const requestId = ++refreshRequestRef.current;
+    manualRefreshRef.current = manual;
     setRefreshing(true);
     try {
       const detail = await getGame(gameId);
@@ -150,6 +153,8 @@ export function RemoteGameScreen({
       }
     } finally {
       if (requestId === refreshRequestRef.current) {
+        initialRefreshDoneRef.current = true;
+        manualRefreshRef.current = false;
         setRefreshing(false);
       }
     }
@@ -432,7 +437,7 @@ export function RemoteGameScreen({
           <button type="button" className="secondary" onClick={onBack}>
             Back
           </button>
-          <button type="button" onClick={() => void refresh()}>
+          <button type="button" onClick={() => void refresh(true)}>
             Retry
           </button>
         </div>
@@ -470,7 +475,12 @@ export function RemoteGameScreen({
   } else if (state.status === "active" && !archived && busy) {
     pendingLabel = "Sending game update…";
     pendingBusy = true;
-  } else if (state.status === "active" && !archived && refreshing) {
+  } else if (
+    state.status === "active" &&
+    !archived &&
+    refreshing &&
+    (manualRefreshRef.current || !initialRefreshDoneRef.current || state.turn !== myIndex)
+  ) {
     pendingLabel = "Refreshing game status…";
     pendingBusy = true;
   }
@@ -490,7 +500,7 @@ export function RemoteGameScreen({
           Back
         </button>
         {state.status === "active" && !archived && (
-          <button type="button" className="secondary" disabled={busy} onClick={() => void refresh()}>
+          <button type="button" className="secondary" disabled={busy} onClick={() => void refresh(true)}>
             Refresh
           </button>
         )}
