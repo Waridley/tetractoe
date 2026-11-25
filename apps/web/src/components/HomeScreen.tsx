@@ -280,31 +280,27 @@ export function HomeScreen({
     <div>
       <section aria-labelledby="games-heading">
         <h2 id="games-heading">Your games</h2>
-        {!relayReady && !offline && (
+        {error && (
+          <p className="alert" role="alert">
+            {error}
+          </p>
+        )}
+        {!relayReady && !offline ? (
           <p className="notice">
             <Throbber label="Connecting to relay…" />
           </p>
-        )}
-        {offline && (
+        ) : offline ? (
           <div className="notice" role="status">
             <p>The relay is unreachable. Showing cached games; local practice still works.</p>
             <button type="button" onClick={onRetryConnection}>
               Retry relay connection
             </button>
           </div>
-        )}
-        {loading && games.length === 0 && relayReady && (
+        ) : loading && games.length === 0 ? (
           <Throbber label="Loading games…" />
-        )}
-        {error && (
-          <p className="alert" role="alert">
-            {error}
-          </p>
-        )}
-        {!loading && games.length === 0 && !error && (
-          <p>No games yet. Invite someone below, or start a local practice game.</p>
-        )}
-        {!loading && games.length > 0 && (
+        ) : !loading && games.length === 0 ? (
+          !error && <p>No games yet. Invite someone below, or start a local practice game.</p>
+        ) : !loading && games.length > 0 ? (
           refreshing && showRefreshStatus && activeGames.length > 0 ? (
             <p className="notice">
               <Throbber label="Refreshing game status…" />
@@ -315,14 +311,14 @@ export function HomeScreen({
                 ? "No games are waiting for your move."
                 : `${waitingCount} game${waitingCount === 1 ? "" : "s"} waiting for your move.`}
             </p>
-          ) : !error ? (
+          ) : (
             <p>
               {reviewGames.length > 0
                 ? "No active games. Finished games below are waiting for your review."
                 : "No active games. Completed games are in the game log below."}
             </p>
-          ) : null
-        )}
+          )
+        ) : null}
         <ul className="card-list">
           {activeGames.map((summary) => (
             <li key={summary.meta.id}>
