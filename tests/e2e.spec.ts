@@ -5,8 +5,8 @@ const AXE_PATH = path.resolve("node_modules/axe-core/axe.min.js");
 
 async function selectAndHand(page: import("@playwright/test").Page, description: string) {
   await page.getByRole("button", { name: `Select ${description}` }).click();
-  await expect(page.getByRole("button", { name: `Hand over ${description}` })).toBeVisible();
-  await page.getByRole("button", { name: `Hand over ${description}` }).click();
+  await expect(page.getByRole("button", { name: `↑Send: ${description}` })).toBeVisible();
+  await page.getByRole("button", { name: `↑Send: ${description}` }).click();
 }
 
 async function runAxe(page: import("@playwright/test").Page) {
@@ -248,7 +248,7 @@ test("home and practice have no WCAG violations", async ({ page }) => {
   await page.getByRole("button", { name: "Select light big round hollow" }).click();
   expect(await runAxe(page)).toEqual([]);
 
-  await page.getByRole("button", { name: "Hand over light big round hollow" }).click();
+  await page.getByRole("button", { name: "↑Send: light big round hollow" }).click();
   expect(await runAxe(page)).toEqual([]);
 });
 
@@ -416,7 +416,7 @@ test("pending placement can be moved before handoff", async ({ page }) => {
   await expect(page.getByRole("button", { name: "C1, light big round hollow" })).toBeVisible();
   await expect(page.locator(".piece-tooltip")).toContainText("dark big round hollow");
 
-  await page.getByRole("button", { name: "Hand over dark big round hollow" }).click();
+  await page.getByRole("button", { name: "↑Send: dark big round hollow" }).click();
   await expect(page.locator(".status")).toContainText("Player 1's turn");
   await expect(page.getByRole("button", { name: "C1, light big round hollow" })).toBeVisible();
 });
@@ -509,7 +509,7 @@ test("keyboard navigation and activation complete a practice turn", async ({ pag
   await page.keyboard.press("ArrowDown");
   await expect(page.getByRole("button", { name: "B2, empty" })).toBeFocused();
 
-  await expect(page.getByRole("button", { name: "Hand over selected piece" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "↑Send: selected piece" })).toBeDisabled();
 
   const opening = page.getByRole("button", { name: "Select light big round hollow" });
   await opening.focus();
@@ -520,7 +520,7 @@ test("keyboard navigation and activation complete a practice turn", async ({ pag
   await page.keyboard.press("Enter");
   await expect(page.locator(".status")).toContainText("Player 1's turn");
 
-  const openingSubmit = page.getByRole("button", { name: "Hand over light big round hollow" });
+  const openingSubmit = page.getByRole("button", { name: "↑Send: light big round hollow" });
   await expect(openingSubmit).toBeEnabled();
   await openingSubmit.focus();
   await page.keyboard.press("Enter");
@@ -540,7 +540,7 @@ test("keyboard navigation and activation complete a practice turn", async ({ pag
   await page.keyboard.press("Enter");
   await expect(page.locator(".status")).toContainText("Player 2's turn");
 
-  const handoffSubmit = page.getByRole("button", { name: "Hand over dark big round hollow" });
+  const handoffSubmit = page.getByRole("button", { name: "↑Send: dark big round hollow" });
   await expect(handoffSubmit).toBeEnabled();
   await handoffSubmit.focus();
   await page.keyboard.press("Enter");

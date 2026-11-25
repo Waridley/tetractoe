@@ -224,17 +224,17 @@ export function statusText(
   if (myTurn) {
     if (state.currentPiece === null) {
       if (selectedPiece !== null) {
-        return `Your turn. Selected ${pieceDescription(selectedPiece)}. Press Hand over to give it to ${peerName}.`;
+        return `Your turn. Selected ${pieceDescription(selectedPiece)}. Press the ↑Send button to give it to ${peerName}.`;
       }
-      return `Your turn. Select an opening piece for ${peerName}, then press Hand over.`;
+      return `Your turn. Select an opening piece for ${peerName}, then press the ↑Send button.`;
     }
     if (pendingPlacement === null) {
       return `Your turn. Place the handed piece on an empty square.`;
     }
     if (selectedPiece !== null) {
-      return `Your turn. Piece placed at ${squareName(pendingPlacement)}; you can move it to another empty square. Press Hand over to send ${pieceDescription(selectedPiece)} to ${peerName}.`;
+      return `Your turn. Piece placed at ${squareName(pendingPlacement)}; you can move it to another empty square. Press the ↑Send button to send ${pieceDescription(selectedPiece)} to ${peerName}.`;
     }
-    return `Your turn. Piece placed at ${squareName(pendingPlacement)}; you can move it to another empty square. Select a piece, then press Hand over to send it to ${peerName}.`;
+    return `Your turn. Piece placed at ${squareName(pendingPlacement)}; you can move it to another empty square. Select a piece, then press the ↑Send button to send it to ${peerName}.`;
   }
 
   return `Waiting for ${peerName}.`;

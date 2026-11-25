@@ -27,17 +27,17 @@ function localStatus(state: GameState, pendingPlacement: number | null, selected
 
   if (state.currentPiece === null) {
     if (selectedPiece !== null) {
-      return `Player ${player}'s turn. Selected ${pieceDescription(selectedPiece)}. Press Hand over to give it to Player ${opponent}.`;
+      return `Player ${player}'s turn. Selected ${pieceDescription(selectedPiece)}. Press the ↑Send button to give it to Player ${opponent}.`;
     }
-    return `Player ${player}'s turn. Select an opening piece for Player ${opponent}, then press Hand over.`;
+    return `Player ${player}'s turn. Select an opening piece for Player ${opponent}, then press the ↑Send button.`;
   }
   if (pendingPlacement === null) {
     return `Player ${player}'s turn. Place the handed piece on an empty square.`;
   }
   if (selectedPiece !== null) {
-    return `Player ${player}'s turn. Piece placed at ${squareName(pendingPlacement)}; you can move it to another empty square. Press Hand over to send ${pieceDescription(selectedPiece)} to Player ${opponent}.`;
+    return `Player ${player}'s turn. Piece placed at ${squareName(pendingPlacement)}; you can move it to another empty square. Press the ↑Send button to send ${pieceDescription(selectedPiece)} to Player ${opponent}.`;
   }
-  return `Player ${player}'s turn. Piece placed at ${squareName(pendingPlacement)}; you can move it to another empty square. Select a piece, then press Hand over to send it to Player ${opponent}.`;
+  return `Player ${player}'s turn. Piece placed at ${squareName(pendingPlacement)}; you can move it to another empty square. Select a piece, then press the ↑Send button to send it to Player ${opponent}.`;
 }
 
 export function LocalGameScreen({ viewMode, showLabels, onBack }: LocalGameScreenProps) {

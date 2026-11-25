@@ -1,4 +1,4 @@
-import { describeBoard, squareName } from "@tetralattice/rules";
+import { describeBoard, pieceDescription, squareName } from "@tetralattice/rules";
 import type { GameState } from "@tetralattice/rules";
 import { Board } from "./Board";
 import { Tray } from "./Tray";
@@ -116,11 +116,27 @@ export function GameView({
                   ? "Select an opening piece"
                   : "Select a piece to hand over"}
           </h3>
-          {selectedPiece !== null && (
-            <div className="piece-tooltip" role="status" aria-live="polite">
-              <PieceAttributes piece={selectedPiece} />
-            </div>
-          )}
+          <div className="handoff-row">
+            <button
+              type="button"
+              className="handoff-button"
+              disabled={submitDisabled}
+              aria-label={
+                selectedPiece !== null
+                  ? `↑Send: ${pieceDescription(selectedPiece)}`
+                  : "↑Send: selected piece"
+              }
+              onClick={onSubmit}
+            >
+              ↑Send:
+            </button>
+            {selectedPiece !== null && (
+              <div className="piece-tooltip" role="status" aria-live="polite">
+                <PieceAttributes piece={selectedPiece} />
+              </div>
+            )}
+          </div>
+
           <Tray
             remaining={state.remaining}
             selected={selectedPiece}
@@ -129,37 +145,22 @@ export function GameView({
             label="Piece pool; used pieces are disabled"
           />
 
-          <button
-            type="button"
-            className="handoff-button"
-            disabled={submitDisabled}
-            onClick={onSubmit}
-          >
-            {selectedPiece !== null ? (
-              <>
-                Hand over <PieceAttributes piece={selectedPiece} />
-              </>
-            ) : (
-              "Hand over selected piece"
-            )}
-          </button>
-
           {myTurn && state.currentPiece !== null && pendingPlacement === null && active && (
             <p className="hint">Place the current piece on an empty square first.</p>
           )}
           {myTurn && pendingPlacement !== null && selectedPiece === null && active && (
             <p className="hint">
               You can move the placed piece to another empty square. Select a piece, then press
-              Hand over.
+              the ↑Send button.
             </p>
           )}
           {myTurn && pendingPlacement !== null && selectedPiece !== null && active && (
             <p className="hint">
-              You can still move the placed piece. Press Hand over when the placement is final.
+              You can still move the placed piece. Press the ↑Send button when the placement is final.
             </p>
           )}
           {myTurn && state.currentPiece === null && selectedPiece !== null && active && (
-            <p className="hint">Press Hand over to give the selected piece to the opponent.</p>
+            <p className="hint">Press the ↑Send button to give the selected piece to the opponent.</p>
           )}
         </div>
       </div>
