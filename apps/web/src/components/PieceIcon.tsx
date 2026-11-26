@@ -27,9 +27,11 @@ export function PieceIcon({ piece, size = "2.5rem", extruded = false }: PieceIco
 
   // In isometric mode the top face is lifted and a body is drawn down to the
   // board surface, giving the piece an extruded look without real 3D rendering.
+  // The horizontal shift compensates for the board's rotateZ so the body reads
+  // as a vertical extrusion rather than a piece lying flat on the board.
   const lift = extruded ? (big ? 18 : 12) : 0;
+  const topX = 50 + lift * 0.364;
   const topStart = shapeStart - lift;
-  const topRadius = radius;
   const topCy = 50 - lift;
 
   const shadowY = square ? shapeStart + shapeSize - 1 : 50 + radius - 1;
@@ -48,18 +50,15 @@ export function PieceIcon({ piece, size = "2.5rem", extruded = false }: PieceIco
       {extruded ? (
         square ? (
           <>
-            <rect
-              x={shapeStart}
-              y={topStart}
-              width={shapeSize}
-              height={shapeSize + lift}
-              rx={shapeSize * 0.1}
+            <path
+              d={`M ${topX - shapeSize / 2} ${topStart} L ${topX + shapeSize / 2} ${topStart} L ${topX + shapeSize / 2} ${topStart + shapeSize} L ${shapeStart + shapeSize} ${shapeStart + shapeSize} L ${shapeStart} ${shapeStart + shapeSize} L ${shapeStart} ${shapeStart} Z`}
               fill={body}
               stroke={outline}
               strokeWidth={strokeWidth}
+              strokeLinejoin="round"
             />
             <rect
-              x={shapeStart}
+              x={topX - shapeSize / 2}
               y={topStart}
               width={shapeSize}
               height={shapeSize}
@@ -70,7 +69,7 @@ export function PieceIcon({ piece, size = "2.5rem", extruded = false }: PieceIco
             />
             {hollow && (
               <rect
-                x={50 - holeRadius}
+                x={topX - holeRadius}
                 y={topCy - holeRadius}
                 width={holeSide}
                 height={holeSide}
@@ -83,34 +82,32 @@ export function PieceIcon({ piece, size = "2.5rem", extruded = false }: PieceIco
           </>
         ) : (
           <>
-            <rect
-              x={50 - radius}
-              y={topCy}
-              width={radius * 2}
-              height={lift + radius}
-              fill={body}
-              stroke={outline}
-              strokeWidth={strokeWidth}
-            />
             <circle
               cx="50"
-              cy={50}
+              cy="50"
               r={radius}
               fill={body}
               stroke={outline}
               strokeWidth={strokeWidth}
             />
+            <path
+              d={`M ${50 - radius} 50 L ${topX - radius} ${topCy} L ${topX + radius} ${topCy} L ${50 + radius} 50 Z`}
+              fill={body}
+              stroke={outline}
+              strokeWidth={strokeWidth}
+              strokeLinejoin="round"
+            />
             <circle
-              cx="50"
+              cx={topX}
               cy={topCy}
-              r={topRadius}
+              r={radius}
               fill={fill}
               stroke={outline}
               strokeWidth={strokeWidth}
             />
             {hollow && (
               <circle
-                cx="50"
+                cx={topX}
                 cy={topCy}
                 r={holeRadius}
                 fill={hole}
