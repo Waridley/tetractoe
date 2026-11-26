@@ -6,7 +6,7 @@ import { PieceAttributes } from "./PieceAttributes";
 
 interface BoardProps {
   state: GameState;
-  viewMode: "2d" | "3d";
+  viewMode: "top-down" | "isometric";
   onPlace: (index: number) => void;
   disabled: boolean;
   pendingPlacement: number | null;
@@ -40,7 +40,7 @@ export function Board({ state, viewMode, onPlace, disabled, pendingPlacement, sh
 
   return (
     <div
-      className={`board ${viewMode === "3d" ? "board-3d" : ""}`}
+      className={`board ${viewMode === "isometric" ? "board-isometric" : ""}`}
       role="grid"
       aria-label="Game board, four rows by four columns"
     >
@@ -72,7 +72,13 @@ export function Board({ state, viewMode, onPlace, disabled, pendingPlacement, sh
                   }}
                   onKeyDown={(event) => handleKeyDown(event, index)}
                 >
-                  {displayedPiece !== null && <PieceIcon piece={displayedPiece} size="2.8rem" />}
+                  {displayedPiece !== null && (
+                    <PieceIcon
+                      piece={displayedPiece}
+                      size="2.8rem"
+                      extruded={viewMode === "isometric"}
+                    />
+                  )}
                   {showLabels && displayedPiece !== null && (
                     <span className="piece-labels" aria-hidden="true">
                       <PieceAttributes piece={displayedPiece} />

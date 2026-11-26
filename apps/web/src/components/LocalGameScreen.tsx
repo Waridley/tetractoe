@@ -4,7 +4,7 @@ import type { GameState } from "@tetralattice/rules";
 import { GameView } from "./GameView";
 
 interface LocalGameScreenProps {
-  viewMode: "2d" | "3d";
+  viewMode: "top-down" | "isometric";
   showLabels: boolean;
   onBack: () => void;
 }

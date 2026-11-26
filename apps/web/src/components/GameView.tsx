@@ -8,7 +8,7 @@ import { PieceAttributes } from "./PieceAttributes";
 interface GameViewProps {
   title: string;
   state: GameState;
-  viewMode: "2d" | "3d";
+  viewMode: "top-down" | "isometric";
   showLabels: boolean;
   statusText: string;
   pendingLabel?: string | null;

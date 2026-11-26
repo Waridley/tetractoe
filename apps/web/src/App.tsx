@@ -60,7 +60,7 @@ type Theme = "light" | "dark" | "contrast";
 interface Settings {
   uiScale: number;
   theme: Theme;
-  viewMode: "2d" | "3d";
+  viewMode: "top-down" | "isometric";
   showLabels: boolean;
 }
 
@@ -74,7 +74,10 @@ function loadSettings(): Settings {
       return {
         uiScale: typeof parsed.uiScale === "number" ? parsed.uiScale : 1,
         theme: parsed.theme === "dark" || parsed.theme === "contrast" ? parsed.theme : "light",
-        viewMode: parsed.viewMode === "3d" ? "3d" : "2d",
+        viewMode:
+          parsed.viewMode === "isometric" || (parsed.viewMode as string) === "3d"
+            ? "isometric"
+            : "top-down",
         showLabels: Boolean(parsed.showLabels),
       };
     }
@@ -87,7 +90,7 @@ function loadSettings(): Settings {
   return {
     uiScale: 1,
     theme: prefersContrast ? "contrast" : prefersDark ? "dark" : "light",
-    viewMode: "2d",
+    viewMode: "top-down",
     showLabels: false,
   };
 }
@@ -611,12 +614,12 @@ export default function App() {
               onChange={(event) =>
                 setSettings((current) => ({
                   ...current,
-                  viewMode: event.target.value === "3d" ? "3d" : "2d",
+                  viewMode: event.target.value === "isometric" ? "isometric" : "top-down",
                 }))
               }
             >
-              <option value="2d">2D top-down</option>
-              <option value="3d">3D isometric</option>
+              <option value="top-down">Top-down</option>
+              <option value="isometric">Isometric</option>
             </select>
           </div>
 

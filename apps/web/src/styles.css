@@ -14,7 +14,9 @@
   --cell-bg: #eef2f7;
   --cell-border: #64748b;
   --piece-light: #f4e8d5;
+  --piece-light-body: #cbb08a;
   --piece-dark: #1f2937;
+  --piece-dark-body: #111827;
   --piece-dark-outline: #ffffff;
   --piece-light-outline: #000000;
   --piece-light-hole: #c9a77a;
@@ -39,7 +41,9 @@ html[data-theme="dark"] {
   --cell-bg: #1e293b;
   --cell-border: #94a3b8;
   --piece-light: #f8fafc;
+  --piece-light-body: #cbd5e1;
   --piece-dark: #0f172a;
+  --piece-dark-body: #020617;
   --piece-light-hole: #94a3b8;
   --piece-dark-hole: #64748b;
   --piece-shadow: rgba(255, 255, 255, 0.24);
@@ -62,7 +66,9 @@ html[data-theme="contrast"] {
   --cell-bg: #111111;
   --cell-border: #ffffff;
   --piece-light: #ffffff;
+  --piece-light-body: #d4d4d4;
   --piece-dark: #000000;
+  --piece-dark-body: #333333;
   --piece-light-hole: #94a3b8;
   --piece-dark-hole: #94a3b8;
   --piece-shadow: rgba(255, 255, 255, 0.55);
@@ -515,18 +521,18 @@ p {
   text-align: center;
 }
 
-.board-3d {
+.board-isometric {
   transform: perspective(40rem) rotateX(55deg) rotateZ(-20deg);
   transform-origin: center;
   transform-style: preserve-3d;
   margin: 3rem 2rem;
 }
 
-.board-3d .cell {
+.board-isometric .cell {
   box-shadow: 0 0.6rem 0 var(--cell-border), 0 1.2rem 1.6rem var(--piece-shadow);
 }
 
-.board-3d .piece-icon {
+.board-isometric .piece-icon {
   filter: drop-shadow(0 0.5rem 0.35rem rgba(0, 0, 0, 0.35));
 }
 

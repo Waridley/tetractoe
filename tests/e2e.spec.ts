@@ -491,9 +491,9 @@ test("no document-level horizontal overflow at 320px and 300% scale", async ({ b
   await page.getByRole("button", { name: "Select light big round hollow" }).click();
   await assertNoOverflow();
 
-  await page.locator("#view-mode").selectOption("3d");
+  await page.locator("#view-mode").selectOption("isometric");
   await assertNoOverflow();
-  await expect(page.locator(".board")).toHaveClass(/board-3d/);
+  await expect(page.locator(".board")).toHaveClass(/board-isometric/);
 
   await context.close();
 });

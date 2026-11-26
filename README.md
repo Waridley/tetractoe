@@ -11,7 +11,7 @@ The repository directory is named `quarto`, but the product name is **Tetralatti
 - One open game per player pair; rematches close the finished game before creating or reusing the newer open game.
 - Finished games stay in a review list until the player presses Done or Rematch; Done files the result in the game log and Rematch starts a new game.
 - Local hotseat practice mode.
-- Accessible 2D top-down board and optional CSS-based 3D isometric view.
+- Accessible top-down board and optional isometric view with extruded pieces.
 - Client-held P-256 identity; signed auth; signed invite links.
 - End-to-end encrypted game state; the relay cannot read the board.
 - Contact book stored locally for rematches.
@@ -155,5 +155,5 @@ For players outside the tailnet, use `tailscale funnel` or a public reverse prox
 - Screen-reader labels on every board cell and every piece.
 - Keyboard navigation with arrow keys, focus rings, and live status announcements.
 - “Describe board as text” view.
-- Optional 3D view; the 2D view is always available.
+- Optional isometric view; the top-down view is always available.
 - Reduced motion honored.

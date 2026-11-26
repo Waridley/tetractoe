@@ -27,7 +27,7 @@ interface RemoteGameScreenProps {
   peerName: string;
   offline: boolean;
   relayReady: boolean;
-  viewMode: "2d" | "3d";
+  viewMode: "top-down" | "isometric";
   showLabels: boolean;
   onBack: () => void;
   onRematch: (peerPubkey: string, peerName: string) => void;
