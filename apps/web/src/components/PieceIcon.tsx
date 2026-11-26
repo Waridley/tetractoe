@@ -29,7 +29,7 @@ export function PieceIcon({ piece, size = "2.5rem", extruded = false }: PieceIco
   // board surface, giving the piece an extruded look without real 3D rendering.
   // The horizontal shift compensates for the board's rotateZ so the body reads
   // as a vertical extrusion rather than a piece lying flat on the board.
-  const lift = extruded ? (big ? 18 : 12) : 0;
+  const lift = extruded ? (big ? 200 : 100) : 0;
   const topX = 50 + lift * 0.364;
   const topStart = shapeStart - lift;
   const topCy = 50 - lift;

@@ -529,10 +529,12 @@ p {
 }
 
 .board-isometric .cell {
-  box-shadow: 0 0.6rem 0 var(--cell-border), 0 1.2rem 1.6rem var(--piece-shadow);
+  overflow: visible;
+  box-shadow: -0.2rem 0.6rem 0 var(--cell-border);
 }
 
 .board-isometric .piece-icon {
+  pointer-events: none;
   filter: drop-shadow(0 0.5rem 0.35rem rgba(0, 0, 0, 0.35));
 }
 
