@@ -19,7 +19,9 @@ import {
   type StoredIdentity,
 } from "../storage";
 import { GameView } from "./GameView";
+import type { StatusIndicatorState } from "./StatusIndicator";
 import { Throbber } from "./Throbber";
+import { useDelayedFlag } from "../useDelayedFlag";
 
 interface RemoteGameScreenProps {
   identity: StoredIdentity;
@@ -62,6 +64,19 @@ export function RemoteGameScreen({
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+
+  const connecting = !relayReady && !offline;
+  const refreshActive =
+    game !== null &&
+    state !== null &&
+    state.status === "active" &&
+    !game.closedAt &&
+    refreshing &&
+    (manualRefreshRef.current ||
+      !initialRefreshDoneRef.current ||
+      state.turn !== playerIndexFor(game, identity.publicKeyId));
+  const slowConnect = useDelayedFlag(connecting);
+  const slowRefresh = useDelayedFlag(refreshActive);
 
   async function persistGame(
     gameMeta: GameMeta,
@@ -467,22 +482,17 @@ export function RemoteGameScreen({
     ? "This game was archived because a newer game exists with this player."
     : statusText(state, myIndex, peerDisplayName, pendingPlacement, selectedPiece);
 
+  const sending = state.status === "active" && !archived && busy;
+  const indicator: StatusIndicatorState =
+    connecting || sending || refreshActive ? "spinner" : relayReady && !offline ? "check" : "none";
+
   let pendingLabel: string | null = null;
-  let pendingBusy = false;
-  if (!relayReady && !offline) {
+  if (connecting && slowConnect) {
     pendingLabel = "Connecting to relay…";
-    pendingBusy = true;
-  } else if (state.status === "active" && !archived && busy) {
+  } else if (sending) {
     pendingLabel = "Sending game update…";
-    pendingBusy = true;
-  } else if (
-    state.status === "active" &&
-    !archived &&
-    refreshing &&
-    (manualRefreshRef.current || !initialRefreshDoneRef.current || state.turn !== myIndex)
-  ) {
+  } else if (refreshActive && slowRefresh) {
     pendingLabel = "Refreshing game status…";
-    pendingBusy = true;
   }
 
   return (
@@ -539,7 +549,7 @@ export function RemoteGameScreen({
         showLabels={showLabels}
         statusText={status}
         pendingLabel={pendingLabel}
-        pendingBusy={pendingBusy}
+        indicator={indicator}
         pendingPlacement={pendingPlacement}
         selectedPiece={selectedPiece}
         myTurn={state.turn === myIndex && !archived}

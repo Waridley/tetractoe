@@ -10,7 +10,8 @@ import {
   type Contact,
   type StoredIdentity,
 } from "../storage";
-import { Throbber } from "./Throbber";
+import { StatusIndicator, type StatusIndicatorState } from "./StatusIndicator";
+import { useDelayedFlag } from "../useDelayedFlag";
 
 interface HomeScreenProps {
   identity: StoredIdentity;
@@ -275,6 +276,49 @@ export function HomeScreen({
     (summary) => summary.state.turn !== summary.myIndex,
   );
   const showRefreshStatus = !initialRefreshDoneRef.current || opponentTurnActive;
+  const connecting = !relayReady && !offline;
+  const refreshActive = refreshing && showRefreshStatus && activeGames.length > 0;
+  const loadingGames = loading && games.length === 0;
+  const slowConnect = useDelayedFlag(connecting);
+  const slowRefresh = useDelayedFlag(refreshActive);
+  const slowLoading = useDelayedFlag(loadingGames);
+
+  const summaryText =
+    activeGames.length > 0
+      ? waitingCount === 0
+        ? "No games are waiting for your move."
+        : `${waitingCount} game${waitingCount === 1 ? "" : "s"} waiting for your move.`
+      : reviewGames.length > 0
+        ? "No active games. Finished games below are waiting for your review."
+        : "No active games. Completed games are in the game log below.";
+
+  const statusIndicator: StatusIndicatorState = offline
+    ? "none"
+    : connecting || loadingGames || refreshActive
+      ? "spinner"
+      : relayReady
+        ? "check"
+        : "none";
+
+  let pendingLabel: string | null = null;
+  let statusText = summaryText;
+  if (connecting) {
+    statusText = games.length > 0 ? summaryText : "";
+    if (slowConnect) {
+      pendingLabel = "Connecting to relay…";
+    }
+  } else if (loadingGames) {
+    statusText = "";
+    if (slowLoading) {
+      pendingLabel = "Loading games…";
+    }
+  } else if (refreshActive) {
+    if (slowRefresh) {
+      pendingLabel = "Refreshing game status…";
+    }
+  } else if (games.length === 0) {
+    statusText = error ? "" : "No games yet. Invite someone below, or start a local practice game.";
+  }
 
   return (
     <div>
@@ -285,40 +329,24 @@ export function HomeScreen({
             {error}
           </p>
         )}
-        {!relayReady && !offline ? (
-          <p className="notice">
-            <Throbber label="Connecting to relay…" />
-          </p>
-        ) : offline ? (
-          <div className="notice" role="status">
-            <p>The relay is unreachable. Showing cached games; local practice still works.</p>
-            <button type="button" onClick={onRetryConnection}>
-              Retry relay connection
-            </button>
+        {offline ? (
+          <div className="notice status-text" role="status">
+            <StatusIndicator state="none" />
+            <div>
+              <p>The relay is unreachable. Showing cached games; local practice still works.</p>
+              <button type="button" onClick={onRetryConnection}>
+                Retry relay connection
+              </button>
+            </div>
           </div>
-        ) : loading && games.length === 0 ? (
-          <Throbber label="Loading games…" />
-        ) : !loading && games.length === 0 ? (
-          !error && <p>No games yet. Invite someone below, or start a local practice game.</p>
-        ) : !loading && games.length > 0 ? (
-          refreshing && showRefreshStatus && activeGames.length > 0 ? (
-            <p className="notice">
-              <Throbber label="Refreshing game status…" />
-            </p>
-          ) : activeGames.length > 0 ? (
-            <p className="notice" role="status" aria-live="polite">
-              {waitingCount === 0
-                ? "No games are waiting for your move."
-                : `${waitingCount} game${waitingCount === 1 ? "" : "s"} waiting for your move.`}
-            </p>
-          ) : (
-            <p>
-              {reviewGames.length > 0
-                ? "No active games. Finished games below are waiting for your review."
-                : "No active games. Completed games are in the game log below."}
-            </p>
-          )
-        ) : null}
+        ) : (
+          <p className="notice status-text" role="status" aria-live="polite">
+            <StatusIndicator state={statusIndicator} />
+            <span className={`status-copy${pendingLabel ? " refresh-status" : ""}`}>
+              {pendingLabel ?? statusText}
+            </span>
+          </p>
+        )}
         <ul className="card-list">
           {activeGames.map((summary) => (
             <li key={summary.meta.id}>

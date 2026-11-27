@@ -4,6 +4,7 @@ import { Board } from "./Board";
 import { Tray } from "./Tray";
 import { PieceIcon } from "./PieceIcon";
 import { PieceAttributes } from "./PieceAttributes";
+import { StatusIndicator, type StatusIndicatorState } from "./StatusIndicator";
 
 interface GameViewProps {
   title: string;
@@ -12,7 +13,7 @@ interface GameViewProps {
   showLabels: boolean;
   statusText: string;
   pendingLabel?: string | null;
-  pendingBusy?: boolean;
+  indicator?: StatusIndicatorState;
   pendingPlacement: number | null;
   selectedPiece: number | null;
   myTurn: boolean;
@@ -30,7 +31,7 @@ export function GameView({
   showLabels,
   statusText,
   pendingLabel = null,
-  pendingBusy = false,
+  indicator = "none",
   pendingPlacement,
   selectedPiece,
   myTurn,
@@ -53,19 +54,11 @@ export function GameView({
   return (
     <section className="game" aria-labelledby="game-heading">
       <h2 id="game-heading">{title}</h2>
-      <p
-        className="status"
-        role={pendingLabel ? undefined : "status"}
-        aria-live={pendingLabel ? undefined : "polite"}
-      >
-        {pendingLabel ? (
-          <span className="refresh-status" role="status" aria-live="polite">
-            {pendingBusy && <span className="throbber" aria-hidden="true" />}
-            {pendingLabel}
-          </span>
-        ) : (
-          statusText
-        )}
+      <p className="status status-text" role="status" aria-live="polite">
+        <StatusIndicator state={indicator} />
+        <span className={`status-copy${pendingLabel ? " refresh-status" : ""}`}>
+          {pendingLabel ?? statusText}
+        </span>
       </p>
 
       <div className="game-layout">

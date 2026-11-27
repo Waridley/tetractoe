@@ -389,6 +389,32 @@ p {
   font-size: 0.9rem;
 }
 
+.status-text {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.status-indicator {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1rem;
+  height: 1rem;
+}
+
+.status-copy {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.checkmark {
+  color: var(--accent);
+  font-weight: 700;
+  line-height: 1;
+}
+
 .throbber {
   flex: none;
   width: 1rem;
@@ -445,6 +471,9 @@ p {
 }
 
 .status {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
   font-size: 1.1rem;
   font-weight: 700;
   padding: 0.75rem;
