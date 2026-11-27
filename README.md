@@ -112,13 +112,13 @@ The app is then reachable at the MagicDNS name, for example:
 https://x570.gecko-anaconda.ts.net
 ```
 
-A convenience script also builds and configures Serve:
+A convenience script builds the PWA, starts the production relay, verifies it is serving the app, and configures Tailscale to expose it:
 
 ```bash
 ./scripts/deploy-tailnet.sh
 ```
 
-It expects the relay to already be running, and `sudo` may prompt for the Serve configuration.
+The script restarts the relay so it uses the current code. It leaves an existing Tailscale exposure configured for port `3000` in place; otherwise `sudo` may prompt when configuring Funnel.
 
 On Android, install Tailscale, open that URL in Chrome, then use Chrome’s “Install app” or “Add to Home screen” action. No NAT traversal, port forwarding, cloud hosting, or public DNS is involved.
 
