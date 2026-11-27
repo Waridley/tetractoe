@@ -21,5 +21,11 @@ export default defineConfig({
       reuseExistingServer: true,
       timeout: 120_000,
     },
+    {
+      command: "npm run build && npm --workspace apps/web run preview -- --host 127.0.0.1 --port 4173",
+      url: "http://127.0.0.1:4173/",
+      reuseExistingServer: true,
+      timeout: 120_000,
+    },
   ],
 });

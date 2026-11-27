@@ -40,6 +40,77 @@ test("home loads and scaling works", async ({ page }) => {
   expect(pageErrors).toEqual([]);
 });
 
+
+test("PWA install criteria are available from the production build", async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const page = await context.newPage();
+  const installUrl = "http://127.0.0.1:4173/";
+  await page.goto(installUrl, { waitUntil: "networkidle" });
+  await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
+
+  const manifestResponse = await page.evaluate(async () => {
+    const response = await fetch("/manifest.webmanifest");
+    return {
+      status: response.status,
+      body: await response.text(),
+    };
+  });
+  expect(manifestResponse.status).toBe(200);
+
+  const manifest = JSON.parse(manifestResponse.body) as Record<string, unknown>;
+  expect(manifest.short_name).toBe("Tetralattice");
+  expect(manifest.start_url).toBe("/");
+  expect(manifest.display).toBe("standalone");
+  const icons = (manifest.icons ?? []) as Array<{ src?: string; sizes?: string; type?: string; purpose?: string }>;
+  expect(
+    icons.some(
+      (icon) => icon.src === "/icon-192.png" && icon.sizes === "192x192" && icon.type === "image/png",
+    ),
+  ).toBe(true);
+  expect(
+    icons.some(
+      (icon) => icon.src === "/icon-512.png" && icon.sizes === "512x512" && icon.type === "image/png",
+    ),
+  ).toBe(true);
+  expect(
+    icons.some(
+      (icon) => icon.src === "/icon-512.png" && icon.sizes === "512x512" && icon.purpose === "maskable",
+    ),
+  ).toBe(true);
+
+  const serviceWorker = await page.evaluate(async () => {
+    if (!("serviceWorker" in navigator)) {
+      return { controller: false, activeScopes: [] };
+    }
+
+    for (let attempt = 0; attempt < 50; attempt += 1) {
+      const registrations = await navigator.serviceWorker.getRegistrations();
+      if (registrations.some((registration) => registration.active?.state === "activated")) {
+        return {
+          controller: navigator.serviceWorker.controller !== null,
+          activeScopes: registrations
+            .filter((registration) => registration.active?.state === "activated")
+            .map((registration) => registration.scope),
+        };
+      }
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+
+    return { controller: navigator.serviceWorker.controller !== null, activeScopes: [] };
+  });
+  expect(serviceWorker.controller).toBe(true);
+  expect(serviceWorker.activeScopes).toContain(installUrl);
+
+  const cdp = await context.newCDPSession(page);
+  await cdp.send("Page.enable");
+  const installability = await cdp.send("Page.getInstallabilityErrors") as Record<string, unknown>;
+  expect(installability.installabilityErrors).toEqual([]);
+  const appManifest = await cdp.send("Page.getAppManifest") as Record<string, unknown>;
+  expect(appManifest.errors).toEqual([]);
+
+  await context.close();
+});
+
 test("display name can be edited from the header", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
