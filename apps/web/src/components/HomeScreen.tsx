@@ -330,14 +330,11 @@ export function HomeScreen({
           </p>
         )}
         {offline ? (
-          <div className="notice status-text" role="status">
-            <StatusIndicator state="none" />
-            <div>
-              <p>The relay is unreachable. Showing cached games; local practice still works.</p>
-              <button type="button" onClick={onRetryConnection}>
-                Retry relay connection
-              </button>
-            </div>
+          <div className="notice" role="status">
+            <p>The relay is unreachable. Showing cached games; local practice still works.</p>
+            <button type="button" onClick={onRetryConnection}>
+              Retry relay connection
+            </button>
           </div>
         ) : (
           <p className="notice status-text" role="status" aria-live="polite">
