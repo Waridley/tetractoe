@@ -32,7 +32,7 @@ The game is asynchronous: players do not need to be online at the same time. Gam
 |---|---|
 | Client | React + TypeScript PWA built with Vite |
 | Android | Installable PWA via Android Chrome first; Capacitor/Play Store later |
-| Views | Top-down default; optional isometric view |
+| Views | Top-down default; optional 3D view |
 | Hosting | Private Tailnet MVP; relay on `x570` via `tailscale serve` |
 | Identity | Client-held P-256 keypair; no email/password |
 | Invites | Signed invite links, treated as “magic links” |
@@ -48,7 +48,7 @@ The game is asynchronous: players do not need to be online at the same time. Gam
 - Fully playable asynchronous two-player games.
 - Works on Android as an installable PWA.
 - Works in modern desktop and mobile browsers.
-- Both top-down and isometric views derived from the same accessible DOM.
+- Both top-down and 3D views derived from the same accessible board controls.
 - Strong low-vision accessibility: large scalable text, reflow, high contrast, large targets.
 - Screen-reader and keyboard playability.
 - Server cannot read game state.
@@ -331,19 +331,20 @@ No plaintext board, pieces, turn, or result is stored.
 
 ### Rendering
 
-The board is a real DOM grid of 16 `<button>` elements. No canvas is used for the board.
+The default board is a real DOM grid of 16 `<button>` elements.
 
 - **Top-down view:** flat CSS/SVG pieces; default.
-- **Isometric view:** CSS `perspective`, `rotateX`, `preserve-3d`; pieces are extruded SVG shapes with bodies and shadows.
+- **3D view:** a real WebGL renderer built with Three.js. The renderer module is dynamically imported only when the player switches to 3D view, so its code and dependencies are not part of the initial client load. It renders a three-dimensional board with extruded pieces, lighting, and shadows.
+- In 3D view, transparent DOM buttons are positioned over the projected board cells. They carry the same accessible labels and keyboard behavior as the top-down board. The WebGL canvas itself is `aria-hidden`.
 
-Both views use the same DOM buttons, labels, and keyboard behavior. Decorative extrusion layers are `aria-hidden`.
+Both views use the same accessible controls, labels, and keyboard behavior. Decorative 3D layers are `aria-hidden`.
 
 The top-down view must encode size redundantly:
 
 - the actual painted diameter of the piece,
 - the full attribute description in the accessible label.
 
-The isometric view is optional and never required to play.
+The 3D view is optional and never required to play.
 
 ## 11. Accessibility requirements
 
@@ -368,7 +369,7 @@ Accessibility is a primary requirement, not a polish step.
 - Never rely on color alone:
   - color: strong outlines and optional text badges,
   - shape: circle vs square,
-  - size: actual piece diameter in top-down and isometric views,
+  - size: actual piece diameter in top-down and 3D views,
   - hollow/solid: visible hole.
 - Use vector shapes and strokes that scale cleanly; avoid thin lines.
 
@@ -441,7 +442,7 @@ Accessibility is a primary requirement, not a polish step.
 ### Client
 
 - Playwright full-game flow in two browser contexts.
-- Top-down/isometric toggle, keyboard-only play, invite flow, recovery export.
+- Top-down/3D toggle, keyboard-only play, invite flow, recovery export.
 - axe-core with zero critical/serious violations.
 
 ### Accessibility matrix
@@ -459,7 +460,7 @@ Accessibility is a primary requirement, not a polish step.
 2. **Rules engine** — pieces, turns, win/draw detection, tests.
 3. **Crypto and identity** — keypair, signed auth, ECDH/HKDF, invite links.
 4. **Accessible top-down client** — board, tray, turn flow, local practice.
-5. **Isometric view** — CSS-transform board, top-down fallback, reduced motion.
+5. **3D view** — lazy-loaded WebGL board, accessible DOM overlay, top-down fallback, reduced motion.
 6. **Encrypted relay** — games, encrypted moves, signatures, hash chain.
 7. **Async sync** — match list, polling/SSE, conflict recovery.
 8. **Tailnet deployment** — SQLite, `tailscale serve`, Android PWA test.
@@ -472,7 +473,7 @@ Accessibility is a primary requirement, not a polish step.
 - Both clients decrypt, validate, and agree on the result.
 - Keyboard-only and screen-reader playthroughs are possible.
 - No clipped content at 320 px width, 300% UI scale, or 200% browser zoom.
-- Isometric is optional; the top-down view is always available.
+- 3D is optional; the top-down view is always available.
 - Invite, recovery, and contact screens are keyboard- and screen-reader-operable.
 
 ## 16. Implementation status
@@ -484,7 +485,7 @@ The MVP described above is implemented:
 - E2EE game envelopes with ECDH/HKDF, AES-GCM, ECDSA signatures, and hash chaining.
 - Blind relay with SQLite; no plaintext game state is stored.
 - Polling-based async match list and game sync.
-- React PWA with top-down and isometric views.
+- React PWA with top-down and 3D views.
 - Accessibility settings, screen-reader labels, keyboard board navigation, high contrast, and text board descriptions.
 - Production CSP and security headers.
 - Unit tests and Playwright E2E/WCAG tests.

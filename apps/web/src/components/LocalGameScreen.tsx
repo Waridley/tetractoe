@@ -2,9 +2,11 @@ import { useState } from "react";
 import { applyMove, createInitialState, findWinningLine, pieceDescription, squareName } from "@tetralattice/rules";
 import type { GameState } from "@tetralattice/rules";
 import { GameView } from "./GameView";
+import type { Theme, ViewMode } from "../types";
 
 interface LocalGameScreenProps {
-  viewMode: "top-down" | "isometric";
+  viewMode: ViewMode;
+  theme: Theme;
   showLabels: boolean;
   onBack: () => void;
 }
@@ -40,7 +42,7 @@ function localStatus(state: GameState, pendingPlacement: number | null, selected
   return `Player ${player}'s turn. Piece placed at ${squareName(pendingPlacement)}; you can move it to another empty square. Select a piece, then press the ↑Send button to send it to Player ${opponent}.`;
 }
 
-export function LocalGameScreen({ viewMode, showLabels, onBack }: LocalGameScreenProps) {
+export function LocalGameScreen({ viewMode, theme, showLabels, onBack }: LocalGameScreenProps) {
   const [state, setState] = useState<GameState>(() => createInitialState());
   const [pendingPlacement, setPendingPlacement] = useState<number | null>(null);
   const [selectedPiece, setSelectedPiece] = useState<number | null>(null);
@@ -136,6 +138,7 @@ export function LocalGameScreen({ viewMode, showLabels, onBack }: LocalGameScree
         title="Local practice"
         state={state}
         viewMode={viewMode}
+        theme={theme}
         showLabels={showLabels}
         statusText={localStatus(state, pendingPlacement, selectedPiece)}
         pendingPlacement={pendingPlacement}

@@ -5,11 +5,13 @@ import { Tray } from "./Tray";
 import { PieceIcon } from "./PieceIcon";
 import { PieceAttributes } from "./PieceAttributes";
 import { StatusIndicator, type StatusIndicatorState } from "./StatusIndicator";
+import type { Theme, ViewMode } from "../types";
 
 interface GameViewProps {
   title: string;
   state: GameState;
-  viewMode: "top-down" | "isometric";
+  viewMode: ViewMode;
+  theme: Theme;
   showLabels: boolean;
   statusText: string;
   pendingLabel?: string | null;
@@ -28,6 +30,7 @@ export function GameView({
   title,
   state,
   viewMode,
+  theme,
   showLabels,
   statusText,
   pendingLabel = null,
@@ -66,6 +69,7 @@ export function GameView({
           <Board
             state={state}
             viewMode={viewMode}
+            theme={theme}
             onPlace={onPlace}
             disabled={busy || !active || state.currentPiece === null || !myTurn}
             pendingPlacement={pendingPlacement}

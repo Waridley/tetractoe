@@ -1,19 +1,31 @@
-import { useRef } from "react";
+import { lazy, Suspense, useRef } from "react";
 import type { GameState } from "@tetralattice/rules";
 import { pieceDescription, squareName } from "@tetralattice/rules";
 import { PieceIcon } from "./PieceIcon";
 import { PieceAttributes } from "./PieceAttributes";
+import type { Theme, ViewMode } from "../types";
+
+const Board3D = lazy(() => import("./Board3D"));
 
 interface BoardProps {
   state: GameState;
-  viewMode: "top-down" | "isometric";
+  viewMode: ViewMode;
+  theme: Theme;
   onPlace: (index: number) => void;
   disabled: boolean;
   pendingPlacement: number | null;
   showLabels: boolean;
 }
 
-export function Board({ state, viewMode, onPlace, disabled, pendingPlacement, showLabels }: BoardProps) {
+export function Board({
+  state,
+  viewMode,
+  theme,
+  onPlace,
+  disabled,
+  pendingPlacement,
+  showLabels,
+}: BoardProps) {
   const cellRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   function handleKeyDown(event: React.KeyboardEvent<HTMLButtonElement>, index: number) {
@@ -38,9 +50,30 @@ export function Board({ state, viewMode, onPlace, disabled, pendingPlacement, sh
     cellRefs.current[nextRow * 4 + nextColumn]?.focus();
   }
 
+  if (viewMode === "3d") {
+    return (
+      <Suspense
+        fallback={
+          <p className="muted board-launch" role="status" aria-live="polite">
+            Loading 3D board…
+          </p>
+        }
+      >
+        <Board3D
+          state={state}
+          theme={theme}
+          onPlace={onPlace}
+          disabled={disabled}
+          pendingPlacement={pendingPlacement}
+          showLabels={showLabels}
+        />
+      </Suspense>
+    );
+  }
+
   return (
     <div
-      className={`board ${viewMode === "isometric" ? "board-isometric" : ""}`}
+      className="board"
       role="grid"
       aria-label="Game board, four rows by four columns"
     >
@@ -73,11 +106,7 @@ export function Board({ state, viewMode, onPlace, disabled, pendingPlacement, sh
                   onKeyDown={(event) => handleKeyDown(event, index)}
                 >
                   {displayedPiece !== null && (
-                    <PieceIcon
-                      piece={displayedPiece}
-                      size="2.8rem"
-                      extruded={viewMode === "isometric"}
-                    />
+                    <PieceIcon piece={displayedPiece} size="2.8rem" />
                   )}
                   {showLabels && displayedPiece !== null && (
                     <span className="piece-labels" aria-hidden="true">

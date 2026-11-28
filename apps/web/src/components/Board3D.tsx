@@ -1,0 +1,626 @@
+import { useEffect, useRef, useState } from "react";
+import * as THREE from "three";
+import type { GameState } from "@tetralattice/rules";
+import { pieceAttribute, pieceDescription, squareName } from "@tetralattice/rules";
+import { PieceAttributes } from "./PieceAttributes";
+import type { Theme } from "../types";
+
+interface Board3DProps {
+  state: GameState;
+  theme: Theme;
+  onPlace: (index: number) => void;
+  disabled: boolean;
+  pendingPlacement: number | null;
+  showLabels: boolean;
+}
+
+interface Palette {
+  board: string;
+  cell: string;
+  cellEdge: string;
+  base: string;
+  lightPiece: string;
+  lightBody: string;
+  lightOutline: string;
+  darkPiece: string;
+  darkBody: string;
+  darkOutline: string;
+  accent: string;
+}
+
+interface CellRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+const PITCH = 1.15;
+const CELL_SIZE = 0.96;
+const BOARD_TOP = 0.11;
+const HALF_CELL = CELL_SIZE / 2;
+
+const PALETTES: Record<Theme, Palette> = {
+  light: {
+    board: "#d7e0ea",
+    cell: "#eef2f7",
+    cellEdge: "#64748b",
+    base: "#94a3b8",
+    lightPiece: "#f4e8d5",
+    lightBody: "#cbb08a",
+    lightOutline: "#000000",
+    darkPiece: "#1f2937",
+    darkBody: "#111827",
+    darkOutline: "#ffffff",
+    accent: "#1d4ed8",
+  },
+  dark: {
+    board: "#1e293b",
+    cell: "#1e293b",
+    cellEdge: "#94a3b8",
+    base: "#334155",
+    lightPiece: "#f8fafc",
+    lightBody: "#cbd5e1",
+    lightOutline: "#000000",
+    darkPiece: "#0f172a",
+    darkBody: "#020617",
+    darkOutline: "#ffffff",
+    accent: "#60a5fa",
+  },
+  contrast: {
+    board: "#000000",
+    cell: "#111111",
+    cellEdge: "#ffffff",
+    base: "#333333",
+    lightPiece: "#ffffff",
+    lightBody: "#d4d4d4",
+    lightOutline: "#000000",
+    darkPiece: "#000000",
+    darkBody: "#333333",
+    darkOutline: "#ffffff",
+    accent: "#ffdd00",
+  },
+};
+
+function roundedRectContour(
+  target: THREE.Shape | THREE.Path,
+  width: number,
+  height: number,
+  radius: number,
+  clockwise: boolean,
+): void {
+  const x = -width / 2;
+  const y = -height / 2;
+
+  if (clockwise) {
+    target.moveTo(x + radius, y);
+    target.lineTo(x, y + radius);
+    target.lineTo(x, y + height - radius);
+    target.quadraticCurveTo(x, y + height, x + radius, y + height);
+    target.lineTo(x + width - radius, y + height);
+    target.quadraticCurveTo(x + width, y + height, x + width, y + height - radius);
+    target.lineTo(x + width, y + radius);
+    target.quadraticCurveTo(x + width, y, x + width - radius, y);
+    target.lineTo(x + radius, y);
+  } else {
+    target.moveTo(x + radius, y);
+    target.lineTo(x + width - radius, y);
+    target.quadraticCurveTo(x + width, y, x + width, y + radius);
+    target.lineTo(x + width, y + height - radius);
+    target.quadraticCurveTo(x + width, y + height, x + width - radius, y + height);
+    target.lineTo(x + radius, y + height);
+    target.quadraticCurveTo(x, y + height, x, y + height - radius);
+    target.lineTo(x, y + radius);
+    target.quadraticCurveTo(x, y, x + radius, y);
+  }
+}
+
+function buildPiece(piece: number, pending: boolean, palette: Palette): THREE.Group {
+  const big = pieceAttribute(piece, "size");
+  const square = pieceAttribute(piece, "shape");
+  const hollow = !pieceAttribute(piece, "fill");
+  const dark = pieceAttribute(piece, "color");
+
+  const fill = dark ? palette.darkPiece : palette.lightPiece;
+  const body = dark ? palette.darkBody : palette.lightBody;
+  const outline = dark ? palette.darkOutline : palette.lightOutline;
+
+  const width = big ? 0.66 : 0.42;
+  const radius = big ? 0.31 : 0.2;
+  const height = big ? 0.42 : 0.28;
+
+  const shape = new THREE.Shape();
+  if (square) {
+    roundedRectContour(shape, width, width, width * 0.08, false);
+    if (hollow) {
+      const hole = new THREE.Path();
+      roundedRectContour(hole, width * 0.38, width * 0.38, width * 0.04, true);
+      shape.holes.push(hole);
+    }
+  } else {
+    shape.absarc(0, 0, radius, 0, Math.PI * 2, false);
+    if (hollow) {
+      const hole = new THREE.Path();
+      hole.absarc(0, 0, radius * 0.42, 0, Math.PI * 2, true);
+      shape.holes.push(hole);
+    }
+  }
+
+  const geometry = new THREE.ExtrudeGeometry(shape, {
+    depth: height,
+    bevelEnabled: true,
+    bevelSegments: 2,
+    bevelSize: 0.02,
+    bevelThickness: 0.016,
+    curveSegments: 32,
+  });
+  geometry.translate(0, 0, -height / 2);
+
+  const capMaterial = new THREE.MeshStandardMaterial({
+    color: fill,
+    roughness: 0.44,
+    metalness: 0.04,
+    emissive: pending ? new THREE.Color(palette.accent) : new THREE.Color(0x000000),
+    emissiveIntensity: pending ? 0.18 : 0,
+  });
+  const sideMaterial = new THREE.MeshStandardMaterial({
+    color: body,
+    roughness: 0.56,
+    metalness: 0.03,
+  });
+
+  const mesh = new THREE.Mesh(geometry, [capMaterial, sideMaterial]);
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.y = height / 2;
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+
+  const edges = new THREE.LineSegments(
+    new THREE.EdgesGeometry(geometry, 24),
+    new THREE.LineBasicMaterial({ color: outline }),
+  );
+  edges.rotation.x = -Math.PI / 2;
+  edges.position.y = height / 2;
+
+  const group = new THREE.Group();
+  group.add(mesh);
+  group.add(edges);
+
+  return group;
+}
+
+function disposeObject(object: THREE.Object3D): void {
+  object.traverse((child) => {
+    if (child instanceof THREE.Mesh) {
+      child.geometry.dispose();
+      if (Array.isArray(child.material)) {
+        child.material.forEach((material) => material.dispose());
+      } else {
+        child.material.dispose();
+      }
+    } else if (child instanceof THREE.LineSegments) {
+      child.geometry.dispose();
+      child.material.dispose();
+    }
+  });
+}
+
+function createBoardGroup(palette: Palette): { group: THREE.Group; highlights: THREE.Mesh[] } {
+  const group = new THREE.Group();
+  const boardSize = PITCH * 4 + 0.34;
+  const baseHeight = 0.32;
+
+  const base = new THREE.Mesh(
+    new THREE.BoxGeometry(boardSize, baseHeight, boardSize),
+    new THREE.MeshStandardMaterial({ color: palette.base, roughness: 0.8, metalness: 0.02 }),
+  );
+  base.position.y = -baseHeight / 2 + 0.015;
+  base.receiveShadow = true;
+  group.add(base);
+
+  const surface = new THREE.Mesh(
+    new THREE.BoxGeometry(boardSize - 0.05, 0.08, boardSize - 0.05),
+    new THREE.MeshStandardMaterial({ color: palette.board, roughness: 0.86, metalness: 0.01 }),
+  );
+  surface.position.y = 0.045;
+  surface.receiveShadow = true;
+  group.add(surface);
+
+  const edgeMaterial = new THREE.LineBasicMaterial({ color: palette.cellEdge });
+  const highlightMaterial = new THREE.MeshBasicMaterial({
+    color: palette.accent,
+    transparent: true,
+    opacity: 0.26,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const highlights: THREE.Mesh[] = [];
+
+  for (let row = 0; row < 4; row += 1) {
+    for (let column = 0; column < 4; column += 1) {
+      const x = (column - 1.5) * PITCH;
+      const z = (row - 1.5) * PITCH;
+
+      const cellGeometry = new THREE.BoxGeometry(CELL_SIZE, 0.07, CELL_SIZE);
+      const cell = new THREE.Mesh(
+        cellGeometry,
+        new THREE.MeshStandardMaterial({ color: palette.cell, roughness: 0.9, metalness: 0 }),
+      );
+      cell.position.set(x, 0.085, z);
+      cell.receiveShadow = true;
+      group.add(cell);
+
+      const cellEdges = new THREE.LineSegments(
+        new THREE.EdgesGeometry(cellGeometry),
+        edgeMaterial,
+      );
+      cellEdges.position.copy(cell.position);
+      group.add(cellEdges);
+
+      const highlight = new THREE.Mesh(
+        new THREE.PlaneGeometry(CELL_SIZE * 1.03, CELL_SIZE * 1.03),
+        highlightMaterial.clone(),
+      );
+      highlight.rotation.x = -Math.PI / 2;
+      highlight.position.set(x, 0.13, z);
+      highlight.visible = false;
+      group.add(highlight);
+      highlights.push(highlight);
+    }
+  }
+
+  return { group, highlights };
+}
+
+function projectCellRect(
+  camera: THREE.PerspectiveCamera,
+  width: number,
+  height: number,
+  index: number,
+): CellRect {
+  const row = Math.floor(index / 4);
+  const column = index % 4;
+  const x = (column - 1.5) * PITCH;
+  const z = (row - 1.5) * PITCH;
+
+  const corners = [
+    new THREE.Vector3(x - HALF_CELL, BOARD_TOP, z - HALF_CELL),
+    new THREE.Vector3(x + HALF_CELL, BOARD_TOP, z - HALF_CELL),
+    new THREE.Vector3(x + HALF_CELL, BOARD_TOP, z + HALF_CELL),
+    new THREE.Vector3(x - HALF_CELL, BOARD_TOP, z + HALF_CELL),
+  ];
+
+  let minX = Number.POSITIVE_INFINITY;
+  let minY = Number.POSITIVE_INFINITY;
+  let maxX = Number.NEGATIVE_INFINITY;
+  let maxY = Number.NEGATIVE_INFINITY;
+
+  for (const corner of corners) {
+    const projected = corner.clone().project(camera);
+    const screenX = ((projected.x + 1) / 2) * width;
+    const screenY = ((1 - projected.y) / 2) * height;
+    minX = Math.min(minX, screenX);
+    minY = Math.min(minY, screenY);
+    maxX = Math.max(maxX, screenX);
+    maxY = Math.max(maxY, screenY);
+  }
+
+  return {
+    left: minX,
+    top: minY,
+    width: Math.max(1, maxX - minX),
+    height: Math.max(1, maxY - minY),
+  };
+}
+
+export default function Board3D({
+  state,
+  theme,
+  onPlace,
+  disabled,
+  pendingPlacement,
+  showLabels,
+}: Board3DProps) {
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
+  const sceneRef = useRef<THREE.Scene | null>(null);
+  const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
+  const boardRef = useRef<THREE.Group | null>(null);
+  const highlightsRef = useRef<THREE.Mesh[]>([]);
+  const hoveredRef = useRef<number | null>(null);
+  const focusedRef = useRef<number | null>(null);
+
+  const [hovered, setHovered] = useState<number | null>(null);
+  const [focused, setFocused] = useState<number | null>(null);
+  const [rects, setRects] = useState<CellRect[]>([]);
+  const [renderError, setRenderError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host) {
+      return;
+    }
+    const stage: HTMLDivElement = host;
+
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    } catch {
+      setRenderError("3D rendering is not available in this browser.");
+      return;
+    }
+
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.domElement.setAttribute("aria-hidden", "true");
+    renderer.domElement.style.display = "block";
+    renderer.domElement.style.width = "100%";
+    renderer.domElement.style.height = "100%";
+    host.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(35, 1, 0.1, 100);
+    camera.position.set(7.2, 8.6, 7.2);
+    camera.lookAt(0, 0, 0);
+
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x2b3442, 1.15));
+
+    const keyLight = new THREE.DirectionalLight(0xffffff, 2.1);
+    keyLight.position.set(5.5, 9.5, 6);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.set(1024, 1024);
+    keyLight.shadow.camera.left = -5;
+    keyLight.shadow.camera.right = 5;
+    keyLight.shadow.camera.top = 5;
+    keyLight.shadow.camera.bottom = -5;
+    keyLight.shadow.camera.near = 0.5;
+    keyLight.shadow.camera.far = 25;
+    keyLight.shadow.bias = -0.0004;
+    scene.add(keyLight);
+
+    const fillLight = new THREE.DirectionalLight(0xffffff, 0.55);
+    fillLight.position.set(-6, 5, -5);
+    scene.add(fillLight);
+
+    const ground = new THREE.Mesh(
+      new THREE.PlaneGeometry(16, 16),
+      new THREE.ShadowMaterial({ opacity: 0.16 }),
+    );
+    ground.rotation.x = -Math.PI / 2;
+    ground.position.y = -0.32;
+    ground.receiveShadow = true;
+    scene.add(ground);
+
+    renderer.setAnimationLoop(() => {
+      renderer.render(scene, camera);
+    });
+
+    function updateSize() {
+      const width = Math.max(1, stage.clientWidth);
+      const height = Math.max(1, stage.clientHeight);
+      renderer.setSize(width, height, false);
+      camera.aspect = width / height;
+      camera.updateProjectionMatrix();
+      camera.updateMatrixWorld();
+
+      const nextRects = Array.from({ length: 16 }, (_, index) =>
+        projectCellRect(camera, width, height, index),
+      );
+      setRects(nextRects);
+    }
+
+    const resizeObserver = new ResizeObserver(updateSize);
+    resizeObserver.observe(host);
+    updateSize();
+
+    rendererRef.current = renderer;
+    sceneRef.current = scene;
+    cameraRef.current = camera;
+
+    return () => {
+      resizeObserver.disconnect();
+      renderer.setAnimationLoop(null);
+      renderer.dispose();
+      scene.traverse(disposeObject);
+      if (renderer.domElement.parentElement === host) {
+        host.removeChild(renderer.domElement);
+      }
+      rendererRef.current = null;
+      sceneRef.current = null;
+      cameraRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    const scene = sceneRef.current;
+    if (!scene) {
+      return;
+    }
+
+    if (boardRef.current) {
+      scene.remove(boardRef.current);
+      disposeObject(boardRef.current);
+    }
+
+    const palette = PALETTES[theme];
+    const { group, highlights } = createBoardGroup(palette);
+
+    for (let index = 0; index < 16; index += 1) {
+      const piece = state.board[index];
+      if (piece !== null) {
+        const pieceGroup = buildPiece(piece, false, palette);
+        pieceGroup.position.set(
+          (index % 4 - 1.5) * PITCH,
+          BOARD_TOP,
+          (Math.floor(index / 4) - 1.5) * PITCH,
+        );
+        group.add(pieceGroup);
+      }
+    }
+
+    if (
+      pendingPlacement !== null &&
+      state.currentPiece !== null &&
+      state.board[pendingPlacement] === null
+    ) {
+      const pending = buildPiece(state.currentPiece, true, palette);
+      pending.position.set(
+        (pendingPlacement % 4 - 1.5) * PITCH,
+        BOARD_TOP,
+        (Math.floor(pendingPlacement / 4) - 1.5) * PITCH,
+      );
+      group.add(pending);
+    }
+
+    scene.add(group);
+    boardRef.current = group;
+    highlightsRef.current = highlights;
+
+    const active = new Set<number>();
+    if (hoveredRef.current !== null) {
+      active.add(hoveredRef.current);
+    }
+    if (focusedRef.current !== null) {
+      active.add(focusedRef.current);
+    }
+    if (pendingPlacement !== null) {
+      active.add(pendingPlacement);
+    }
+    highlights.forEach((highlight, index) => {
+      highlight.visible = active.has(index);
+    });
+
+    if (rendererRef.current && cameraRef.current) {
+      rendererRef.current.render(scene, cameraRef.current);
+    }
+  }, [theme, state.board, state.currentPiece, pendingPlacement]);
+
+  useEffect(() => {
+    const active = new Set<number>();
+    if (hovered !== null) {
+      active.add(hovered);
+    }
+    if (focused !== null) {
+      active.add(focused);
+    }
+    if (pendingPlacement !== null) {
+      active.add(pendingPlacement);
+    }
+    highlightsRef.current.forEach((highlight, index) => {
+      highlight.visible = active.has(index);
+    });
+  }, [hovered, focused, pendingPlacement]);
+
+  if (renderError) {
+    return (
+      <div className="board board-3d" role="grid" aria-label="Game board, four rows by four columns">
+        <p className="alert" role="alert">
+          {renderError}
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="board board-3d">
+      <div ref={hostRef} className="board-3d-stage" />
+      <div
+        className="board-3d-overlay"
+        role="grid"
+        aria-label="Game board, four rows by four columns"
+      >
+        {[0, 1, 2, 3].map((row) => (
+          <div role="row" key={row} className="board-3d-row">
+            {[0, 1, 2, 3].map((column) => {
+              const index = row * 4 + column;
+              const piece = state.board[index];
+              const displayedPiece =
+                piece ?? (pendingPlacement === index ? state.currentPiece : null);
+              const occupied = piece !== null;
+              const canPlace = !occupied && state.currentPiece !== null && !disabled;
+              const label = `${squareName(index)}, ${
+                displayedPiece !== null ? pieceDescription(displayedPiece) : "empty"
+              }`;
+              const rect = rects[index];
+
+              return (
+                <div
+                  role="gridcell"
+                  key={index}
+                  className="board-3d-cell"
+                  style={
+                    rect
+                      ? { left: rect.left, top: rect.top, width: rect.width, height: rect.height }
+                      : { display: "none" }
+                  }
+                >
+                  <button
+                    type="button"
+                    className={`cell ${pendingPlacement === index ? "pending" : ""}`}
+                    aria-label={label}
+                    aria-disabled={!canPlace}
+                    data-index={index}
+                    onClick={() => {
+                      if (canPlace) {
+                        onPlace(index);
+                      }
+                    }}
+                    onMouseEnter={() => {
+                      hoveredRef.current = index;
+                      setHovered(index);
+                    }}
+                    onMouseLeave={() => {
+                      hoveredRef.current = null;
+                      setHovered(null);
+                    }}
+                    onFocus={() => {
+                      focusedRef.current = index;
+                      setFocused(index);
+                    }}
+                    onBlur={() => {
+                      focusedRef.current = null;
+                      setFocused(null);
+                    }}
+                    onKeyDown={(event) => {
+                      const nextRow = Math.floor(index / 4);
+                      const nextColumn = index % 4;
+                      let targetRow = nextRow;
+                      let targetColumn = nextColumn;
+
+                      if (event.key === "ArrowLeft") {
+                        targetColumn = Math.max(0, nextColumn - 1);
+                      } else if (event.key === "ArrowRight") {
+                        targetColumn = Math.min(3, nextColumn + 1);
+                      } else if (event.key === "ArrowUp") {
+                        targetRow = Math.max(0, nextRow - 1);
+                      } else if (event.key === "ArrowDown") {
+                        targetRow = Math.min(3, nextRow + 1);
+                      } else {
+                        return;
+                      }
+
+                      event.preventDefault();
+                      const target = targetRow * 4 + targetColumn;
+                      const targetButton = document.querySelector<HTMLButtonElement>(
+                        `.board-3d button[data-index="${target}"]`,
+                      );
+                      targetButton?.focus();
+                    }}
+                  >
+                    {showLabels && displayedPiece !== null && (
+                      <span className="piece-labels" aria-hidden="true">
+                        <PieceAttributes piece={displayedPiece} />
+                      </span>
+                    )}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}

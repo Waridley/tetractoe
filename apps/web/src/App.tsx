@@ -17,6 +17,7 @@ import { LocalGameScreen } from "./components/LocalGameScreen";
 import { RemoteGameScreen } from "./components/RemoteGameScreen";
 import { JoinScreen } from "./components/JoinScreen";
 import { Throbber } from "./components/Throbber";
+import type { Theme, ViewMode } from "./types";
 
 type Screen =
   | { type: "home" }
@@ -55,12 +56,10 @@ function screenFromHistory(state: unknown): Screen | null {
   return isScreen(candidate) ? candidate : null;
 }
 
-type Theme = "light" | "dark" | "contrast";
-
 interface Settings {
   uiScale: number;
   theme: Theme;
-  viewMode: "top-down" | "isometric";
+  viewMode: ViewMode;
   showLabels: boolean;
 }
 
@@ -75,8 +74,8 @@ function loadSettings(): Settings {
         uiScale: typeof parsed.uiScale === "number" ? parsed.uiScale : 1,
         theme: parsed.theme === "dark" || parsed.theme === "contrast" ? parsed.theme : "light",
         viewMode:
-          parsed.viewMode === "isometric" || (parsed.viewMode as string) === "3d"
-            ? "isometric"
+          parsed.viewMode === "3d" || (parsed.viewMode as string) === "isometric"
+            ? "3d"
             : "top-down",
         showLabels: Boolean(parsed.showLabels),
       };
@@ -614,12 +613,12 @@ export default function App() {
               onChange={(event) =>
                 setSettings((current) => ({
                   ...current,
-                  viewMode: event.target.value === "isometric" ? "isometric" : "top-down",
+                  viewMode: event.target.value === "3d" ? "3d" : "top-down",
                 }))
               }
             >
               <option value="top-down">Top-down</option>
-              <option value="isometric">Isometric</option>
+              <option value="3d">3D view</option>
             </select>
           </div>
 
@@ -703,6 +702,7 @@ export default function App() {
       {screen.type === "practice" && (
         <LocalGameScreen
           viewMode={settings.viewMode}
+          theme={settings.theme}
           showLabels={settings.showLabels}
           onBack={goHome}
         />
@@ -717,6 +717,7 @@ export default function App() {
           offline={offline}
           relayReady={sessionReady && !offline}
           viewMode={settings.viewMode}
+          theme={settings.theme}
           showLabels={settings.showLabels}
           onBack={goHome}
           onRematch={(peerPubkey, peerName) => void createRematch(peerPubkey, peerName)}

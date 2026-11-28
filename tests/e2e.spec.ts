@@ -41,6 +41,26 @@ test("home loads and scaling works", async ({ page }) => {
 });
 
 
+test("3D renderer loads only after switching to 3D view", async ({ page }) => {
+  const requested: string[] = [];
+  page.on("request", (request) => requested.push(request.url()));
+
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
+  await page.getByRole("button", { name: "Start practice game" }).click();
+  await expect(page.getByRole("heading", { name: "Local practice" })).toBeVisible();
+
+  expect(requested.some((url) => url.includes("Board3D"))).toBe(false);
+
+  await page.locator("summary").filter({ hasText: "Accessibility" }).click();
+  await page.locator("#view-mode").selectOption("3d");
+  await expect(page.locator(".board-3d canvas")).toBeVisible();
+
+  expect(requested.some((url) => url.includes("Board3D"))).toBe(true);
+  expect(await runAxe(page)).toEqual([]);
+});
+
+
 test("PWA install criteria are available from the production build", async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const page = await context.newPage();
@@ -562,9 +582,9 @@ test("no document-level horizontal overflow at 320px and 300% scale", async ({ b
   await page.getByRole("button", { name: "Select light big round hollow" }).click();
   await assertNoOverflow();
 
-  await page.locator("#view-mode").selectOption("isometric");
+  await page.locator("#view-mode").selectOption("3d");
   await assertNoOverflow();
-  await expect(page.locator(".board")).toHaveClass(/board-isometric/);
+  await expect(page.locator(".board")).toHaveClass(/board-3d/);
 
   await context.close();
 });

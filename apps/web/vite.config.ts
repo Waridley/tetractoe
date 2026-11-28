@@ -8,6 +8,18 @@ export default defineConfig({
     VitePWA({
       registerType: "autoUpdate",
       includeAssets: ["icon.svg"],
+      // The 3D renderer is a lazy chunk. Keep it out of the install-time
+      // precache and cache it only after the player first opens 3D view.
+      workbox: {
+        globIgnores: ["**/assets/Board3D-*.js"],
+        runtimeCaching: [
+          {
+            urlPattern: /\/assets\/Board3D-.*\.js$/,
+            handler: "CacheFirst",
+            options: { cacheName: "tetralattice-3d" },
+          },
+        ],
+      },
       manifest: {
         name: "Tetralattice",
         short_name: "Tetralattice",

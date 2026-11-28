@@ -22,6 +22,7 @@ import { GameView } from "./GameView";
 import type { StatusIndicatorState } from "./StatusIndicator";
 import { Throbber } from "./Throbber";
 import { useDelayedFlag } from "../useDelayedFlag";
+import type { Theme, ViewMode } from "../types";
 
 interface RemoteGameScreenProps {
   identity: StoredIdentity;
@@ -29,7 +30,8 @@ interface RemoteGameScreenProps {
   peerName: string;
   offline: boolean;
   relayReady: boolean;
-  viewMode: "top-down" | "isometric";
+  viewMode: ViewMode;
+  theme: Theme;
   showLabels: boolean;
   onBack: () => void;
   onRematch: (peerPubkey: string, peerName: string) => void;
@@ -43,6 +45,7 @@ export function RemoteGameScreen({
   offline,
   relayReady,
   viewMode,
+  theme,
   showLabels,
   onBack,
   onRematch,
@@ -546,6 +549,7 @@ export function RemoteGameScreen({
         title={`Game with ${peerDisplayName}`}
         state={state}
         viewMode={viewMode}
+        theme={theme}
         showLabels={showLabels}
         statusText={status}
         pendingLabel={pendingLabel}
