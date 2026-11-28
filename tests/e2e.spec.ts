@@ -618,6 +618,32 @@ test("invite and asynchronous move sync across two clients", async ({ browser, p
   await contextB.close();
 });
 
+test("notification game deep link opens the matching game", async ({ browser, page: pageA }) => {
+  await pageA.goto("/");
+  await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
+  await pageA.getByRole("button", { name: "Create invite link" }).click();
+  const inviteLink = await pageA.locator("#invite-link").inputValue();
+
+  const contextB = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const pageB = await contextB.newPage();
+  await pageB.goto(inviteLink);
+  await pageB.getByRole("button", { name: "Accept invite and start game" }).click();
+  await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
+
+  const gameId = await pageB.evaluate(async () => {
+    const response = await fetch("/api/games");
+    const data = await response.json();
+    return data.games[0].id as string;
+  });
+
+  await pageB.goto(`/?game=${encodeURIComponent(gameId)}`);
+  await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
+  await expect(pageB.getByRole("button", { name: "A1, empty" })).toBeVisible();
+  expect(await pageB.evaluate(() => window.location.search)).toBe("");
+
+  await contextB.close();
+});
+
 test("no document-level horizontal overflow at 320px and 300% scale", async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 320, height: 800 } });
   const page = await context.newPage();
