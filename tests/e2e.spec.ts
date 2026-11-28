@@ -41,6 +41,56 @@ test("home loads and scaling works", async ({ page }) => {
 });
 
 
+test("push config and subscription endpoints work for an authenticated session", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
+
+  await expect
+    .poll(async () => {
+      const me = await page.evaluate(async () => {
+        const response = await fetch("/api/me");
+        return response.ok ? (await response.json()).pubkey : null;
+      });
+      return me;
+    })
+    .toBeTruthy();
+
+  const config = await page.evaluate(async () => {
+    const response = await fetch("/api/push/config");
+    return { status: response.status, body: await response.json() };
+  });
+  expect(config.status).toBe(200);
+  expect(config.body.enabled).toBe(true);
+  expect(typeof config.body.publicKey).toBe("string");
+  expect(config.body.publicKey.length).toBeGreaterThan(20);
+
+  const endpoint = "https://push.example.invalid/tetralattice-e2e-test";
+  const registered = await page.evaluate(async (subscriptionEndpoint) => {
+    const response = await fetch("/api/push/subscriptions", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        endpoint: subscriptionEndpoint,
+        keys: { p256dh: "test-p256dh", auth: "test-auth" },
+      }),
+    });
+    return { status: response.status, body: await response.json() };
+  }, endpoint);
+  expect(registered.status).toBe(201);
+  expect(registered.body.subscribed).toBe(true);
+
+  const removed = await page.evaluate(async (subscriptionEndpoint) => {
+    const response = await fetch("/api/push/subscriptions", {
+      method: "DELETE",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ endpoint: subscriptionEndpoint }),
+    });
+    return { status: response.status, body: await response.json() };
+  }, endpoint);
+  expect(removed.status).toBe(200);
+  expect(removed.body.removed).toBe(true);
+});
+
 test("3D renderer loads only after switching to 3D view", async ({ page }) => {
   const requested: string[] = [];
   page.on("request", (request) => requested.push(request.url()));
@@ -120,6 +170,18 @@ test("PWA install criteria are available from the production build", async ({ br
   });
   expect(serviceWorker.controller).toBe(true);
   expect(serviceWorker.activeScopes).toContain(installUrl);
+
+  const serviceWorkerAssets = await page.evaluate(async () => {
+    const response = await fetch("/sw.js");
+    const text = await response.text();
+    const pushScript = await fetch("/push-sw.js");
+    return { status: response.status, text, pushStatus: pushScript.status, pushText: await pushScript.text() };
+  });
+  expect(serviceWorkerAssets.status).toBe(200);
+  expect(serviceWorkerAssets.text).toContain("push-sw.js");
+  expect(serviceWorkerAssets.pushStatus).toBe(200);
+  expect(serviceWorkerAssets.pushText).toContain('addEventListener("push"');
+  expect(serviceWorkerAssets.pushText).toContain('addEventListener("notificationclick"');
 
   const cdp = await context.newCDPSession(page);
   await cdp.send("Page.enable");

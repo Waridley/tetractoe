@@ -12,6 +12,7 @@ export default defineConfig({
       // precache and cache it only after the player first opens 3D view.
       workbox: {
         globIgnores: ["**/assets/Board3D-*.js"],
+        importScripts: ["push-sw.js"],
         runtimeCaching: [
           {
             urlPattern: /\/assets\/Board3D-.*\.js$/,

@@ -14,10 +14,12 @@
     "@tetralattice/crypto": "*",
     "fastify": "^5.2.1",
     "tsx": "^4.19.2",
+    "web-push": "^4.0.0",
     "zod": "^3.24.1"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
+    "@types/web-push": "^3.6.4",
     "typescript": "^5.7.3"
   }
 }

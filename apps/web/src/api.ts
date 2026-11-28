@@ -27,6 +27,19 @@ export interface GameDetail {
   profiles: ProfileEnvelope[];
 }
 
+export interface PushConfig {
+  enabled: boolean;
+  publicKey: string;
+}
+
+export interface PushSubscriptionPayload {
+  endpoint: string;
+  keys: {
+    p256dh: string;
+    auth: string;
+  };
+}
+
 export class ApiError extends Error {
   status: number;
   body: unknown;
@@ -142,4 +155,22 @@ export async function postProfile(gameId: string, profile: ProfileEnvelope): Pro
     body: JSON.stringify(profile),
   });
   return data.profile;
+}
+
+export async function getPushConfig(): Promise<PushConfig> {
+  return request<PushConfig>("/api/push/config");
+}
+
+export async function registerPushSubscription(subscription: PushSubscriptionPayload): Promise<void> {
+  await request<{ subscribed: boolean }>("/api/push/subscriptions", {
+    method: "POST",
+    body: JSON.stringify(subscription),
+  });
+}
+
+export async function deletePushSubscription(endpoint: string): Promise<void> {
+  await request<{ removed: boolean }>("/api/push/subscriptions", {
+    method: "DELETE",
+    body: JSON.stringify({ endpoint }),
+  });
 }

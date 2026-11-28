@@ -5,6 +5,7 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
+import { generateVAPIDKeys, sendNotification, setVapidDetails, WebPushError } from "web-push";
 import {
   canonicalJson,
   genesisHash,
@@ -22,6 +23,8 @@ import {
   type GameRow,
   type MoveRow,
   type ProfileRow,
+  type PushConfigRow,
+  type PushSubscriptionRow,
 } from "./db.js";
 
 const app = Fastify({ logger: true });
@@ -36,6 +39,39 @@ const CLOSED_GAME_RETENTION_MS =
   Number.isFinite(configuredRetention) && configuredRetention >= 0
     ? configuredRetention
     : DEFAULT_CLOSED_GAME_RETENTION_MS;
+
+const VAPID_SUBJECT = process.env.VAPID_SUBJECT ?? "mailto:tetralattice@example.com";
+
+interface VapidKeys {
+  publicKey: string;
+  privateKey: string;
+}
+
+function loadVapidKeys(): VapidKeys {
+  const envPublic = process.env.VAPID_PUBLIC_KEY?.trim();
+  const envPrivate = process.env.VAPID_PRIVATE_KEY?.trim();
+  if (envPublic && envPrivate) {
+    return { publicKey: envPublic, privateKey: envPrivate };
+  }
+
+  const stored = db
+    .prepare("SELECT * FROM push_config WHERE id = 1")
+    .get() as unknown as PushConfigRow | undefined;
+  if (stored) {
+    return { publicKey: stored.public_key, privateKey: stored.private_key };
+  }
+
+  const generated = generateVAPIDKeys();
+  db.prepare("INSERT INTO push_config (id, public_key, private_key) VALUES (1, ?, ?)").run(
+    generated.publicKey,
+    generated.privateKey,
+  );
+  app.log.info("Generated and stored persistent VAPID keys for Web Push.");
+  return generated;
+}
+
+const vapidKeys = loadVapidKeys();
+setVapidDetails(VAPID_SUBJECT, vapidKeys.publicKey, vapidKeys.privateKey);
 
 const nonces = new Map<string, { pubkey: string; expires: number }>();
 const rateBuckets = new Map<string, { count: number; reset: number }>();
@@ -118,6 +154,48 @@ function requireAuth(request: FastifyRequest, reply: { code: (status: number) =>
   return pubkey;
 }
 
+async function notifyOtherParticipant(game: GameRow, actorPubkey: string): Promise<void> {
+  const otherPubkey = game.player_a === actorPubkey ? game.player_b : game.player_a;
+  if (!otherPubkey || otherPubkey === actorPubkey) {
+    return;
+  }
+
+  const subscriptions = db
+    .prepare("SELECT * FROM push_subscriptions WHERE pubkey = ?")
+    .all(otherPubkey) as unknown as PushSubscriptionRow[];
+  if (subscriptions.length === 0) {
+    return;
+  }
+
+  const payload = JSON.stringify({
+    title: "Tetralattice",
+    body: "Your opponent made a move. Open the game to see the board.",
+    gameId: game.id,
+    tag: `game-${game.id}`,
+  });
+
+  await Promise.allSettled(
+    subscriptions.map(async (subscription) => {
+      try {
+        await sendNotification(
+          {
+            endpoint: subscription.endpoint,
+            keys: { p256dh: subscription.p256dh, auth: subscription.auth },
+          },
+          payload,
+          { TTL: 60 * 60 * 24, urgency: "normal", timeout: 5000 },
+        );
+      } catch (error) {
+        if (error instanceof WebPushError && (error.statusCode === 404 || error.statusCode === 410)) {
+          db.prepare("DELETE FROM push_subscriptions WHERE endpoint = ?").run(subscription.endpoint);
+          return;
+        }
+        app.log.warn({ err: error }, "Web Push delivery failed");
+      }
+    }),
+  );
+}
+
 const envelopeSchema = z.object({
   gameId: z.string().min(1).max(100),
   seq: z.number().int().positive(),
@@ -134,6 +212,20 @@ const profileSchema = z.object({
   ciphertext: z.string().min(1).max(50_000),
   iv: z.string().min(1).max(100),
   signature: z.string().min(1).max(500),
+});
+
+const pushEndpointSchema = z
+  .string()
+  .url()
+  .max(1000)
+  .refine((value) => value.startsWith("https://"), "push endpoint must be HTTPS");
+
+const pushSubscriptionSchema = z.object({
+  endpoint: pushEndpointSchema,
+  keys: z.object({
+    p256dh: z.string().min(1).max(500),
+    auth: z.string().min(1).max(500),
+  }),
 });
 
 app.addHook("onSend", async (request, reply, payload) => {
@@ -232,6 +324,60 @@ app.post("/api/auth/session", async (request, reply) => {
 
 app.get("/api/me", async (request) => {
   return { pubkey: authPubkey(request) };
+});
+
+app.get("/api/push/config", async (request, reply) => {
+  const pubkey = requireAuth(request, reply);
+  if (!pubkey) {
+    return;
+  }
+  return { enabled: true, publicKey: vapidKeys.publicKey };
+});
+
+app.post("/api/push/subscriptions", async (request, reply) => {
+  const pubkey = requireAuth(request, reply);
+  if (!pubkey) {
+    return;
+  }
+  if (!rateLimit(request, "push", 60)) {
+    return reply.code(429).send({ error: "too many push subscription updates" });
+  }
+
+  const subscription = pushSubscriptionSchema.parse(request.body);
+  const now = new Date().toISOString();
+
+  db.prepare(
+    `INSERT INTO push_subscriptions (endpoint, pubkey, p256dh, auth, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT(endpoint) DO UPDATE SET
+       pubkey = excluded.pubkey,
+       p256dh = excluded.p256dh,
+       auth = excluded.auth,
+       updated_at = excluded.updated_at`,
+  ).run(
+    subscription.endpoint,
+    pubkey,
+    subscription.keys.p256dh,
+    subscription.keys.auth,
+    now,
+    now,
+  );
+
+  return reply.code(201).send({ subscribed: true });
+});
+
+app.delete("/api/push/subscriptions", async (request, reply) => {
+  const pubkey = requireAuth(request, reply);
+  if (!pubkey) {
+    return;
+  }
+
+  const body = z.object({ endpoint: pushEndpointSchema }).parse(request.body);
+  const result = db
+    .prepare("DELETE FROM push_subscriptions WHERE endpoint = ? AND pubkey = ?")
+    .run(body.endpoint, pubkey);
+
+  return { removed: Number(result.changes) > 0 };
 });
 
 app.post("/api/games", async (request, reply) => {
@@ -505,6 +651,8 @@ app.post("/api/games/:id/moves", async (request, reply) => {
     db.exec("ROLLBACK");
     throw error;
   }
+
+  void notifyOtherParticipant(game, pubkey);
 
   return { lastSeq: envelope.seq, lastHash: hash };
 });

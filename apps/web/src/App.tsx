@@ -16,6 +16,7 @@ import { HomeScreen } from "./components/HomeScreen";
 import { LocalGameScreen } from "./components/LocalGameScreen";
 import { RemoteGameScreen } from "./components/RemoteGameScreen";
 import { JoinScreen } from "./components/JoinScreen";
+import { NotificationSettings } from "./components/NotificationSettings";
 import { Throbber } from "./components/Throbber";
 import type { Theme, ViewMode } from "./types";
 
@@ -95,6 +96,17 @@ function clearJoinParam(): void {
   const url = new URL(window.location.href);
   url.searchParams.delete("join");
   window.history.replaceState(window.history.state, "", url);
+}
+
+function takeGameParam(): string | null {
+  const url = new URL(window.location.href);
+  const gameId = url.searchParams.get("game");
+  if (!gameId) {
+    return null;
+  }
+  url.searchParams.delete("game");
+  window.history.replaceState(window.history.state, "", url);
+  return gameId;
 }
 
 export default function App() {
@@ -189,6 +201,11 @@ export default function App() {
           } catch (caught) {
             setJoinError(caught instanceof Error ? caught.message : "Invalid invite link.");
             clearJoinParam();
+          }
+        } else {
+          const gameId = takeGameParam();
+          if (gameId) {
+            setScreen({ type: "game", gameId, peerName: "your opponent" });
           }
         }
       } catch (caught) {
@@ -631,6 +648,8 @@ export default function App() {
               Show piece attribute text on the board
             </label>
           </div>
+
+          <NotificationSettings relayReady={sessionReady && !offline} />
 
           <div className="setting-row">
             <button type="button" onClick={exportBackup}>

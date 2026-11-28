@@ -19,6 +19,7 @@ The repository directory is named `quarto`, but the product name is **Tetralatti
 - Identity backup export and restore.
 - Editable display name and system theme preference defaults.
 - PWA manifest and service worker.
+- Opt-in Web Push move notifications; notifications open the matching game.
 - Tailnet-friendly relay deployment.
 
 ## Requirements
@@ -71,6 +72,8 @@ The Playwright suite starts/reuses the relay and web dev server, then tests the 
 - `COOKIE_SECURE` — default `true` in production
 - `CLOSED_GAME_RETENTION_MS` — how long closed games remain on the relay before cleanup; default 30 days
 - `NODE_ENV` — set to `production` for CSP and secure cookies
+- `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` — optional Web Push keys; if omitted, the relay generates and stores them in SQLite on first start
+- `VAPID_SUBJECT` — contact URI used in VAPID headers; defaults to `mailto:tetralattice@example.com`
 
 Load it explicitly if desired:
 
@@ -131,6 +134,8 @@ For players outside the tailnet, use `tailscale funnel` or a public reverse prox
 - SQLite database: `apps/server/data/tetralattice.db`
 - Stored game data: encrypted move envelopes, game salt, hashes, participant public keys, sequence numbers, timestamps, and a closed-at marker.
 - No plaintext board, pieces, turn, winner, or forfeiting player is stored.
+- Push subscriptions are stored as a browser endpoint, its encryption keys, and the owning participant public key.
+- Notification payloads contain only a generic title/body and a game ID; board state is never sent.
 - Sessions are stored in SQLite so they survive relay restarts.
 - Transport is HTTPS via Tailscale Serve in production.
 - An attacker with the database sees ciphertext and metadata only.
@@ -138,11 +143,17 @@ For players outside the tailnet, use `tailscale funnel` or a public reverse prox
 ## Current limitations
 
 - Tailnet-only multiplayer for the MVP.
-- No push notifications; the match list polls while open.
+- Move notifications are opt-in per device and require Web Push support from the browser. The browser's push service sees the subscription endpoint and generic notification metadata. The match list still polls while the app is open.
 - No native APK or Play Store build.
 - No global matchmaking, chat, spectators, or rankings.
 - Identity recovery is export/restore based; losing the local key without a backup loses the identity.
 - Local rule validation only; the relay does not adjudicate game logic.
+
+## Move notifications
+
+Open “Accessibility and display settings” and press **Enable move notifications** on each device where you want alerts. The browser requests notification permission. When an opponent posts a move, the relay sends a generic Web Push message containing the game ID; clicking the notification opens that game. Use the same button to disable notifications.
+
+Web Push requires an installed PWA with an active service worker. On iOS this requires iOS 16.4 or later and the app added to the Home Screen. The relay generates and persists VAPID keys in SQLite unless `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` are set.
 
 ## Accessibility
 

@@ -39,7 +39,7 @@ The game is asynchronous: players do not need to be online at the same time. Gam
 | Game state | End-to-end encrypted relay; server cannot read state |
 | Validation | Client-side rules validation; server validates envelope integrity only |
 | Storage | SQLite for MVP; Postgres later if needed |
-| Notifications | In-app inbox plus polling/SSE for MVP; Web Push/FCM later |
+| Notifications | Polling plus opt-in Web Push move notifications |
 
 ## 3. Goals and non-goals
 
@@ -59,7 +59,6 @@ The game is asynchronous: players do not need to be online at the same time. Gam
 
 - Public matchmaking or non-tailnet players.
 - Native APK or Play Store distribution.
-- Push notifications.
 - Chat, spectators, rankings, tournaments.
 - Server-side rule validation.
 - Full multi-device contact sync beyond key export/device linking.
@@ -270,9 +269,11 @@ Production never decrypts server-side. A separate dev mode may store plaintext o
 
 ### Notifications
 
-- MVP: polling or SSE while the app is open.
-- Server can notify the other participant that a game was updated, without exposing state.
-- Later: push subscriptions tied to public keys; payloads contain only a game ID.
+- The match list and game screen poll while the app is open.
+- Opt-in Web Push subscriptions are tied to participant public keys. The relay sends the other participant a generic notification containing only a game ID; board state and names are never sent.
+- A service worker displays the notification and opens the matching game when clicked.
+- VAPID keys are persisted by the relay unless supplied through environment variables.
+- The browser's push service necessarily sees the subscription endpoint and generic notification metadata.
 
 ## 9. Data model
 
@@ -485,6 +486,7 @@ The MVP described above is implemented:
 - E2EE game envelopes with ECDH/HKDF, AES-GCM, ECDSA signatures, and hash chaining.
 - Blind relay with SQLite; no plaintext game state is stored.
 - Polling-based async match list and game sync.
+- Opt-in Web Push move notifications with a service worker push handler and game deep links.
 - React PWA with top-down and 3D views.
 - Accessibility settings, screen-reader labels, keyboard board navigation, high contrast, and text board descriptions.
 - Production CSP and security headers.
@@ -493,7 +495,6 @@ The MVP described above is implemented:
 Known gaps for post-MVP:
 
 - Tailnet Serve activation requires `sudo` on this machine.
-- Push notifications are not implemented.
 - Native APK/Play Store packaging is not implemented.
 - Contact names are local; there is no name exchange between players.
 - True device-linking/QR recovery is not implemented; backup/restore is the recovery path.
@@ -506,4 +507,4 @@ Known gaps for post-MVP:
 - **No server validation:** bugs can propagate; clients must validate and handle sync errors calmly.
 - **Metadata leakage:** the relay still sees participants, sequence, timing, and message sizes.
 - **Name:** “Tetralattice” is a working title; do a quick trademark/domain/SEO search before release.
-- **Push notifications:** deferred; in-app inbox and polling/SSE are enough for MVP.
+- **Push notifications:** Web Push relies on browser vendor push services. The payload is generic and contains only a game ID, but subscription endpoints and delivery metadata are visible to those services.

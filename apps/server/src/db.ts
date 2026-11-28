@@ -59,8 +59,24 @@ db.exec(`
     FOREIGN KEY (game_id) REFERENCES games(id) ON DELETE CASCADE
   );
 
+  CREATE TABLE IF NOT EXISTS push_config (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    public_key TEXT NOT NULL,
+    private_key TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS push_subscriptions (
+    endpoint TEXT PRIMARY KEY,
+    pubkey TEXT NOT NULL,
+    p256dh TEXT NOT NULL,
+    auth TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+
   CREATE INDEX IF NOT EXISTS games_player_a_idx ON games(player_a);
   CREATE INDEX IF NOT EXISTS games_player_b_idx ON games(player_b);
+  CREATE INDEX IF NOT EXISTS push_subscriptions_pubkey_idx ON push_subscriptions(pubkey);
 `);
 
 export interface GameRow {
@@ -93,6 +109,21 @@ export interface ProfileRow {
   ciphertext: string;
   iv: string;
   signature: string;
+  updated_at: string;
+}
+
+export interface PushConfigRow {
+  id: number;
+  public_key: string;
+  private_key: string;
+}
+
+export interface PushSubscriptionRow {
+  endpoint: string;
+  pubkey: string;
+  p256dh: string;
+  auth: string;
+  created_at: string;
   updated_at: string;
 }
 

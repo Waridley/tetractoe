@@ -282,6 +282,12 @@ p {
   margin-top: 0.75rem;
 }
 
+.setting-row > label,
+.setting-row > p {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .setting-row input[type="range"] {
   min-width: 8rem;
   max-width: 100%;
