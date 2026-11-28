@@ -33,6 +33,7 @@ interface CellRect {
   top: number;
   width: number;
   height: number;
+  points: Array<{ x: number; y: number }>;
 }
 
 const PITCH = 1.15;
@@ -294,11 +295,13 @@ function projectCellRect(
   let minY = Number.POSITIVE_INFINITY;
   let maxX = Number.NEGATIVE_INFINITY;
   let maxY = Number.NEGATIVE_INFINITY;
+  const screenPoints: Array<{ x: number; y: number }> = [];
 
   for (const corner of corners) {
     const projected = corner.clone().project(camera);
     const screenX = ((projected.x + 1) / 2) * width;
     const screenY = ((1 - projected.y) / 2) * height;
+    screenPoints.push({ x: screenX, y: screenY });
     minX = Math.min(minX, screenX);
     minY = Math.min(minY, screenY);
     maxX = Math.max(maxX, screenX);
@@ -310,6 +313,10 @@ function projectCellRect(
     top: minY,
     width: Math.max(1, maxX - minX),
     height: Math.max(1, maxY - minY),
+    points: screenPoints.map((point) => ({
+      x: point.x - minX,
+      y: point.y - minY,
+    })),
   };
 }
 
@@ -362,7 +369,7 @@ export default function Board3D({
 
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(35, 1, 0.1, 100);
-    camera.position.set(7.2, 8.6, 7.2);
+    camera.position.set(0.3, 7.25, 6.75);
     camera.lookAt(0, 0, 0);
 
     scene.add(new THREE.HemisphereLight(0xffffff, 0x2b3442, 1.15));
@@ -544,6 +551,11 @@ export default function Board3D({
                 displayedPiece !== null ? pieceDescription(displayedPiece) : "empty"
               }`;
               const rect = rects[index];
+              const clipPath = rect
+                ? `polygon(${rect.points
+                    .map((point) => `${point.x}px ${point.y}px`)
+                    .join(", ")})`
+                : undefined;
 
               return (
                 <div
@@ -559,6 +571,7 @@ export default function Board3D({
                   <button
                     type="button"
                     className={`cell ${pendingPlacement === index ? "pending" : ""}`}
+                    style={clipPath ? { clipPath } : undefined}
                     aria-label={label}
                     aria-disabled={!canPlace}
                     data-index={index}

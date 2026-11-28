@@ -334,7 +334,7 @@ No plaintext board, pieces, turn, or result is stored.
 The default board is a real DOM grid of 16 `<button>` elements.
 
 - **Top-down view:** flat CSS/SVG pieces; default.
-- **3D view:** a real WebGL renderer built with Three.js. The renderer module is dynamically imported only when the player switches to 3D view, so its code and dependencies are not part of the initial client load. It renders a three-dimensional board with extruded pieces, lighting, and shadows.
+- **3D view:** a real WebGL renderer built with Three.js. The renderer module is dynamically imported only when the player switches to 3D view, so its code and dependencies are not part of the initial client load. It renders a three-dimensional board with three-dimensional pieces, lighting, and shadows.
 - In 3D view, transparent DOM buttons are positioned over the projected board cells. They carry the same accessible labels and keyboard behavior as the top-down board. The WebGL canvas itself is `aria-hidden`.
 
 Both views use the same accessible controls, labels, and keyboard behavior. Decorative 3D layers are `aria-hidden`.

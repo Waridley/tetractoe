@@ -467,6 +467,7 @@ p {
 
 .game {
   --cell-size: 5rem;
+  --board-side: calc(4 * var(--cell-size) + 3 * 0.5rem);
   margin-top: 1rem;
 }
 
@@ -500,6 +501,8 @@ p {
 }
 
 .board {
+  width: var(--board-side);
+  height: var(--board-side);
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
@@ -553,8 +556,8 @@ p {
 .board-3d {
   position: relative;
   display: block;
-  width: clamp(16rem, 48vw, 42rem);
-  aspect-ratio: 1.05;
+  width: var(--board-side);
+  height: var(--board-side);
   margin: 0 auto;
 }
 
@@ -608,8 +611,8 @@ p {
 }
 
 .board-3d .cell:focus-visible {
-  outline: 3px solid var(--focus);
-  outline-offset: 1px;
+  outline: none;
+  box-shadow: inset 0 0 0 3px var(--focus);
   background: transparent;
 }
 

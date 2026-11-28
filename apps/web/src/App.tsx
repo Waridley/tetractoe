@@ -73,10 +73,7 @@ function loadSettings(): Settings {
       return {
         uiScale: typeof parsed.uiScale === "number" ? parsed.uiScale : 1,
         theme: parsed.theme === "dark" || parsed.theme === "contrast" ? parsed.theme : "light",
-        viewMode:
-          parsed.viewMode === "3d" || (parsed.viewMode as string) === "isometric"
-            ? "3d"
-            : "top-down",
+        viewMode: parsed.viewMode === "3d" ? "3d" : "top-down",
         showLabels: Boolean(parsed.showLabels),
       };
     }
