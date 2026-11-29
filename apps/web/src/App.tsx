@@ -3,14 +3,18 @@ import { createIdentity, fingerprintFromJwk, publicKeyId } from "@tetralattice/c
 import { createGame, ensureSession, getGames, isRelayUnavailable, postProfile } from "./api";
 import { parseInviteFromLocation, verifyInvite, type Invite, type VerifiedInvite } from "./invite";
 import {
+  loadCachedGames,
   loadContacts,
   loadIdentity,
   requestPersistentStorage,
+  saveCachedGames,
   saveContacts,
   saveIdentity,
+  type CachedGame,
   type Contact,
   type StoredIdentity,
 } from "./storage";
+import { createBackupPayload, parseBackup } from "./backup";
 import { createProfileEnvelope, peerPubkeyFor } from "./game";
 import { HomeScreen } from "./components/HomeScreen";
 import { LocalGameScreen } from "./components/LocalGameScreen";
@@ -251,13 +255,12 @@ export default function App() {
   async function publishDisplayName(updated: StoredIdentity): Promise<boolean> {
     try {
       const games = await getGames();
-      const activeGames = games.filter(
+      const participantGames = games.filter(
         (game) =>
-          !game.closedAt &&
-          (game.playerA === updated.publicKeyId || game.playerB === updated.publicKeyId),
+          game.playerA === updated.publicKeyId || game.playerB === updated.publicKeyId,
       );
       const results = await Promise.allSettled(
-        activeGames.map(async (game) => {
+        participantGames.map(async (game) => {
           const peerPubkey = peerPubkeyFor(game, updated.publicKeyId);
           const profile = await createProfileEnvelope(game, updated, peerPubkey);
           await postProfile(game.id, profile);
@@ -287,7 +290,7 @@ export default function App() {
       published
         ? { message: "Display name saved.", error: false }
         : {
-            message: "Display name saved locally. Active games could not be updated.",
+            message: "Display name saved locally. Some game profiles could not be updated.",
             error: false,
           },
     );
@@ -378,23 +381,25 @@ export default function App() {
     }
   }, [markRelayUnavailable, navigate]);
 
-  function exportBackup() {
+  async function exportBackup() {
     if (!identity) {
       return;
     }
 
-    const payload = {
-      version: 1,
-      publicKeyId: identity.publicKeyId,
-      publicJwk: identity.publicJwk,
-      privateJwk: identity.privateJwk,
-      fingerprint: identity.fingerprint,
-      displayName: identity.displayName,
-      createdAt: identity.createdAt,
-    };
+    try {
+      const [latestContacts, cachedGames] = await Promise.all([
+        loadContacts(),
+        loadCachedGames(identity.publicKeyId),
+      ]);
+      const payload = createBackupPayload(identity, latestContacts, cachedGames);
 
-    setBackupText(JSON.stringify(payload, null, 2));
-    setBackupStatus("Backup generated. It contains your private key; store it securely.");
+      setBackupText(JSON.stringify(payload, null, 2));
+      setBackupStatus(
+        "Backup generated. It contains your private key and device-only game archives; store it securely.",
+      );
+    } catch (caught) {
+      setBackupStatus(caught instanceof Error ? caught.message : "Could not generate the backup.");
+    }
   }
 
   async function copyBackup() {
@@ -418,18 +423,7 @@ export default function App() {
     }
 
     try {
-      const parsed = JSON.parse(backupInput) as {
-        version?: number;
-        publicKeyId?: string;
-        publicJwk?: JsonWebKey;
-        privateJwk?: JsonWebKey;
-        displayName?: string;
-        createdAt?: string;
-      };
-
-      if (!parsed.publicJwk || !parsed.privateJwk || typeof parsed.displayName !== "string") {
-        throw new Error("Backup is missing required fields.");
-      }
+      const parsed = parseBackup(backupInput);
 
       const id = publicKeyId(parsed.publicJwk);
       if (parsed.publicKeyId && parsed.publicKeyId !== id) {
@@ -446,6 +440,26 @@ export default function App() {
       };
 
       await saveIdentity(restored);
+
+      if (parsed.contacts !== undefined) {
+        await saveContacts(parsed.contacts);
+        setContacts(parsed.contacts);
+      }
+
+      let importedGames = 0;
+      if (parsed.games.length > 0) {
+        const existing = await loadCachedGames(restored.publicKeyId);
+        const byId = new Map<string, CachedGame>(existing.map((game) => [game.meta.id, game]));
+        for (const game of parsed.games) {
+          const local = byId.get(game.meta.id);
+          if (!local || game.state.seq > local.state.seq) {
+            byId.set(game.meta.id, game);
+            importedGames += 1;
+          }
+        }
+        await saveCachedGames(restored.publicKeyId, [...byId.values()]);
+      }
+
       setIdentity(restored);
       setSessionReady(false);
       try {
@@ -457,7 +471,11 @@ export default function App() {
       setSessionReady(true);
       setBackupText(null);
       setBackupInput("");
-      setBackupStatus("Identity restored and saved.");
+      setBackupStatus(
+        importedGames > 0
+          ? `Identity restored and saved. Imported ${importedGames} device-only archived game${importedGames === 1 ? "" : "s"}.`
+          : "Identity restored and saved.",
+      );
     } catch (caught) {
       setBackupStatus(caught instanceof Error ? caught.message : "Could not restore the backup.");
     }
@@ -652,7 +670,7 @@ export default function App() {
           <NotificationSettings relayReady={sessionReady && !offline} />
 
           <div className="setting-row">
-            <button type="button" onClick={exportBackup}>
+            <button type="button" onClick={() => void exportBackup()}>
               Export identity backup
             </button>
           </div>

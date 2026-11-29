@@ -126,7 +126,16 @@ export function RemoteGameScreen({
       const loaded = await loadGameState(detail, identity, peer);
       let remoteName = peerName;
       try {
-        remoteName = (await loadPeerDisplayName(detail, identity, peer)) ?? peerName;
+        const profileName = await loadPeerDisplayName(detail, identity, peer);
+        if (profileName) {
+          const archived = Boolean(detail.game.closedAt) || loaded.state.status !== "active";
+          // A canonical name is supplied when opening a game from the list.
+          // For archived games that name is newer than a stale per-game profile,
+          // so only use the profile when no real name was supplied.
+          if (!archived || peerName === "your opponent") {
+            remoteName = profileName;
+          }
+        }
       } catch {
         // Keep the locally known name if the remote profile cannot be read.
       }

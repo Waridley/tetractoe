@@ -1,0 +1,96 @@
+import { describe, expect, it } from "vitest";
+import { createInitialState } from "@tetralattice/rules";
+import { createBackupPayload, parseBackup } from "./backup";
+import type { CachedGame, StoredIdentity } from "./storage";
+
+const IDENTITY: StoredIdentity = {
+  publicKeyId: "owner",
+  publicJwk: { kty: "EC", crv: "P-256", x: "x", y: "y" },
+  privateJwk: { kty: "EC", crv: "P-256", x: "x", y: "y", d: "d" },
+  fingerprint: "FP-1",
+  displayName: "Alice",
+  createdAt: "2026-01-01T00:00:00Z",
+};
+
+function game(id: string, status: "active" | "won", closedAt: string | null): CachedGame {
+  return {
+    meta: {
+      id,
+      playerA: "owner",
+      playerB: "peer",
+      gameSalt: "salt",
+      genesisHash: "genesis",
+      createdAt: "2026-01-01T00:00:00Z",
+      updatedAt: "2026-01-02T00:00:00Z",
+      lastSeq: 1,
+      lastHash: "hash",
+      closedAt,
+    },
+    state: { ...createInitialState(1), status },
+    myIndex: 0,
+    peer: "peer",
+    peerName: "Bob",
+    fingerprint: "FP-2",
+    resultAcknowledgedAt: null,
+  };
+}
+
+describe("identity backup", () => {
+  it("carries contacts and only archived local games", () => {
+    const payload = createBackupPayload(
+      IDENTITY,
+      [{ pubkey: "peer", name: "Bob", fingerprint: "FP-2" }],
+      [game("active", "active", null), game("archived", "won", "2026-02-01T00:00:00Z")],
+    );
+
+    expect(payload.version).toBe(2);
+    expect(payload.contacts).toHaveLength(1);
+    expect(payload.games?.map((item) => item.meta.id)).toEqual(["archived"]);
+  });
+
+  it("accepts version 1 backups without device data", () => {
+    const parsed = parseBackup(
+      JSON.stringify({
+        version: 1,
+        publicKeyId: IDENTITY.publicKeyId,
+        publicJwk: IDENTITY.publicJwk,
+        privateJwk: IDENTITY.privateJwk,
+        displayName: IDENTITY.displayName,
+      }),
+    );
+
+    expect(parsed.displayName).toBe("Alice");
+    expect(parsed.contacts).toBeUndefined();
+    expect(parsed.games).toEqual([]);
+  });
+
+  it("gracefully ignores malformed contacts and games", () => {
+    const parsed = parseBackup(
+      JSON.stringify({
+        version: 2,
+        publicKeyId: IDENTITY.publicKeyId,
+        publicJwk: IDENTITY.publicJwk,
+        privateJwk: IDENTITY.privateJwk,
+        displayName: IDENTITY.displayName,
+        contacts: [
+          { pubkey: "peer", name: "Bob", fingerprint: "FP-2" },
+          { pubkey: "", name: "Invalid" },
+        ],
+        games: [
+          game("archived", "active", "2026-02-01T00:00:00Z"),
+          {
+            ...game("broken", "active", null),
+            state: { ...createInitialState(1), board: [] },
+          },
+          {
+            ...game("other-owner", "active", null),
+            meta: { ...game("other-owner", "active", null).meta, playerA: "someone-else" },
+          },
+        ],
+      }),
+    );
+
+    expect(parsed.contacts).toHaveLength(1);
+    expect(parsed.games.map((item) => item.meta.id)).toEqual(["archived"]);
+  });
+});

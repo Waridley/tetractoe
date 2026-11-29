@@ -267,6 +267,77 @@ test("display name changes propagate to an active game peer", async ({ browser, 
   await contextB.close();
 });
 
+test("identity backup restores the same player on another device", async ({ browser, page: pageA }) => {
+  const errors: string[] = [];
+  pageA.on("pageerror", (error) => errors.push(`A: ${error.message}`));
+
+  await pageA.goto("/");
+  await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
+
+  await pageA.getByRole("button", { name: "Edit display name" }).click();
+  await pageA.locator("#display-name").fill("Alice");
+  await pageA.locator("#display-name").press("Enter");
+  await expect(pageA.locator(".identity-name strong")).toHaveText("Alice");
+
+  await pageA.getByRole("button", { name: "Create invite link" }).click();
+  const inviteLink = await pageA.locator("#invite-link").inputValue();
+
+  const contextB = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const pageB = await contextB.newPage();
+  await pageB.goto(inviteLink);
+  await pageB.getByRole("button", { name: "Accept invite and start game" }).click();
+  await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
+
+  await pageA.reload();
+  await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
+  await pageA.getByRole("button", { name: /^Game with / }).first().click();
+  await pageA.getByRole("button", { name: "Forfeit" }).click();
+  await pageA.getByRole("button", { name: "Done" }).click();
+  await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
+  await expect(pageA.locator(".game-log .card")).toHaveCount(1);
+
+  // Start a newer active game so both an active game and an archived game
+  // exist when the identity is transferred.
+  await pageA.locator(".contact-card").first().getByRole("button", { name: "Play" }).click();
+  await expect(pageA.getByRole("heading", { name: /^Game with / })).toBeVisible();
+  await pageA.getByRole("button", { name: "Back" }).click();
+  await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
+
+  await pageA.locator("summary").filter({ hasText: "Accessibility" }).click();
+  await pageA.getByRole("button", { name: "Export identity backup" }).click();
+  const backup = await pageA.locator("#backup-text").inputValue();
+  expect(backup).toContain('"version": 2');
+  expect(backup).toContain('"games"');
+
+  const contextC = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const pageC = await contextC.newPage();
+  pageC.on("pageerror", (error) => errors.push(`C: ${error.message}`));
+  await pageC.goto("/");
+  await expect(pageC.getByRole("heading", { name: "Your games" })).toBeVisible();
+
+  await pageC.locator("summary").filter({ hasText: "Accessibility" }).click();
+  await pageC.locator("#backup-input").fill(backup);
+  pageC.once("dialog", (dialog) => void dialog.accept());
+  await pageC.getByRole("button", { name: "Restore identity" }).click();
+  await expect(pageC.locator(".identity-name strong")).toHaveText("Alice");
+  await expect(
+    pageC.locator(".app-header p").filter({ hasText: "Identity restored and saved" }),
+  ).toContainText("Imported 1 device-only archived game");
+
+  await expect(pageC.locator('section[aria-labelledby="games-heading"] .card')).toHaveCount(1);
+  await expect(pageC.locator(".game-log summary")).toContainText("Game log (1)");
+  await expect(pageC.locator(".game-log .card")).toHaveCount(1);
+
+  await pageC.locator('section[aria-labelledby="games-heading"] .card').click();
+  await expect(pageC.getByRole("heading", { name: /^Game with / })).toBeVisible();
+  await expect(pageC.getByRole("button", { name: "A1, empty" })).toBeVisible();
+  await expect(pageC.locator(".status")).toContainText("Your turn");
+
+  expect(errors).toEqual([]);
+  await contextB.close();
+  await contextC.close();
+});
+
 test("cached game list and archived logs survive an unreachable relay", async ({ browser, page: pageA }) => {
   await pageA.goto("/");
   await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();

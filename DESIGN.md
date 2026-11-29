@@ -179,6 +179,8 @@ Required UX:
 - Allow an existing device to authorize a new device via QR or one-time token.
 - Always provide copyable text for QR codes; QR-only recovery is inaccessible.
 - Warn that clearing browser storage can destroy the identity and games.
+- The implemented backup/restore path carries the identity, local contacts, and device-only archived games to another device. Multiple devices may share the same identity; this is deliberate for asynchronous play, not a single-device security model.
+- Active games and non-expired archived games are restored from the relay. Device-only archived games remain in the local cache, are copied through the backup when possible, and are ignored gracefully by the relay if they are not present.
 
 ## 7. End-to-end encrypted game state
 
@@ -265,6 +267,7 @@ Production never decrypts server-side. A separate dev mode may store plaintext o
 - `GET /api/games/:id` — return latest encrypted move and game metadata.
 - `POST /api/games/:id/moves` — append an encrypted move envelope. Closed games reject moves.
 - `POST /api/games/:id/close` — mark a finished game closed so it leaves the active list and cannot be reused as an active game.
+- `POST /api/games/:id/profile` — replace the authenticated participant's encrypted display-name profile. Profiles on retained archived games can also be updated so old games do not keep stale names.
 - Forfeiture is an encrypted state transition, not a server adjudication action.
 
 ### Notifications
@@ -496,8 +499,9 @@ Known gaps for post-MVP:
 
 - Tailnet Serve activation requires `sudo` on this machine.
 - Native APK/Play Store packaging is not implemented.
-- Contact names are local; there is no name exchange between players.
-- True device-linking/QR recovery is not implemented; backup/restore is the recovery path.
+- Contact names are local, but encrypted per-game display-name profiles exchange the current name between players.
+- True device-linking/QR recovery is not implemented; backup/restore is the recovery and multi-device transfer path.
+- Multiple devices can use the same identity. Games sync from the relay, and the backup carries contacts plus device-only archived games that the relay does not retain.
 
 ## 17. Risks and open questions
 

@@ -16,7 +16,7 @@ The repository directory is named `quarto`, but the product name is **Tetralatti
 - End-to-end encrypted game state; the relay cannot read the board.
 - Contact book stored locally for rematches.
 - Active, review, and archived game lists cached locally so they survive reloads and relay outages; closed games are removed from the relay after a configurable retention window.
-- Identity backup export and restore.
+- Identity backup export and restore, including contacts and device-only archived games, so the same identity can be used from multiple devices. Active games and relay-retained archived games sync from the relay; device-only archives are copied in the backup and ignored by the relay if absent.
 - Editable display name and system theme preference defaults.
 - PWA manifest and service worker.
 - Opt-in Web Push move notifications; notifications open the matching game.
@@ -139,6 +139,7 @@ For players outside the tailnet, use `tailscale funnel` or a public reverse prox
 - Sessions are stored in SQLite so they survive relay restarts.
 - Transport is HTTPS via Tailscale Serve in production.
 - An attacker with the database sees ciphertext and metadata only.
+- An exported identity backup contains the private key, contacts, and any archived games cached only on that device. Treat it as a secret recovery file.
 
 ## Current limitations
 
@@ -146,7 +147,7 @@ For players outside the tailnet, use `tailscale funnel` or a public reverse prox
 - Move notifications are opt-in per device and require Web Push support from the browser. The browser's push service sees the subscription endpoint and generic notification metadata. The match list still polls while the app is open.
 - No native APK or Play Store build.
 - No global matchmaking, chat, spectators, or rankings.
-- Identity recovery is export/restore based; losing the local key without a backup loses the identity.
+- Identity recovery and multi-device setup are export/restore based; losing the local key without a backup loses the identity. Devices share the same identity rather than using separate per-device keys, so a name change from one device updates the shared game profiles.
 - Local rule validation only; the relay does not adjudicate game logic.
 
 ## Move notifications

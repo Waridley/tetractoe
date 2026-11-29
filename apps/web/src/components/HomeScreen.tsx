@@ -12,6 +12,7 @@ import {
 } from "../storage";
 import { StatusIndicator, type StatusIndicatorState } from "./StatusIndicator";
 import { useDelayedFlag } from "../useDelayedFlag";
+import { resolvePeerNames, type GameWithRemoteName } from "../peerNames";
 
 interface HomeScreenProps {
   identity: StoredIdentity;
@@ -25,6 +26,8 @@ interface HomeScreenProps {
   onRetryConnection: () => void;
   onRelayUnavailable: () => void;
 }
+
+type LoadedGame = GameWithRemoteName;
 
 function gameStatus(summary: CachedGame): string {
   if (summary.meta.closedAt && summary.state.status === "active") {
@@ -60,6 +63,8 @@ export function HomeScreen({
   const gamesRef = useRef<CachedGame[]>([]);
   const refreshRequestRef = useRef(0);
   const initialRefreshDoneRef = useRef(false);
+  const ownerRef = useRef(identity.publicKeyId);
+  ownerRef.current = identity.publicKeyId;
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -71,6 +76,7 @@ export function HomeScreen({
       return;
     }
 
+    const owner = identity.publicKeyId;
     const requestId = ++refreshRequestRef.current;
     setRefreshing(true);
     setError(null);
@@ -80,9 +86,6 @@ export function HomeScreen({
       const results = await Promise.all(
         metas.map(async (meta) => {
           const cached = cachedById.get(meta.id);
-          if (cached && cached.state.status !== "active") {
-            return cached;
-          }
 
           try {
             const detail = await getGame(meta.id);
@@ -105,18 +108,19 @@ export function HomeScreen({
               peerName: remoteName ?? existing?.name ?? `Player ${fingerprint}`,
               fingerprint,
               resultAcknowledgedAt: cached?.resultAcknowledgedAt ?? null,
-            } as CachedGame;
+              remoteName,
+            } as LoadedGame;
           } catch {
             return null;
           }
         }),
       );
 
-      const summaries = results.filter((summary): summary is CachedGame => summary !== null);
+      const summaries = results.filter((summary): summary is LoadedGame => summary !== null);
       const skipped = metas.length - summaries.length;
       const summaryIds = new Set(summaries.map((summary) => summary.meta.id));
       const serverIds = new Set(metas.map((game) => game.id));
-      const merged = [...summaries];
+      const merged: LoadedGame[] = [...summaries];
       for (const cached of gamesRef.current) {
         if (summaryIds.has(cached.meta.id)) {
           continue;
@@ -125,15 +129,28 @@ export function HomeScreen({
         if (!archived && !serverIds.has(cached.meta.id)) {
           continue;
         }
-        merged.push(cached);
+        merged.push({ ...cached, remoteName: null });
       }
 
-      if (requestId !== refreshRequestRef.current) {
+      if (requestId !== refreshRequestRef.current || owner !== ownerRef.current) {
         return;
       }
 
-      gamesRef.current = merged;
-      setGames(merged);
+      const { names: canonicalNames, fingerprints: peerFingerprints } =
+        resolvePeerNames(merged, contacts);
+
+      const namedGames: CachedGame[] = merged.map((game) => ({
+        meta: game.meta,
+        state: game.state,
+        myIndex: game.myIndex,
+        peer: game.peer,
+        peerName: canonicalNames.get(game.peer) ?? game.peerName,
+        fingerprint: game.fingerprint || peerFingerprints.get(game.peer) || "",
+        resultAcknowledgedAt: game.resultAcknowledgedAt ?? null,
+      }));
+
+      gamesRef.current = namedGames;
+      setGames(namedGames);
       setError(
         skipped > 0
           ? `${skipped} game${skipped === 1 ? "" : "s"} could not be loaded and may be damaged.`
@@ -141,34 +158,32 @@ export function HomeScreen({
       );
       setLoading(false);
       try {
-        await saveCachedGames(identity.publicKeyId, merged);
+        await saveCachedGames(owner, namedGames);
       } catch {
         // Caching is best-effort; the UI can still use the current in-memory data.
       }
 
-      const additions = new Map<string, Contact>();
-      for (const summary of summaries) {
-        const existing = contacts.find((contact) => contact.pubkey === summary.peer);
-        if (existing && existing.name === summary.peerName) {
-          continue;
+      const updatedContacts = [...contacts];
+      let contactsChanged = false;
+      for (const [peer, name] of canonicalNames) {
+        const index = updatedContacts.findIndex((contact) => contact.pubkey === peer);
+        if (index === -1) {
+          updatedContacts.push({
+            pubkey: peer,
+            name,
+            fingerprint: peerFingerprints.get(peer) ?? "",
+          });
+          contactsChanged = true;
+        } else if (updatedContacts[index].name !== name) {
+          updatedContacts[index] = { ...updatedContacts[index], name };
+          contactsChanged = true;
         }
-        additions.set(summary.peer, {
-          pubkey: summary.peer,
-          name: summary.peerName,
-          fingerprint: existing?.fingerprint ?? summary.fingerprint,
-        });
       }
-      if (additions.size > 0) {
-        const updatedContacts = contacts.map(
-          (contact) => additions.get(contact.pubkey) ?? contact,
-        );
-        const newContacts = [...additions.values()].filter(
-          (contact) => !contacts.some((existing) => existing.pubkey === contact.pubkey),
-        );
-        onContactsChange([...updatedContacts, ...newContacts]);
+      if (contactsChanged) {
+        onContactsChange(updatedContacts);
       }
     } catch (caught) {
-      if (requestId !== refreshRequestRef.current) {
+      if (requestId !== refreshRequestRef.current || owner !== ownerRef.current) {
         return;
       }
       setLoading(false);
@@ -179,7 +194,7 @@ export function HomeScreen({
         setError(caught instanceof Error ? caught.message : "Could not load games.");
       }
     } finally {
-      if (requestId === refreshRequestRef.current) {
+      if (requestId === refreshRequestRef.current && owner === ownerRef.current) {
         initialRefreshDoneRef.current = true;
         setRefreshing(false);
       }

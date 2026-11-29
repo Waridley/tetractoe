@@ -525,9 +525,6 @@ app.post("/api/games/:id/profile", async (request, reply) => {
   if (game.player_a !== pubkey && game.player_b !== pubkey) {
     return reply.code(403).send({ error: "not a participant" });
   }
-  if (game.closed_at) {
-    return reply.code(409).send({ error: "game is closed", game: publicGame(game) });
-  }
 
   const actorJwk = parsePubkey(profile.actorPubkey);
   if (!actorJwk) {
