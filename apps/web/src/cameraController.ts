@@ -1,0 +1,125 @@
+import * as THREE from "three";
+
+export interface OrbitCameraOptions {
+  minRadius?: number;
+  maxRadius?: number;
+  minPolarAngle?: number;
+  maxPolarAngle?: number;
+  rotateSpeed?: number;
+  panSpeed?: number;
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
+/**
+ * Maintains an orbit camera around a movable target. Rotation, panning and
+ * zooming update the camera immediately so the renderer can draw the next
+ * frame without an extra animation step.
+ */
+export class OrbitCameraController {
+  private readonly camera: THREE.PerspectiveCamera;
+  private readonly target = new THREE.Vector3();
+  private readonly minRadius: number;
+  private readonly maxRadius: number;
+  private readonly minPolarAngle: number;
+  private readonly maxPolarAngle: number;
+  private readonly rotateSpeed: number;
+  private readonly panSpeed: number;
+
+  private radius: number;
+  private polar: number;
+  private azimuth: number;
+
+  constructor(camera: THREE.PerspectiveCamera, options: OrbitCameraOptions = {}) {
+    this.camera = camera;
+    this.minRadius = options.minRadius ?? 4.5;
+    this.maxRadius = options.maxRadius ?? 20;
+    this.minPolarAngle = options.minPolarAngle ?? 0.14;
+    this.maxPolarAngle = options.maxPolarAngle ?? Math.PI / 2 - 0.06;
+    this.rotateSpeed = options.rotateSpeed ?? 1;
+    this.panSpeed = options.panSpeed ?? 1;
+
+    const offset = camera.position.clone().sub(this.target);
+    const spherical = new THREE.Spherical().setFromVector3(offset);
+    this.radius = clamp(spherical.radius, this.minRadius, this.maxRadius);
+    this.polar = clamp(spherical.phi, this.minPolarAngle, this.maxPolarAngle);
+    this.azimuth = spherical.theta;
+
+    this.apply();
+  }
+
+  apply(): void {
+    this.camera.position
+      .setFromSphericalCoords(this.radius, this.polar, this.azimuth)
+      .add(this.target);
+    this.camera.lookAt(this.target);
+    this.camera.updateMatrixWorld();
+  }
+
+  rotate(deltaX: number, deltaY: number, viewportHeight: number): boolean {
+    if (deltaX === 0 && deltaY === 0) {
+      return false;
+    }
+
+    const scale = (2 * Math.PI) / Math.max(1, viewportHeight);
+
+    this.azimuth = THREE.MathUtils.euclideanModulo(
+      this.azimuth - deltaX * scale * this.rotateSpeed,
+      Math.PI * 2,
+    );
+    this.polar = clamp(
+      this.polar - deltaY * scale * this.rotateSpeed,
+      this.minPolarAngle,
+      this.maxPolarAngle,
+    );
+
+    this.apply();
+    return true;
+  }
+
+  pan(deltaX: number, deltaY: number, viewportHeight: number): boolean {
+    if (deltaX === 0 && deltaY === 0) {
+      return false;
+    }
+
+    const targetDistance =
+      this.radius * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
+    const scale =
+      (2 * targetDistance * this.panSpeed) / Math.max(1, viewportHeight);
+
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(this.camera.quaternion);
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(this.camera.quaternion);
+    const move = right
+      .multiplyScalar(-deltaX * scale)
+      .add(up.multiplyScalar(deltaY * scale));
+
+    this.target.add(move);
+    this.apply();
+    return true;
+  }
+
+  zoom(factor: number): boolean {
+    if (!Number.isFinite(factor) || factor === 1) {
+      return false;
+    }
+
+    const nextRadius = clamp(this.radius * factor, this.minRadius, this.maxRadius);
+    if (nextRadius === this.radius) {
+      return false;
+    }
+
+    this.radius = nextRadius;
+    this.apply();
+    return true;
+  }
+
+  getTarget(): THREE.Vector3 {
+    return this.target.clone();
+  }
+
+  getRadius(): number {
+    return this.radius;
+  }
+}

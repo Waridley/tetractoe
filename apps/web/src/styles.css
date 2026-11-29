@@ -565,6 +565,7 @@ p {
   width: var(--board-side);
   height: var(--board-side);
   margin: 0 auto;
+  touch-action: none;
 }
 
 .board-3d-stage {
@@ -572,6 +573,7 @@ p {
   inset: 0;
   overflow: hidden;
   border-radius: 0.75rem;
+  touch-action: none;
 }
 
 .board-3d-overlay {
@@ -604,6 +606,7 @@ p {
   color: transparent;
   overflow: visible;
   pointer-events: auto;
+  touch-action: none;
 }
 
 .board-3d .cell:hover {

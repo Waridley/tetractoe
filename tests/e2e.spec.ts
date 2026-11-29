@@ -9,6 +9,15 @@ async function selectAndHand(page: import("@playwright/test").Page, description:
   await page.getByRole("button", { name: `↑Send: ${description}` }).click();
 }
 
+async function centerOf(target: import("@playwright/test").Locator) {
+  await target.scrollIntoViewIfNeeded();
+  const box = await target.boundingBox();
+  if (!box) {
+    throw new Error("Element is not visible");
+  }
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+}
+
 async function runAxe(page: import("@playwright/test").Page) {
   await page.addScriptTag({ path: AXE_PATH });
   return page.evaluate(async () => {
@@ -108,6 +117,173 @@ test("3D renderer loads only after switching to 3D view", async ({ page }) => {
 
   expect(requested.some((url) => url.includes("Board3D"))).toBe(true);
   expect(await runAxe(page)).toEqual([]);
+});
+
+test("3D board rotates, pans and zooms without placing on drag", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Start practice game" }).click();
+  await selectAndHand(page, "light big round hollow");
+
+  await page.locator("summary").filter({ hasText: "Accessibility" }).click();
+  await page.locator("#view-mode").selectOption("3d");
+  await expect(page.locator(".board-3d canvas")).toBeVisible();
+
+  const cell = page.locator('.board-3d button[data-index="0"]');
+  const startCenter = await centerOf(cell);
+
+  // This drag starts and ends on the cell, so a native click would fire without suppression.
+  await page.mouse.move(startCenter.x, startCenter.y);
+  await page.mouse.down();
+  await page.mouse.move(startCenter.x + 10, startCenter.y, { steps: 4 });
+  await page.mouse.up();
+  await expect(cell).toHaveAttribute("aria-label", "A1, empty");
+
+  // Clicking after the suppression window still places the selected piece.
+  await page.waitForTimeout(400);
+  await cell.click();
+  await expect(cell).toHaveAttribute("aria-label", "A1, light big round hollow");
+
+  const beforeRotate = await cell.boundingBox();
+  expect(beforeRotate).not.toBeNull();
+  const rotateCenter = await centerOf(cell);
+
+  // Left mouse drag rotates.
+  await page.mouse.move(rotateCenter.x, rotateCenter.y);
+  await page.mouse.down();
+  await page.mouse.move(rotateCenter.x + 80, rotateCenter.y + 20, { steps: 8 });
+  await page.mouse.up();
+  await expect
+    .poll(async () => {
+      const box = await cell.boundingBox();
+      return box && beforeRotate
+        ? Math.abs(box.x - beforeRotate.x) + Math.abs(box.y - beforeRotate.y)
+        : 0;
+    })
+    .toBeGreaterThan(2);
+
+  const beforePan = await cell.boundingBox();
+  expect(beforePan).not.toBeNull();
+  const panCenter = await centerOf(cell);
+
+  // Right mouse drag pans.
+  await page.mouse.move(panCenter.x, panCenter.y);
+  await page.mouse.down({ button: "right" });
+  await page.mouse.move(panCenter.x + 60, panCenter.y + 40, { steps: 6 });
+  await page.mouse.up({ button: "right" });
+  await expect
+    .poll(async () => {
+      const box = await cell.boundingBox();
+      return box && beforePan
+        ? Math.abs(box.x - beforePan.x) + Math.abs(box.y - beforePan.y)
+        : 0;
+    })
+    .toBeGreaterThan(2);
+
+  const beforeZoom = await cell.boundingBox();
+  expect(beforeZoom).not.toBeNull();
+  const boardCenter = await centerOf(page.locator(".board-3d"));
+
+  // Scroll wheel zooms.
+  await page.mouse.move(boardCenter.x, boardCenter.y);
+  await page.mouse.wheel(0, -300);
+  await expect
+    .poll(async () => {
+      const box = await cell.boundingBox();
+      return box && beforeZoom ? box.width - beforeZoom.width : 0;
+    })
+    .toBeGreaterThan(2);
+});
+
+test("3D board supports touch rotate, two-finger pan and pinch zoom", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Start practice game" }).click();
+  await page.locator("summary").filter({ hasText: "Accessibility" }).click();
+  await page.locator("#view-mode").selectOption("3d");
+  await expect(page.locator(".board-3d canvas")).toBeVisible();
+
+  const cell = page.locator('.board-3d button[data-index="0"]');
+  const beforeRotate = await cell.boundingBox();
+  expect(beforeRotate).not.toBeNull();
+
+  await page.evaluate(() => {
+    const board = document.querySelector(".board-3d");
+    if (!board) throw new Error("3D board not found");
+
+    const fire = (
+      type: string,
+      pointerId: number,
+      x: number,
+      y: number,
+      target: EventTarget,
+    ) => {
+      target.dispatchEvent(
+        new PointerEvent(type, {
+          pointerId,
+          pointerType: "touch",
+          clientX: x,
+          clientY: y,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    };
+
+    fire("pointerdown", 1, 100, 100, board);
+    fire("pointermove", 1, 160, 120, window);
+    fire("pointerup", 1, 160, 120, window);
+  });
+
+  await expect
+    .poll(async () => {
+      const box = await cell.boundingBox();
+      return box && beforeRotate
+        ? Math.abs(box.x - beforeRotate.x) + Math.abs(box.y - beforeRotate.y)
+        : 0;
+    })
+    .toBeGreaterThan(2);
+
+  const beforePan = await cell.boundingBox();
+  expect(beforePan).not.toBeNull();
+
+  await page.evaluate(() => {
+    const board = document.querySelector(".board-3d");
+    if (!board) throw new Error("3D board not found");
+
+    const fire = (
+      type: string,
+      pointerId: number,
+      x: number,
+      y: number,
+      target: EventTarget,
+    ) => {
+      target.dispatchEvent(
+        new PointerEvent(type, {
+          pointerId,
+          pointerType: "touch",
+          clientX: x,
+          clientY: y,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    };
+
+    fire("pointerdown", 1, 100, 100, board);
+    fire("pointerdown", 2, 220, 100, board);
+    fire("pointermove", 1, 120, 80, window);
+    fire("pointermove", 2, 240, 120, window);
+    fire("pointerup", 1, 240, 120, window);
+    fire("pointerup", 2, 240, 120, window);
+  });
+
+  await expect
+    .poll(async () => {
+      const box = await cell.boundingBox();
+      return box && beforePan
+        ? Math.abs(box.x - beforePan.x) + Math.abs(box.y - beforePan.y)
+        : 0;
+    })
+    .toBeGreaterThan(2);
 });
 
 

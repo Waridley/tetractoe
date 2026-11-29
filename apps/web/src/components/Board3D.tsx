@@ -3,6 +3,7 @@ import * as THREE from "three";
 import type { GameState } from "@tetralattice/rules";
 import { pieceAttribute, pieceDescription, squareName } from "@tetralattice/rules";
 import { PieceAttributes } from "./PieceAttributes";
+import { OrbitCameraController } from "../cameraController";
 import type { Theme } from "../types";
 
 interface Board3DProps {
@@ -40,6 +41,9 @@ const PITCH = 1.15;
 const CELL_SIZE = 0.96;
 const BOARD_TOP = 0.11;
 const HALF_CELL = CELL_SIZE / 2;
+
+const DRAG_THRESHOLD = 4;
+const DRAG_CLICK_SUPPRESS_MS = 350;
 
 const PALETTES: Record<Theme, Palette> = {
   light: {
@@ -336,6 +340,7 @@ export default function Board3D({
   const highlightsRef = useRef<THREE.Mesh[]>([]);
   const hoveredRef = useRef<number | null>(null);
   const focusedRef = useRef<number | null>(null);
+  const suppressClickUntilRef = useRef(0);
 
   const [hovered, setHovered] = useState<number | null>(null);
   const [focused, setFocused] = useState<number | null>(null);
@@ -372,6 +377,8 @@ export default function Board3D({
     camera.position.set(0.3, 7.25, 6.75);
     camera.lookAt(0, 0, 0);
 
+    const controller = new OrbitCameraController(camera);
+
     scene.add(new THREE.HemisphereLight(0xffffff, 0x2b3442, 1.15));
 
     const keyLight = new THREE.DirectionalLight(0xffffff, 2.1);
@@ -400,8 +407,25 @@ export default function Board3D({
     ground.receiveShadow = true;
     scene.add(ground);
 
+    let rectsDirty = true;
+
+    function updateRects() {
+      const width = Math.max(1, stage.clientWidth);
+      const height = Math.max(1, stage.clientHeight);
+      camera.updateMatrixWorld();
+      setRects(
+        Array.from({ length: 16 }, (_, index) =>
+          projectCellRect(camera, width, height, index),
+        ),
+      );
+    }
+
     renderer.setAnimationLoop(() => {
       renderer.render(scene, camera);
+      if (rectsDirty) {
+        rectsDirty = false;
+        updateRects();
+      }
     });
 
     function updateSize() {
@@ -410,17 +434,241 @@ export default function Board3D({
       renderer.setSize(width, height, false);
       camera.aspect = width / height;
       camera.updateProjectionMatrix();
-      camera.updateMatrixWorld();
-
-      const nextRects = Array.from({ length: 16 }, (_, index) =>
-        projectCellRect(camera, width, height, index),
-      );
-      setRects(nextRects);
+      updateRects();
     }
 
     const resizeObserver = new ResizeObserver(updateSize);
     resizeObserver.observe(host);
     updateSize();
+
+    const boardElement = host.parentElement ?? host;
+    const pointerPositions = new Map<number, { x: number; y: number }>();
+    type PointerMode = "none" | "rotate" | "pan" | "touch";
+    let pointerMode: PointerMode = "none";
+    let activePointerId: number | null = null;
+    let lastX = 0;
+    let lastY = 0;
+    let lastTouchMidX = 0;
+    let lastTouchMidY = 0;
+    let lastTouchDistance = 0;
+    let dragged = false;
+    let hadMultipleTouches = false;
+
+    function recordDrag(deltaX: number, deltaY: number) {
+      dragged = dragged || Math.hypot(deltaX, deltaY) > DRAG_THRESHOLD;
+    }
+
+    function handlePointerDown(event: PointerEvent) {
+      if (event.pointerType === "mouse") {
+        if (event.button === 0) {
+          pointerMode = "rotate";
+        } else if (event.button === 2) {
+          pointerMode = "pan";
+        } else {
+          return;
+        }
+
+        activePointerId = event.pointerId;
+        lastX = event.clientX;
+        lastY = event.clientY;
+        dragged = false;
+        hadMultipleTouches = false;
+        return;
+      }
+
+      pointerPositions.set(event.pointerId, {
+        x: event.clientX,
+        y: event.clientY,
+      });
+
+      if (pointerPositions.size === 1) {
+        pointerMode = "rotate";
+        activePointerId = event.pointerId;
+        lastX = event.clientX;
+        lastY = event.clientY;
+        dragged = false;
+        hadMultipleTouches = false;
+        return;
+      }
+
+      pointerMode = "touch";
+      hadMultipleTouches = true;
+      const points = Array.from(pointerPositions.values()).slice(0, 2);
+      lastTouchMidX = (points[0].x + points[1].x) / 2;
+      lastTouchMidY = (points[0].y + points[1].y) / 2;
+      lastTouchDistance = Math.hypot(
+        points[0].x - points[1].x,
+        points[0].y - points[1].y,
+      );
+    }
+
+    function handlePointerMove(event: PointerEvent) {
+      if (event.pointerType === "mouse") {
+        if (event.pointerId !== activePointerId) {
+          return;
+        }
+
+        const deltaX = event.clientX - lastX;
+        const deltaY = event.clientY - lastY;
+        if (deltaX === 0 && deltaY === 0) {
+          return;
+        }
+
+        lastX = event.clientX;
+        lastY = event.clientY;
+        recordDrag(deltaX, deltaY);
+
+        const changed =
+          pointerMode === "rotate"
+            ? controller.rotate(deltaX, deltaY, stage.clientHeight)
+            : pointerMode === "pan"
+              ? controller.pan(deltaX, deltaY, stage.clientHeight)
+              : false;
+
+        if (changed) {
+          rectsDirty = true;
+        }
+        return;
+      }
+
+      if (!pointerPositions.has(event.pointerId)) {
+        return;
+      }
+      pointerPositions.set(event.pointerId, {
+        x: event.clientX,
+        y: event.clientY,
+      });
+
+      if (pointerMode === "rotate" && event.pointerId === activePointerId) {
+        const deltaX = event.clientX - lastX;
+        const deltaY = event.clientY - lastY;
+        if (deltaX === 0 && deltaY === 0) {
+          return;
+        }
+
+        lastX = event.clientX;
+        lastY = event.clientY;
+        recordDrag(deltaX, deltaY);
+
+        if (controller.rotate(deltaX, deltaY, stage.clientHeight)) {
+          rectsDirty = true;
+        }
+        return;
+      }
+
+      if (pointerMode !== "touch") {
+        return;
+      }
+
+      const points = Array.from(pointerPositions.values()).slice(0, 2);
+      if (points.length < 2) {
+        return;
+      }
+
+      const midX = (points[0].x + points[1].x) / 2;
+      const midY = (points[0].y + points[1].y) / 2;
+      const distance = Math.hypot(
+        points[0].x - points[1].x,
+        points[0].y - points[1].y,
+      );
+
+      const deltaX = midX - lastTouchMidX;
+      const deltaY = midY - lastTouchMidY;
+      const distanceDelta = distance - lastTouchDistance;
+      recordDrag(deltaX, deltaY);
+      recordDrag(0, distanceDelta);
+
+      if (controller.pan(deltaX, deltaY, stage.clientHeight)) {
+        rectsDirty = true;
+      }
+
+      if (lastTouchDistance > 0 && distance > 0) {
+        if (controller.zoom(lastTouchDistance / distance)) {
+          rectsDirty = true;
+        }
+      }
+
+      lastTouchMidX = midX;
+      lastTouchMidY = midY;
+      lastTouchDistance = distance;
+    }
+
+    function handlePointerEnd(event: PointerEvent) {
+      const wasMultiTouch = hadMultipleTouches;
+
+      if (event.pointerType === "mouse") {
+        if (event.pointerId === activePointerId) {
+          pointerMode = "none";
+          activePointerId = null;
+        }
+      } else {
+        pointerPositions.delete(event.pointerId);
+
+        if (pointerPositions.size === 0) {
+          pointerMode = "none";
+          activePointerId = null;
+        } else if (pointerPositions.size === 1) {
+          const [pointerId, point] = Array.from(pointerPositions.entries())[0];
+          pointerMode = "rotate";
+          activePointerId = pointerId;
+          lastX = point.x;
+          lastY = point.y;
+        } else {
+          pointerMode = "touch";
+          const points = Array.from(pointerPositions.values()).slice(0, 2);
+          lastTouchMidX = (points[0].x + points[1].x) / 2;
+          lastTouchMidY = (points[0].y + points[1].y) / 2;
+          lastTouchDistance = Math.hypot(
+            points[0].x - points[1].x,
+            points[0].y - points[1].y,
+          );
+        }
+      }
+
+      if (dragged || wasMultiTouch) {
+        suppressClickUntilRef.current = performance.now() + DRAG_CLICK_SUPPRESS_MS;
+      }
+
+      dragged = false;
+      if (pointerPositions.size === 0) {
+        hadMultipleTouches = false;
+      }
+    }
+
+    function handleWheel(event: WheelEvent) {
+      event.preventDefault();
+      const multiplier =
+        event.deltaMode === 1
+          ? 16
+          : event.deltaMode === 2
+            ? stage.clientHeight
+            : 1;
+      const factor = Math.exp(event.deltaY * multiplier * 0.0015);
+
+      if (controller.zoom(factor)) {
+        rectsDirty = true;
+      }
+    }
+
+    function handleContextMenu(event: MouseEvent) {
+      event.preventDefault();
+    }
+
+    function resetPointers() {
+      pointerPositions.clear();
+      pointerMode = "none";
+      activePointerId = null;
+      dragged = false;
+      hadMultipleTouches = false;
+    }
+
+    boardElement.addEventListener("pointerdown", handlePointerDown);
+    window.addEventListener("pointermove", handlePointerMove);
+    window.addEventListener("pointerup", handlePointerEnd);
+    window.addEventListener("pointercancel", handlePointerEnd);
+    window.addEventListener("blur", resetPointers);
+    boardElement.addEventListener("wheel", handleWheel, { passive: false });
+    boardElement.addEventListener("contextmenu", handleContextMenu);
 
     rendererRef.current = renderer;
     sceneRef.current = scene;
@@ -428,6 +676,13 @@ export default function Board3D({
 
     return () => {
       resizeObserver.disconnect();
+      boardElement.removeEventListener("pointerdown", handlePointerDown);
+      window.removeEventListener("pointermove", handlePointerMove);
+      window.removeEventListener("pointerup", handlePointerEnd);
+      window.removeEventListener("pointercancel", handlePointerEnd);
+      window.removeEventListener("blur", resetPointers);
+      boardElement.removeEventListener("wheel", handleWheel);
+      boardElement.removeEventListener("contextmenu", handleContextMenu);
       renderer.setAnimationLoop(null);
       renderer.dispose();
       scene.traverse(disposeObject);
@@ -533,10 +788,15 @@ export default function Board3D({
   return (
     <div className="board board-3d">
       <div ref={hostRef} className="board-3d-stage" />
+      <p id="board-3d-camera-hint" className="sr-only">
+        Drag with one finger or the left mouse button to rotate. Drag with two fingers or the
+        right mouse button to pan. Pinch or scroll to zoom.
+      </p>
       <div
         className="board-3d-overlay"
         role="grid"
         aria-label="Game board, four rows by four columns"
+        aria-describedby="board-3d-camera-hint"
       >
         {[0, 1, 2, 3].map((row) => (
           <div role="row" key={row} className="board-3d-row">
@@ -576,6 +836,9 @@ export default function Board3D({
                     aria-disabled={!canPlace}
                     data-index={index}
                     onClick={() => {
+                      if (performance.now() < suppressClickUntilRef.current) {
+                        return;
+                      }
                       if (canPlace) {
                         onPlace(index);
                       }
