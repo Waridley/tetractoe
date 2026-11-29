@@ -64,11 +64,28 @@ describe("OrbitCameraController", () => {
 
     expect(polar).toBeGreaterThanOrEqual(0.2 - 1e-6);
     expect(polar).toBeLessThanOrEqual(1.4 + 1e-6);
+    expect(controller.getMinPolarAngle()).toBe(0.2);
+    expect(controller.getMaxPolarAngle()).toBe(1.4);
   });
 
-  it("pans the camera and target together", () => {
+  it("uses the supplied focal plane height", () => {
     const camera = createCamera();
     const controller = new OrbitCameraController(camera, {
+      targetHeight: 0.39,
+      minRadius: 1,
+      maxRadius: 50,
+      minPolarAngle: 0.1,
+      maxPolarAngle: Math.PI / 2,
+    });
+
+    expect(controller.getTarget().y).toBeCloseTo(0.39);
+    expect(camera.position.y).toBeCloseTo(7.25);
+  });
+
+  it("pans the camera and target together in the focal plane", () => {
+    const camera = createCamera();
+    const controller = new OrbitCameraController(camera, {
+      targetHeight: 0.39,
       minRadius: 1,
       maxRadius: 50,
       minPolarAngle: 0.1,
@@ -86,7 +103,37 @@ describe("OrbitCameraController", () => {
 
     expect(cameraMove.length()).toBeGreaterThan(0);
     expect(cameraMove.distanceTo(targetMove)).toBeCloseTo(0);
+    expect(targetMove.y).toBeCloseTo(0);
+    expect(targetAfter.y).toBeCloseTo(0.39);
     expect(distanceFromTarget(camera, targetAfter)).toBeCloseTo(radiusBefore);
+  });
+
+  it("clamps the focal point within the board bounds", () => {
+    const camera = createCamera();
+    const controller = new OrbitCameraController(camera, {
+      targetHeight: 0.39,
+      bounds: { minX: -2.47, maxX: 2.47, minZ: -2.47, maxZ: 2.47 },
+      minRadius: 1,
+      maxRadius: 50,
+      minPolarAngle: 0.1,
+      maxPolarAngle: Math.PI / 2,
+    });
+
+    controller.pan(1000, 1000, 500);
+    let target = controller.getTarget();
+    expect(target.x).toBeLessThanOrEqual(2.47 + 1e-9);
+    expect(target.x).toBeGreaterThanOrEqual(-2.47 - 1e-9);
+    expect(target.z).toBeLessThanOrEqual(2.47 + 1e-9);
+    expect(target.z).toBeGreaterThanOrEqual(-2.47 - 1e-9);
+    expect(target.y).toBeCloseTo(0.39);
+
+    controller.pan(-2000, -2000, 500);
+    target = controller.getTarget();
+    expect(target.x).toBeLessThanOrEqual(2.47 + 1e-9);
+    expect(target.x).toBeGreaterThanOrEqual(-2.47 - 1e-9);
+    expect(target.z).toBeLessThanOrEqual(2.47 + 1e-9);
+    expect(target.z).toBeGreaterThanOrEqual(-2.47 - 1e-9);
+    expect(target.y).toBeCloseTo(0.39);
   });
 
   it("zooms in and out while respecting radius limits", () => {

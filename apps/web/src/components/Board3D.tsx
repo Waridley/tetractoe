@@ -42,8 +42,15 @@ const CELL_SIZE = 0.96;
 const BOARD_TOP = 0.11;
 const HALF_CELL = CELL_SIZE / 2;
 
+const SHORT_PIECE_HEIGHT = 0.28;
+const TALL_PIECE_HEIGHT = SHORT_PIECE_HEIGHT * 2;
+const FOCAL_PLANE_Y = BOARD_TOP + SHORT_PIECE_HEIGHT;
+const BOARD_SIZE = PITCH * 4 + 0.34;
+const BOARD_HALF = BOARD_SIZE / 2;
+
 const DRAG_THRESHOLD = 4;
 const DRAG_CLICK_SUPPRESS_MS = 350;
+const POLAR_LIMIT_EPSILON = 1e-6;
 
 const PALETTES: Record<Theme, Palette> = {
   light: {
@@ -132,7 +139,7 @@ function buildPiece(piece: number, pending: boolean, palette: Palette): THREE.Gr
 
   const width = big ? 0.66 : 0.42;
   const radius = big ? 0.31 : 0.2;
-  const height = big ? 0.42 : 0.28;
+  const height = big ? TALL_PIECE_HEIGHT : SHORT_PIECE_HEIGHT;
 
   const shape = new THREE.Shape();
   if (square) {
@@ -212,7 +219,7 @@ function disposeObject(object: THREE.Object3D): void {
 
 function createBoardGroup(palette: Palette): { group: THREE.Group; highlights: THREE.Mesh[] } {
   const group = new THREE.Group();
-  const boardSize = PITCH * 4 + 0.34;
+  const boardSize = BOARD_SIZE;
   const baseHeight = 0.32;
 
   const base = new THREE.Mesh(
@@ -375,9 +382,16 @@ export default function Board3D({
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(35, 1, 0.1, 100);
     camera.position.set(0.3, 7.25, 6.75);
-    camera.lookAt(0, 0, 0);
 
-    const controller = new OrbitCameraController(camera);
+    const controller = new OrbitCameraController(camera, {
+      targetHeight: FOCAL_PLANE_Y,
+      bounds: {
+        minX: -BOARD_HALF,
+        maxX: BOARD_HALF,
+        minZ: -BOARD_HALF,
+        maxZ: BOARD_HALF,
+      },
+    });
 
     scene.add(new THREE.HemisphereLight(0xffffff, 0x2b3442, 1.15));
 
@@ -550,8 +564,20 @@ export default function Board3D({
         lastY = event.clientY;
         recordDrag(deltaX, deltaY);
 
+        const polarBefore = controller.getPolarAngle();
+        const atMinPolar =
+          polarBefore <= controller.getMinPolarAngle() + POLAR_LIMIT_EPSILON;
+        const atMaxPolar =
+          polarBefore >= controller.getMaxPolarAngle() - POLAR_LIMIT_EPSILON;
+
         if (controller.rotate(deltaX, deltaY, stage.clientHeight)) {
           rectsDirty = true;
+        }
+
+        // Once the vertical rotation limit is reached, let the touch gesture
+        // scroll the page instead of continuing to push against the limit.
+        if ((atMinPolar && deltaY > 0) || (atMaxPolar && deltaY < 0)) {
+          window.scrollBy(0, -deltaY);
         }
         return;
       }
@@ -790,7 +816,8 @@ export default function Board3D({
       <div ref={hostRef} className="board-3d-stage" />
       <p id="board-3d-camera-hint" className="sr-only">
         Drag with one finger or the left mouse button to rotate. Drag with two fingers or the
-        right mouse button to pan. Pinch or scroll to zoom.
+        right mouse button to pan. Pinch or scroll to zoom. On touch, continue dragging past
+        the vertical rotation limits to scroll the page.
       </p>
       <div
         className="board-3d-overlay"

@@ -192,6 +192,15 @@ test("3D board rotates, pans and zooms without placing on drag", async ({ page }
       return box && beforeZoom ? box.width - beforeZoom.width : 0;
     })
     .toBeGreaterThan(2);
+
+  // Mouse drags at the rotation limits only rotate; they do not scroll the page.
+  const dragCenter = await centerOf(page.locator(".board-3d"));
+  const scrollBeforeMouse = await page.evaluate(() => window.scrollY);
+  await page.mouse.move(dragCenter.x, dragCenter.y);
+  await page.mouse.down();
+  await page.mouse.move(dragCenter.x, dragCenter.y - 240, { steps: 12 });
+  await page.mouse.up();
+  expect(await page.evaluate(() => window.scrollY)).toBe(scrollBeforeMouse);
 });
 
 test("3D board supports touch rotate, two-finger pan and pinch zoom", async ({ page }) => {
@@ -284,6 +293,42 @@ test("3D board supports touch rotate, two-finger pan and pinch zoom", async ({ p
         : 0;
     })
     .toBeGreaterThan(2);
+
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const scrollBefore = await page.evaluate(() => window.scrollY);
+
+  await page.evaluate(() => {
+    const board = document.querySelector(".board-3d");
+    if (!board) throw new Error("3D board not found");
+
+    const fire = (
+      type: string,
+      pointerId: number,
+      x: number,
+      y: number,
+      target: EventTarget,
+    ) => {
+      target.dispatchEvent(
+        new PointerEvent(type, {
+          pointerId,
+          pointerType: "touch",
+          clientX: x,
+          clientY: y,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    };
+
+    fire("pointerdown", 1, 100, 400, board);
+    fire("pointermove", 1, 100, 300, window);
+    fire("pointermove", 1, 100, 250, window);
+    fire("pointerup", 1, 100, 250, window);
+  });
+
+  await expect
+    .poll(async () => page.evaluate(() => window.scrollY))
+    .toBeGreaterThan(scrollBefore);
 });
 
 

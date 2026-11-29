@@ -1,5 +1,12 @@
 import * as THREE from "three";
 
+export interface OrbitCameraBounds {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+
 export interface OrbitCameraOptions {
   minRadius?: number;
   maxRadius?: number;
@@ -7,6 +14,8 @@ export interface OrbitCameraOptions {
   maxPolarAngle?: number;
   rotateSpeed?: number;
   panSpeed?: number;
+  targetHeight?: number;
+  bounds?: OrbitCameraBounds;
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -21,6 +30,11 @@ function clamp(value: number, min: number, max: number): number {
 export class OrbitCameraController {
   private readonly camera: THREE.PerspectiveCamera;
   private readonly target = new THREE.Vector3();
+  private readonly targetHeight: number;
+  private readonly minTargetX: number;
+  private readonly maxTargetX: number;
+  private readonly minTargetZ: number;
+  private readonly maxTargetZ: number;
   private readonly minRadius: number;
   private readonly maxRadius: number;
   private readonly minPolarAngle: number;
@@ -34,6 +48,11 @@ export class OrbitCameraController {
 
   constructor(camera: THREE.PerspectiveCamera, options: OrbitCameraOptions = {}) {
     this.camera = camera;
+    this.targetHeight = options.targetHeight ?? 0;
+    this.minTargetX = options.bounds?.minX ?? Number.NEGATIVE_INFINITY;
+    this.maxTargetX = options.bounds?.maxX ?? Number.POSITIVE_INFINITY;
+    this.minTargetZ = options.bounds?.minZ ?? Number.NEGATIVE_INFINITY;
+    this.maxTargetZ = options.bounds?.maxZ ?? Number.POSITIVE_INFINITY;
     this.minRadius = options.minRadius ?? 4.5;
     this.maxRadius = options.maxRadius ?? 20;
     this.minPolarAngle = options.minPolarAngle ?? 0.14;
@@ -41,6 +60,7 @@ export class OrbitCameraController {
     this.rotateSpeed = options.rotateSpeed ?? 1;
     this.panSpeed = options.panSpeed ?? 1;
 
+    this.target.set(0, this.targetHeight, 0);
     const offset = camera.position.clone().sub(this.target);
     const spherical = new THREE.Spherical().setFromVector3(offset);
     this.radius = clamp(spherical.radius, this.minRadius, this.maxRadius);
@@ -90,12 +110,28 @@ export class OrbitCameraController {
       (2 * targetDistance * this.panSpeed) / Math.max(1, viewportHeight);
 
     const right = new THREE.Vector3(1, 0, 0).applyQuaternion(this.camera.quaternion);
-    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(this.camera.quaternion);
-    const move = right
-      .multiplyScalar(-deltaX * scale)
-      .add(up.multiplyScalar(deltaY * scale));
+    right.y = 0;
+    right.normalize();
 
-    this.target.add(move);
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(this.camera.quaternion);
+    const upOnPlane = new THREE.Vector3(up.x, 0, up.z);
+    if (upOnPlane.lengthSq() < 1e-8) {
+      upOnPlane.set(-right.z, 0, right.x);
+    } else {
+      upOnPlane.normalize();
+    }
+
+    const moveX = -deltaX * scale * right.x + deltaY * scale * upOnPlane.x;
+    const moveZ = -deltaX * scale * right.z + deltaY * scale * upOnPlane.z;
+
+    const nextTargetX = clamp(this.target.x + moveX, this.minTargetX, this.maxTargetX);
+    const nextTargetZ = clamp(this.target.z + moveZ, this.minTargetZ, this.maxTargetZ);
+
+    if (nextTargetX === this.target.x && nextTargetZ === this.target.z) {
+      return false;
+    }
+
+    this.target.set(nextTargetX, this.targetHeight, nextTargetZ);
     this.apply();
     return true;
   }
@@ -121,5 +157,17 @@ export class OrbitCameraController {
 
   getRadius(): number {
     return this.radius;
+  }
+
+  getPolarAngle(): number {
+    return this.polar;
+  }
+
+  getMinPolarAngle(): number {
+    return this.minPolarAngle;
+  }
+
+  getMaxPolarAngle(): number {
+    return this.maxPolarAngle;
   }
 }
