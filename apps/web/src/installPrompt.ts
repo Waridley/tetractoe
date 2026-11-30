@@ -5,6 +5,14 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: "accepted" | "dismissed"; platform: string }>;
 }
 
+declare global {
+  interface Window {
+    __tetralatticeInstallPrompt?: BeforeInstallPromptEvent | null;
+  }
+}
+
+const CHANGE_EVENT = "tetralattice:install-prompt-change";
+
 interface InstallPromptState {
   deferred: BeforeInstallPromptEvent | null;
   installed: boolean;
@@ -17,8 +25,12 @@ function isStandalone(): boolean {
   );
 }
 
+function currentDeferred(): BeforeInstallPromptEvent | null {
+  return window.__tetralatticeInstallPrompt ?? null;
+}
+
 let state: InstallPromptState = {
-  deferred: null,
+  deferred: typeof window === "undefined" ? null : currentDeferred(),
   installed: typeof window === "undefined" ? false : isStandalone(),
 };
 
@@ -29,6 +41,10 @@ function setState(next: InstallPromptState): void {
   for (const listener of listeners) {
     listener();
   }
+}
+
+function syncFromWindow(): void {
+  setState({ deferred: currentDeferred(), installed: isStandalone() });
 }
 
 function subscribe(listener: () => void): () => void {
@@ -43,22 +59,23 @@ function getSnapshot(): InstallPromptState {
 }
 
 if (typeof window !== "undefined") {
-  // Chromium fires this event when the app becomes installable. Preventing the
-  // default keeps the browser's own banner out of the way until the player
-  // chooses to install from the main menu.
+  // The public install-prompt.js script normally catches the event first. These
+  // listeners are a fallback in case that script has not run.
   window.addEventListener("beforeinstallprompt", (event) => {
     event.preventDefault();
-    setState({ deferred: event as BeforeInstallPromptEvent, installed: false });
+    window.__tetralatticeInstallPrompt = event as BeforeInstallPromptEvent;
+    syncFromWindow();
   });
 
+  window.addEventListener(CHANGE_EVENT, syncFromWindow);
+
   window.addEventListener("appinstalled", () => {
-    setState({ deferred: null, installed: true });
+    window.__tetralatticeInstallPrompt = null;
+    syncFromWindow();
   });
 
   const displayMode = window.matchMedia("(display-mode: standalone)");
-  displayMode.addEventListener("change", (event) => {
-    setState({ deferred: event.matches ? null : state.deferred, installed: event.matches });
-  });
+  displayMode.addEventListener("change", syncFromWindow);
 }
 
 export function useInstallPrompt(): {
@@ -69,13 +86,15 @@ export function useInstallPrompt(): {
   const snapshot = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 
   const promptInstall = useCallback(async () => {
-    const deferred = state.deferred;
+    const deferred = state.deferred ?? currentDeferred();
     if (!deferred) {
       return "unavailable";
     }
 
     // A deferred prompt can only be used once, so clear it before showing it.
-    setState({ ...state, deferred: null });
+    setState({ deferred: null, installed: state.installed });
+    window.__tetralatticeInstallPrompt = null;
+
     try {
       await deferred.prompt();
       const choice = await deferred.userChoice;

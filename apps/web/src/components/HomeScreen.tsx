@@ -121,7 +121,8 @@ export function HomeScreen({
   const [error, setError] = useState<string | null>(null);
   const [inviteLink, setInviteLink] = useState<string | null>(null);
   const [copyStatus, setCopyStatus] = useState<string | null>(null);
-  const { canInstall, promptInstall } = useInstallPrompt();
+  const [installStatus, setInstallStatus] = useState<string | null>(null);
+  const { installed, promptInstall } = useInstallPrompt();
 
   const refresh = useCallback(async () => {
     if (!relayReady) {
@@ -327,6 +328,18 @@ export function HomeScreen({
       setInviteLink(inviteUrl(invite));
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not create an invite.");
+    }
+  }
+
+  async function handleInstall() {
+    setInstallStatus(null);
+    const outcome = await promptInstall();
+    if (outcome === "unavailable") {
+      setInstallStatus(
+        "Your browser did not open an install prompt. Use its Install app or Add to Home Screen option instead.",
+      );
+    } else if (outcome === "accepted") {
+      setInstallStatus("Tetralattice is being installed.");
     }
   }
 
@@ -667,15 +680,20 @@ export function HomeScreen({
         </button>
       </section>
 
-      {canInstall && (
+      {!installed && (
         <section aria-labelledby="install-heading">
           <h2 id="install-heading">Install app</h2>
           <p className="muted">
             Install Tetralattice to launch it from your home screen and play in its own window.
           </p>
-          <button type="button" onClick={() => void promptInstall()}>
+          <button type="button" onClick={() => void handleInstall()}>
             Install app
           </button>
+          {installStatus && (
+            <p className="hint" role="status" aria-live="polite">
+              {installStatus}
+            </p>
+          )}
         </section>
       )}
     </div>

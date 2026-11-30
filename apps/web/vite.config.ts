@@ -7,7 +7,7 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: "autoUpdate",
-      includeAssets: ["icon.svg"],
+      includeAssets: ["icon.svg", "install-prompt.js"],
       // The 3D renderer is a lazy chunk. Keep it out of the install-time
       // precache and cache it only after the player first opens 3D view.
       workbox: {
