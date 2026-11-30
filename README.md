@@ -159,10 +159,10 @@ Web Push requires an installed PWA with an active service worker. On iOS this re
 
 ## Accessibility
 
-- User interface scale from 100% to 300%.
+- User interface scale from 25% to 300%.
 - Browser zoom and Android display scaling supported; zoom is not disabled.
 - Reflowing layout and internal board scrolling at large scales.
-- 48 px minimum touch targets.
+- 48 px touch targets at 100% interface scale.
 - Light, dark, and high-contrast themes.
 - Redundant attribute cues: piece diameter for size, shape, hollow/solid, outlines, and optional text labels.
 - Screen-reader labels on every board cell and every piece.

@@ -358,13 +358,13 @@ Accessibility is a primary requirement, not a polish step.
 
 ### Scaling and layout
 
-- All sizing in `rem`, derived from a user-controlled UI scale (100–300%).
+- All sizing in `rem`, derived from a user-controlled UI scale (25–300%).
 - Respect browser zoom and Android font/display scaling.
 - Do not disable zoom; use `user-scalable=yes`.
 - Allow page and board scrolling/panning at large scales.
 - Never shrink text or controls to fit a viewport.
 - Use fluid layouts, wrapping, and container queries.
-- Minimum touch target: 48×48 CSS px at 100%, growing with scale.
+- Minimum touch target: 48×48 CSS px at 100%, scaling proportionally with the user's choice.
 - No text truncation without an accessible expansion.
 
 ### Contrast and redundant encoding
@@ -454,7 +454,7 @@ Accessibility is a primary requirement, not a polish step.
 ### Accessibility matrix
 
 - Viewports: 320 px, 360 px, 768 px, 1280 px.
-- UI scale: 100%, 150%, 200%, 300%.
+- UI scale: 25%, 50%, 100%, 150%, 200%, 300%.
 - Browser zoom: 100%, 200%, 400%.
 - Themes: light, dark, high contrast.
 - Input: touch, keyboard, screen reader, switch access where possible.
@@ -478,7 +478,7 @@ Accessibility is a primary requirement, not a polish step.
 - The server database contains no readable game state.
 - Both clients decrypt, validate, and agree on the result.
 - Keyboard-only and screen-reader playthroughs are possible.
-- No clipped content at 320 px width, 300% UI scale, or 200% browser zoom.
+- No clipped content at 320 px width, 25% or 300% UI scale, or 200% browser zoom.
 - 3D is optional; the top-down view is always available.
 - Invite, recovery, and contact screens are keyboard- and screen-reader-operable.
 

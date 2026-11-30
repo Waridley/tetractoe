@@ -72,6 +72,16 @@ function screenFromHistory(state: unknown): Screen | null {
 }
 
 const SETTINGS_KEY = "tetralattice-settings";
+const MIN_UI_SCALE = 0.25;
+const MAX_UI_SCALE = 3;
+
+function normalizeScale(value: unknown): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    return 1;
+  }
+
+  return Math.min(MAX_UI_SCALE, Math.max(MIN_UI_SCALE, value));
+}
 
 function loadSettings(): DisplaySettings {
   try {
@@ -79,7 +89,7 @@ function loadSettings(): DisplaySettings {
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<DisplaySettings>;
       return {
-        uiScale: typeof parsed.uiScale === "number" ? parsed.uiScale : 1,
+        uiScale: normalizeScale(parsed.uiScale),
         theme: parsed.theme === "dark" || parsed.theme === "contrast" ? parsed.theme : "light",
         viewMode: parsed.viewMode === "3d" ? "3d" : "top-down",
         showLabels: Boolean(parsed.showLabels),

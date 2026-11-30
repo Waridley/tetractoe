@@ -292,6 +292,8 @@ p {
   min-width: 8rem;
   max-width: 100%;
   flex: 1 1 12rem;
+  /* Keep the slider grabbable when the interface is scaled far down. */
+  min-height: max(1.5rem, 24px);
 }
 
 .setting-row select {

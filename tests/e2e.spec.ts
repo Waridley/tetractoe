@@ -63,10 +63,42 @@ test("home loads and scaling works", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
 
   await page.locator("summary").filter({ hasText: "Accessibility" }).click();
+  await expect(page.locator("#ui-scale")).toHaveAttribute("min", "0.25");
+
   await page.locator("#ui-scale").fill("3");
   await expect(page.locator('label[for="ui-scale"]')).toContainText("300%");
+  const largeFontSize = await page.evaluate(() =>
+    parseFloat(getComputedStyle(document.documentElement).fontSize),
+  );
+
+  await page.locator("#ui-scale").fill("0.25");
+  await expect(page.locator('label[for="ui-scale"]')).toContainText("25%");
+  const smallFontSize = await page.evaluate(() =>
+    parseFloat(getComputedStyle(document.documentElement).fontSize),
+  );
+  // Browsers impose their own minimum font size, so only require a large drop.
+  expect(smallFontSize).toBeLessThan(largeFontSize / 4);
 
   expect(pageErrors).toEqual([]);
+});
+
+test("stored interface scale is clamped to the supported range", async ({ browser }) => {
+  const context = await browser.newContext();
+  await context.addInitScript(() => {
+    try {
+      localStorage.setItem("tetralattice-settings", JSON.stringify({ uiScale: 0.05 }));
+    } catch {
+      // Ignore storage access failures before an origin is available.
+    }
+  });
+
+  const page = await context.newPage();
+  await openPage(page, "/");
+  await page.locator("summary").filter({ hasText: "Accessibility" }).click();
+  await expect(page.locator("#ui-scale")).toHaveValue("0.25");
+  await expect(page.locator('label[for="ui-scale"]')).toContainText("25%");
+
+  await context.close();
 });
 
 
@@ -1079,7 +1111,7 @@ test("notification game deep link opens the matching game", async ({ browser, pa
   await contextB.close();
 });
 
-test("no document-level horizontal overflow at 320px and 300% scale", async ({ browser }) => {
+test("no document-level horizontal overflow at 320px and extreme scales", async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 320, height: 800 } });
   const page = await context.newPage();
   await openPage(page, "/");
@@ -1098,6 +1130,11 @@ test("no document-level horizontal overflow at 320px and 300% scale", async ({ b
     );
   }
 
+  await assertNoOverflow();
+  await page.locator("#ui-scale").fill("0.25");
+  await expect(page.locator('label[for="ui-scale"]')).toContainText("25%");
+  await assertNoOverflow();
+  await page.locator("#ui-scale").fill("3");
   await assertNoOverflow();
   await page.getByRole("button", { name: "Start practice game" }).click();
   await assertNoOverflow();

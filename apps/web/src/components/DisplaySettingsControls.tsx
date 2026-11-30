@@ -13,7 +13,7 @@ export function DisplaySettingsControls({ settings, onChange }: DisplaySettingsC
         <input
           id="ui-scale"
           type="range"
-          min="1"
+          min="0.25"
           max="3"
           step="0.25"
           value={settings.uiScale}
