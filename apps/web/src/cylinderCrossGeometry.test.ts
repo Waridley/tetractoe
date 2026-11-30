@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import {
-  createRoundedCubeGeometry,
+  createCylinderCrossGeometry,
+  DEFAULT_OUTER_RADIUS_RATIO,
   DEFAULT_QUADRANT_SEGMENTS,
-  DEFAULT_SPHERE_RADIUS_RATIO,
-} from "./roundedCubeGeometry";
+} from "./cylinderCrossGeometry";
 
 function vertexKey(vector: THREE.Vector3): string {
   return `${Math.round(vector.x * 1e5)},${Math.round(vector.y * 1e5)},${Math.round(vector.z * 1e5)}`;
@@ -43,12 +43,12 @@ function collectTopology(geometry: THREE.BufferGeometry) {
   return { vertices, directedEdges, undirectedEdges, triangleCount };
 }
 
-describe("createRoundedCubeGeometry", () => {
-  it("builds a watertight genus-0 cube-sphere intersection resting flat on y = 0", () => {
-    const size = 0.62;
+describe("createCylinderCrossGeometry", () => {
+  it("builds a watertight genus-0 union of three orthogonal cylinders resting flat on y = 0", () => {
+    const size = 0.66;
     const half = size / 2;
-    const sphereRadius = half * DEFAULT_SPHERE_RADIUS_RATIO;
-    const geometry = createRoundedCubeGeometry(size);
+    const outerRadius = half * DEFAULT_OUTER_RADIUS_RATIO;
+    const geometry = createCylinderCrossGeometry(size);
 
     geometry.computeBoundingBox();
     const box = geometry.boundingBox!;
@@ -71,7 +71,7 @@ describe("createRoundedCubeGeometry", () => {
     // Euler characteristic for genus-0 closed surface: V - E + F = 2
     expect(vertices.size - undirectedEdges.size + triangleCount).toBe(2);
 
-    // Every vertex lies inside or on both the cube [-half, half]^3 and the sphere of radius sphereRadius
+    // Every vertex lies inside at least one of the three orthogonal cylinders
     const position = geometry.getAttribute("position");
     const normal = geometry.getAttribute("normal");
     const center = new THREE.Vector3(0, half, 0);
@@ -79,28 +79,32 @@ describe("createRoundedCubeGeometry", () => {
     const n = new THREE.Vector3();
     for (let i = 0; i < position.count; i += 1) {
       v.fromBufferAttribute(position, i).sub(center);
-      expect(Math.max(Math.abs(v.x), Math.abs(v.y), Math.abs(v.z))).toBeLessThanOrEqual(
-        half + 1e-5,
+      const minRadial = Math.min(
+        Math.hypot(v.y, v.z),
+        Math.hypot(v.x, v.z),
+        Math.hypot(v.x, v.y),
       );
-      expect(v.length()).toBeLessThanOrEqual(sphereRadius + 1e-5);
+      expect(minRadial).toBeLessThanOrEqual(outerRadius + 1e-5);
 
       n.fromBufferAttribute(normal, i);
       expect(n.length()).toBeCloseTo(1);
       expect(n.dot(v)).toBeGreaterThan(0);
     }
 
-    // EdgesGeometry emits exactly the 6 circular rims (6 * 4 * quadrantSegments edges)
+    // EdgesGeometry emits: 6 circular end rims + 12 exterior cylinder-intersection saddle curves
     const edges = new THREE.EdgesGeometry(geometry, 24);
-    expect(edges.getAttribute("position").count / 2).toBe(6 * 4 * DEFAULT_QUADRANT_SEGMENTS);
+    const expectedEdges =
+      6 * 4 * DEFAULT_QUADRANT_SEGMENTS + 12 * DEFAULT_QUADRANT_SEGMENTS;
+    expect(edges.getAttribute("position").count / 2).toBe(expectedEdges);
 
     edges.dispose();
     geometry.dispose();
   });
 
-  it("builds a watertight genus-5 cross-bored cube-sphere when hollow", () => {
-    const size = 0.62;
-    const solid = createRoundedCubeGeometry(size, { hollow: false });
-    const hollow = createRoundedCubeGeometry(size, { hollow: true });
+  it("builds a watertight genus-5 hollow 6-way pipe cross when hollow", () => {
+    const size = 0.66;
+    const solid = createCylinderCrossGeometry(size, { hollow: false });
+    const hollow = createCylinderCrossGeometry(size, { hollow: true });
 
     solid.computeBoundingBox();
     hollow.computeBoundingBox();
@@ -116,7 +120,7 @@ describe("createRoundedCubeGeometry", () => {
       expect(directedEdges.get(`${to}->${from}`)).toBe(1);
     }
 
-    // Euler characteristic for 6 tunnels joining a central cavity (genus 5): V - E + F = 2 - 10 = -8
+    // Euler characteristic for 6 hollow arms joining a central cavity (genus 5): V - E + F = -8
     expect(vertices.size - undirectedEdges.size + triangleCount).toBe(-8);
 
     // All triangles have positive area and unit normals
@@ -138,12 +142,13 @@ describe("createRoundedCubeGeometry", () => {
       expect(n.length()).toBeCloseTo(1);
     }
 
-    // EdgesGeometry emits: 6 outer circular rims + 6 circular hole rims + 12 interior tunnel seams
+    // EdgesGeometry emits: 6 outer rims + 6 hole rims + 12 exterior saddle curves + 12 interior bore arches
     const edges = new THREE.EdgesGeometry(hollow, 24);
     const expectedEdges =
-      6 * 4 * DEFAULT_QUADRANT_SEGMENTS + // 6 outer circular rims
-      6 * 4 * DEFAULT_QUADRANT_SEGMENTS + // 6 hole rims
-      12 * DEFAULT_QUADRANT_SEGMENTS; // 12 interior tunnel-intersection arches
+      6 * 4 * DEFAULT_QUADRANT_SEGMENTS +
+      6 * 4 * DEFAULT_QUADRANT_SEGMENTS +
+      12 * DEFAULT_QUADRANT_SEGMENTS +
+      12 * DEFAULT_QUADRANT_SEGMENTS;
     expect(edges.getAttribute("position").count / 2).toBe(expectedEdges);
 
     edges.dispose();
@@ -152,10 +157,10 @@ describe("createRoundedCubeGeometry", () => {
   });
 
   it("rejects invalid geometry parameters", () => {
-    expect(() => createRoundedCubeGeometry(0)).toThrow();
-    expect(() => createRoundedCubeGeometry(1, { sphereRadiusRatio: 1 })).toThrow();
-    expect(() => createRoundedCubeGeometry(1, { sphereRadiusRatio: 1.5 })).toThrow();
-    expect(() => createRoundedCubeGeometry(1, { hollow: true, holeRadiusRatio: 0 })).toThrow();
-    expect(() => createRoundedCubeGeometry(1, { hollow: true, holeRadiusRatio: 1 })).toThrow();
+    expect(() => createCylinderCrossGeometry(0)).toThrow();
+    expect(() => createCylinderCrossGeometry(1, { outerRadiusRatio: 0 })).toThrow();
+    expect(() => createCylinderCrossGeometry(1, { outerRadiusRatio: 1 })).toThrow();
+    expect(() => createCylinderCrossGeometry(1, { hollow: true, innerRadiusRatio: 0 })).toThrow();
+    expect(() => createCylinderCrossGeometry(1, { hollow: true, innerRadiusRatio: 1 })).toThrow();
   });
 });

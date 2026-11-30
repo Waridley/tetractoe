@@ -4,7 +4,7 @@ import type { GameState } from "@tetralattice/rules";
 import { pieceAttribute, pieceDescription, squareName } from "@tetralattice/rules";
 import { PieceAttributes } from "./PieceAttributes";
 import { OrbitCameraController } from "../cameraController";
-import { createRoundedCubeGeometry } from "../roundedCubeGeometry";
+import { createCylinderCrossGeometry } from "../cylinderCrossGeometry";
 import { createTetrahedronGeometry } from "../tetrahedronGeometry";
 import type { Theme } from "../types";
 
@@ -145,8 +145,8 @@ function buildPiece(piece: number, pending: boolean, palette: Palette): THREE.Gr
     return group;
   }
 
-  const size = big ? 0.62 : 0.36;
-  const geometry = createRoundedCubeGeometry(size, { hollow });
+  const size = big ? 0.66 : 0.39;
+  const geometry = createCylinderCrossGeometry(size, { hollow });
   const mesh = new THREE.Mesh(geometry, [capMaterial, sideMaterial]);
   mesh.position.y = pieceBaseY;
   mesh.castShadow = true;
