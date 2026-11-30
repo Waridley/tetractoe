@@ -483,6 +483,19 @@ test("onboarding accessibility options apply live and persist", async ({ browser
   await expect(page.getByRole("heading", { name: "Set up your player" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Accessibility and display" })).toBeVisible();
 
+  const saveBox = await page.getByRole("button", { name: "Save" }).boundingBox();
+  const importBox = await page
+    .getByRole("button", { name: "Import an existing identity" })
+    .boundingBox();
+  const accessibilityBox = await page
+    .getByRole("heading", { name: "Accessibility and display" })
+    .boundingBox();
+  expect(saveBox).not.toBeNull();
+  expect(importBox).not.toBeNull();
+  expect(accessibilityBox).not.toBeNull();
+  expect(importBox!.y).toBeGreaterThan(saveBox!.y);
+  expect(importBox!.y).toBeLessThan(accessibilityBox!.y);
+
   await page.locator("#ui-scale").fill("3");
   await expect(page.locator('label[for="ui-scale"]')).toContainText("300%");
   await page.locator("#theme").selectOption("contrast");

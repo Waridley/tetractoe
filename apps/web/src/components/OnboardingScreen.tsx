@@ -134,18 +134,7 @@ export function OnboardingScreen({
         </div>
       </form>
 
-      <section
-        className="onboarding-section"
-        aria-labelledby="onboarding-accessibility-heading"
-      >
-        <h2 id="onboarding-accessibility-heading">Accessibility and display</h2>
-        <p className="muted">
-          Adjust scale, contrast, or board display now. You can change these anytime in settings.
-        </p>
-        <DisplaySettingsControls settings={settings} onChange={onSettingsChange} />
-      </section>
-
-      <div className="onboarding-section onboarding-import">
+      <div className="onboarding-import">
         <button
           type="button"
           className="secondary"
@@ -180,6 +169,17 @@ export function OnboardingScreen({
           </div>
         )}
       </div>
+
+      <section
+        className="onboarding-section"
+        aria-labelledby="onboarding-accessibility-heading"
+      >
+        <h2 id="onboarding-accessibility-heading">Accessibility and display</h2>
+        <p className="muted">
+          Adjust scale, contrast, or board display now. You can change these anytime in settings.
+        </p>
+        <DisplaySettingsControls settings={settings} onChange={onSettingsChange} />
+      </section>
 
       {busy && <Throbber label="Setting up your identity…" />}
     </section>

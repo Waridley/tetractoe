@@ -870,6 +870,11 @@ p {
   flex-direction: column;
   align-items: flex-start;
   gap: 0.75rem;
+  margin-top: 1.25rem;
+}
+
+.onboarding-import .invite-box {
+  width: 100%;
 }
 
 .onboarding-card button {
