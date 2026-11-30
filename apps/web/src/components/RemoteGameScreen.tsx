@@ -69,6 +69,7 @@ export function RemoteGameScreen({
   const [peerFingerprint, setPeerFingerprint] = useState<string | null>(null);
   const cachedGameRef = useRef<CachedGame | null>(null);
   const refreshRequestRef = useRef(0);
+  const rematchRequestRef = useRef(0);
   const initialRefreshDoneRef = useRef(false);
   const manualRefreshRef = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -126,8 +127,12 @@ export function RemoteGameScreen({
     if (!relayReady) {
       return;
     }
+    const requestId = ++rematchRequestRef.current;
     try {
-      setRematch(await getRematch(gameId));
+      const status = await getRematch(gameId);
+      if (requestId === rematchRequestRef.current) {
+        setRematch(status);
+      }
     } catch (caught) {
       if (isRelayUnavailable(caught)) {
         onRelayUnavailable();
@@ -191,9 +196,7 @@ export function RemoteGameScreen({
       setPendingPlacement(null);
       setSelectedPiece(null);
       setError(null);
-      if (loaded.state.status !== "active" || detail.game.closedAt) {
-        await refreshRematch();
-      }
+      await refreshRematch();
       await persistGame(detail.game, loaded.state, peer, remoteName, fingerprint);
     } catch (caught) {
       if (requestId !== refreshRequestRef.current) {
@@ -277,25 +280,11 @@ export function RemoteGameScreen({
   const acceptedRematchId = rematch?.status === "accepted" ? rematch.newGameId : null;
 
   useEffect(() => {
-    if (!acceptedRematchId || !peerPubkey || !game || !state || !peerDisplayName) {
+    if (!acceptedRematchId || acceptedRematchId === gameId) {
       return;
     }
-    if (rematchNavigationRef.current) {
-      return;
-    }
-
-    rematchNavigationRef.current = true;
-    void persistGame(
-      game,
-      state,
-      peerPubkey,
-      peerDisplayName,
-      peerFingerprint,
-      new Date().toISOString(),
-    ).then(() => {
-      onRematch(peerPubkey, peerDisplayName, acceptedRematchId);
-    });
-  }, [acceptedRematchId, game, onRematch, peerDisplayName, peerFingerprint, peerPubkey, state]);
+    void openRematchGame(acceptedRematchId);
+  }, [acceptedRematchId, game, gameId, peerDisplayName, peerFingerprint, peerPubkey, state]);
 
   /**
    * Offer move notifications only after the first remote move this device has
@@ -446,6 +435,31 @@ export function RemoteGameScreen({
     }
   }
 
+  async function openRematchGame(newGameId: string) {
+    if (!peerPubkey || !game || !state || !peerDisplayName || rematchNavigationRef.current) {
+      return;
+    }
+    if (newGameId === gameId) {
+      return;
+    }
+
+    rematchNavigationRef.current = true;
+    try {
+      await persistGame(
+        game,
+        state,
+        peerPubkey,
+        peerDisplayName,
+        peerFingerprint,
+        new Date().toISOString(),
+      );
+      onRematch(peerPubkey, peerDisplayName, newGameId);
+    } catch {
+      rematchNavigationRef.current = false;
+      setError("Could not open the rematch.");
+    }
+  }
+
   async function acceptRematch() {
     if (!game || !state || busy || !peerPubkey) {
       return;
@@ -469,6 +483,9 @@ export function RemoteGameScreen({
         rematchFirstPlayer(state, game),
       );
       setRematch(status);
+      if (status.status === "requested" && status.newGameId) {
+        await openRematchGame(status.newGameId);
+      }
     } catch (caught) {
       if (caught instanceof ApiError && caught.status === 409) {
         await refreshRematch();
@@ -497,7 +514,8 @@ export function RemoteGameScreen({
     setMessage(null);
 
     try {
-      setRematch(await postRematch(game.id, "decline"));
+      const sourceGameId = rematch?.gameId ?? game.id;
+      setRematch(await postRematch(sourceGameId, "decline"));
       setMessage("Rematch declined.");
     } catch (caught) {
       if (caught instanceof ApiError && caught.status === 409) {
@@ -599,9 +617,13 @@ export function RemoteGameScreen({
 
   const myIndex = playerIndexFor(game, identity.publicKeyId);
   const archived = Boolean(game.closedAt && state.status === "active");
-  const status = archived
-    ? "This game was archived because a newer game exists with this player."
-    : statusText(state, myIndex, peerDisplayName, pendingPlacement, selectedPiece);
+  const pendingRematchGame = rematch?.status === "requested" && rematch.newGameId === gameId;
+  const declinedRematchGame = rematch?.status === "declined" && rematch.newGameId === gameId;
+  const status = declinedRematchGame
+    ? "This rematch was declined."
+    : archived
+      ? "This game was archived because a newer game exists with this player."
+      : statusText(state, myIndex, peerDisplayName, pendingPlacement, selectedPiece);
 
   const sending = state.status === "active" && !archived && busy;
   const indicator: StatusIndicatorState =
@@ -613,13 +635,19 @@ export function RemoteGameScreen({
     rematch?.status === "requested" && rematch.requestedBy !== identity.publicKeyId;
   const rematchNotice =
     rematch?.status === "requested"
-      ? rematchRequestedByMe
-        ? `Rematch requested. Waiting for ${peerDisplayName} to accept or decline.`
-        : `${peerDisplayName} wants a rematch. Press Accept rematch or Decline.`
+      ? pendingRematchGame
+        ? rematchRequestedByMe
+          ? `Rematch requested. Waiting for ${peerDisplayName} to accept by making a move.`
+          : `${peerDisplayName} wants a rematch. Making a move accepts the rematch.`
+        : rematchRequestedByMe
+          ? `Rematch requested. Waiting for ${peerDisplayName} to accept or decline.`
+          : `${peerDisplayName} wants a rematch. Press Accept rematch or Decline.`
       : rematch?.status === "declined"
-        ? rematch.declinedBy === identity.publicKeyId
-          ? "You declined a rematch for this game."
-          : `${peerDisplayName} declined a rematch for this game. Rematch requests are closed.`
+        ? declinedRematchGame
+          ? "This rematch was declined and the game was closed."
+          : rematch.declinedBy === identity.publicKeyId
+            ? "You declined a rematch for this game."
+            : `${peerDisplayName} declined a rematch for this game. Rematch requests are closed.`
         : null;
   const canRequestRematch =
     Boolean(peerPubkey) &&
@@ -655,7 +683,7 @@ export function RemoteGameScreen({
             Refresh
           </button>
         )}
-        {state.status === "active" && !archived && (
+        {state.status === "active" && !archived && !pendingRematchGame && (
           <button
             type="button"
             className="danger-button"
@@ -680,7 +708,7 @@ export function RemoteGameScreen({
               {rematchRequestedByPeer ? "Accept rematch" : "Rematch"}
             </button>
           ))}
-        {rematchRequestedByPeer && (
+        {rematchRequestedByPeer && !pendingRematchGame && (
           <button
             type="button"
             className="secondary"
@@ -688,6 +716,16 @@ export function RemoteGameScreen({
             onClick={() => void declineRematch()}
           >
             Decline
+          </button>
+        )}
+        {pendingRematchGame && (
+          <button
+            type="button"
+            className="secondary"
+            disabled={busy}
+            onClick={() => void declineRematch()}
+          >
+            Decline rematch
           </button>
         )}
       </div>

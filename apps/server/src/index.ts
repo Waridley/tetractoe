@@ -545,8 +545,15 @@ app.get("/api/games/:id/rematch", async (request, reply) => {
   const rematch = db
     .prepare("SELECT * FROM rematch_requests WHERE game_id = ?")
     .get(params.id) as unknown as RematchRow | undefined;
+  const linkedRematch =
+    rematch ??
+    (db
+      .prepare(
+        "SELECT * FROM rematch_requests WHERE new_game_id = ? ORDER BY updated_at DESC LIMIT 1",
+      )
+      .get(params.id) as unknown as RematchRow | undefined);
 
-  return { rematch: rematch ? publicRematch(rematch) : null };
+  return { rematch: linkedRematch ? publicRematch(linkedRematch) : null };
 });
 
 app.post("/api/games/:id/rematch", async (request, reply) => {
@@ -587,6 +594,12 @@ app.post("/api/games/:id/rematch", async (request, reply) => {
     }
     if (rematch.status === "requested") {
       const now = new Date().toISOString();
+      if (rematch.new_game_id) {
+        db.prepare("UPDATE games SET closed_at = COALESCE(closed_at, ?) WHERE id = ?").run(
+          now,
+          rematch.new_game_id,
+        );
+      }
       db.prepare(
         `UPDATE rematch_requests
          SET status = 'declined', declined_by = ?, updated_at = ?
@@ -607,21 +620,29 @@ app.post("/api/games/:id/rematch", async (request, reply) => {
       return reply.code(400).send({ error: "first player must be a participant" });
     }
 
+    // Create the rematch game immediately so the other player can accept by
+    // sending a move instead of pressing an explicit accept button.
     const now = new Date().toISOString();
-    db.prepare(
-      `INSERT INTO rematch_requests (game_id, requested_by, first_player, status, created_at, updated_at)
-       VALUES (?, ?, ?, 'requested', ?, ?)`,
-    ).run(params.id, pubkey, body.firstPlayer, now, now);
+    db.prepare("UPDATE games SET closed_at = COALESCE(closed_at, ?) WHERE id = ?").run(now, params.id);
+    const secondPlayer = body.firstPlayer === game.player_a ? game.player_b : game.player_a;
+    const { row: created } = await createOrReuseGame(body.firstPlayer, secondPlayer);
+    const inserted = db.prepare(
+      `INSERT INTO rematch_requests (game_id, requested_by, first_player, status, new_game_id, created_at, updated_at)
+       VALUES (?, ?, ?, 'requested', ?, ?, ?)
+       ON CONFLICT(game_id) DO NOTHING`,
+    ).run(params.id, pubkey, body.firstPlayer, created.id, now, now);
 
     rematch = db
       .prepare("SELECT * FROM rematch_requests WHERE game_id = ?")
       .get(params.id) as unknown as RematchRow;
 
-    void notifyOtherParticipant(
-      game,
-      pubkey,
-      "Your opponent wants a rematch. Open the finished game to accept or decline.",
-    );
+    if (Number(inserted.changes) > 0) {
+      void notifyOtherParticipant(
+        game,
+        pubkey,
+        "Your opponent wants a rematch. Open the game and make a move to accept, or decline it.",
+      );
+    }
 
     return { rematch: publicRematch(rematch) };
   }
@@ -642,14 +663,19 @@ app.post("/api/games/:id/rematch", async (request, reply) => {
   // the new game, not why: the clients derive the loser from the encrypted
   // history and send that pubkey as firstPlayer.
   const now = new Date().toISOString();
-  db.prepare("UPDATE games SET closed_at = COALESCE(closed_at, ?) WHERE id = ?").run(now, params.id);
-  const secondPlayer = rematch.first_player === game.player_a ? game.player_b : game.player_a;
-  const { row: created } = await createOrReuseGame(rematch.first_player, secondPlayer);
+  let newGameId = rematch.new_game_id;
+  if (!newGameId) {
+    // Compatibility with a request created before the game was started eagerly.
+    db.prepare("UPDATE games SET closed_at = COALESCE(closed_at, ?) WHERE id = ?").run(now, params.id);
+    const secondPlayer = rematch.first_player === game.player_a ? game.player_b : game.player_a;
+    const { row: created } = await createOrReuseGame(rematch.first_player, secondPlayer);
+    newGameId = created.id;
+  }
   db.prepare(
     `UPDATE rematch_requests
      SET status = 'accepted', new_game_id = ?, updated_at = ?
      WHERE game_id = ?`,
-  ).run(created.id, now, params.id);
+  ).run(newGameId, now, params.id);
 
   rematch = db
     .prepare("SELECT * FROM rematch_requests WHERE game_id = ?")
@@ -801,6 +827,16 @@ app.post("/api/games/:id/moves", async (request, reply) => {
       now,
       params.id,
     );
+
+    // A move from the player who did not request the rematch accepts it.
+    const pendingRematch = db
+      .prepare("SELECT * FROM rematch_requests WHERE new_game_id = ? AND status = 'requested'")
+      .get(params.id) as unknown as RematchRow | undefined;
+    if (pendingRematch && pendingRematch.requested_by !== pubkey) {
+      db.prepare(
+        "UPDATE rematch_requests SET status = 'accepted', updated_at = ? WHERE game_id = ?",
+      ).run(now, pendingRematch.game_id);
+    }
 
     db.exec("COMMIT");
   } catch (error) {

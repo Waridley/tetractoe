@@ -9,7 +9,7 @@ The repository directory is named `quarto`, but the product name is **Tetralatti
 - 4×4 board and 16 unique pieces with four binary attributes.
 - Opening handoff, placement, handoff, win/draw detection, and forfeit.
 - One open game per player pair; rematches close the finished game before creating or reusing the newer open game.
-- Finished games stay in a review list until the player presses Done or Rematch. Done files the result in the game log without answering a rematch request; Rematch requests a rematch, and both players must accept. A decline closes rematch requests for that game. The loser of the finished game opens the rematch.
+- Finished games stay in a review list until the player presses Done or Rematch. Done files the result in the game log without answering a rematch request; Rematch requests a rematch and opens the rematch game. The other player accepts by making a move or pressing Accept rematch. A decline closes the pending game and blocks further requests. The loser of the finished game opens the rematch.
 - Local hotseat practice mode.
 - Accessible top-down board and optional lazy-loaded WebGL 3D view.
 - Client-held P-256 identity; signed auth; signed invite links.

@@ -53,6 +53,15 @@ function gameStatus(
   rematch: RematchStatus | null,
   myPubkey: string,
 ): string {
+  if (rematch?.status === "requested" && rematch.newGameId === summary.meta.id) {
+    return rematch.requestedBy === myPubkey
+      ? "Rematch requested · waiting for opponent"
+      : "Rematch requested · make a move to accept";
+  }
+  if (rematch?.status === "declined" && rematch.newGameId === summary.meta.id) {
+    return "Rematch declined";
+  }
+
   const result = gameResult(summary);
   if (rematch?.status === "requested") {
     return rematch.requestedBy === myPubkey
@@ -121,12 +130,10 @@ export function HomeScreen({
             }
 
             let rematch: RematchStatus | null = null;
-            if (state.status !== "active" || meta.closedAt) {
-              try {
-                rematch = await getRematch(meta.id);
-              } catch {
-                // Rematch status is advisory; keep the result visible without it.
-              }
+            try {
+              rematch = await getRematch(meta.id);
+            } catch {
+              // Rematch status is advisory; keep the result visible without it.
             }
 
             return {
@@ -302,8 +309,18 @@ export function HomeScreen({
     }
   }
 
+  const canceledRematchGames = new Set(
+    Object.values(rematches)
+      .filter((item) => item.status === "declined" && item.newGameId)
+      .map((item) => item.newGameId as string),
+  );
+  const visibleGames = games.filter(
+    (summary) =>
+      !(canceledRematchGames.has(summary.meta.id) && summary.meta.lastSeq === 0),
+  );
+
   const activeByPeer = new Map<string, CachedGame>();
-  for (const summary of games) {
+  for (const summary of visibleGames) {
     if (
       summary.state.status === "active" &&
       !summary.meta.closedAt &&
@@ -313,10 +330,10 @@ export function HomeScreen({
     }
   }
   const activeGames = [...activeByPeer.values()];
-  const reviewGames = games.filter(
+  const reviewGames = visibleGames.filter(
     (summary) => summary.state.status !== "active" && !summary.resultAcknowledgedAt,
   );
-  const logGames = games.filter(
+  const logGames = visibleGames.filter(
     (summary) =>
       Boolean(summary.resultAcknowledgedAt) ||
       (summary.state.status === "active" && Boolean(summary.meta.closedAt)),
@@ -420,8 +437,8 @@ export function HomeScreen({
           <h2 id="review-heading">Finished games to review</h2>
           <p className="muted">
             Open a finished game to confirm the result. Press Done to file it in the game log,
-            Rematch to request or accept a new game, or Decline a rematch request. Done does not
-            answer a rematch request.
+            Rematch to request or accept a new game, or Decline a rematch request. Making a move
+            in a rematch game also accepts it. Done does not answer a rematch request.
           </p>
           <ul className="card-list">
             {reviewGames.map((summary) => (
