@@ -1,9 +1,13 @@
 import { useState } from "react";
 import { generateDisplayName } from "../displayNames";
+import type { DisplaySettings } from "../types";
+import { DisplaySettingsControls } from "./DisplaySettingsControls";
 import { Throbber } from "./Throbber";
 
 interface OnboardingScreenProps {
   initialName: string;
+  settings: DisplaySettings;
+  onSettingsChange: (updater: (current: DisplaySettings) => DisplaySettings) => void;
   busy: boolean;
   error: string | null;
   onSubmitName: (name: string) => void;
@@ -12,6 +16,8 @@ interface OnboardingScreenProps {
 
 export function OnboardingScreen({
   initialName,
+  settings,
+  onSettingsChange,
   busy,
   error,
   onSubmitName,
@@ -128,7 +134,18 @@ export function OnboardingScreen({
         </div>
       </form>
 
-      <div className="onboarding-import">
+      <section
+        className="onboarding-section"
+        aria-labelledby="onboarding-accessibility-heading"
+      >
+        <h2 id="onboarding-accessibility-heading">Accessibility and display</h2>
+        <p className="muted">
+          Adjust scale, contrast, or board display now. You can change these anytime in settings.
+        </p>
+        <DisplaySettingsControls settings={settings} onChange={onSettingsChange} />
+      </section>
+
+      <div className="onboarding-section onboarding-import">
         <button
           type="button"
           className="secondary"

@@ -29,9 +29,10 @@ import { LocalGameScreen } from "./components/LocalGameScreen";
 import { RemoteGameScreen } from "./components/RemoteGameScreen";
 import { JoinScreen } from "./components/JoinScreen";
 import { OnboardingScreen } from "./components/OnboardingScreen";
+import { DisplaySettingsControls } from "./components/DisplaySettingsControls";
 import { NotificationSettings } from "./components/NotificationSettings";
 import { Throbber } from "./components/Throbber";
-import type { Theme, ViewMode } from "./types";
+import type { DisplaySettings } from "./types";
 
 type Screen =
   | { type: "home" }
@@ -70,20 +71,13 @@ function screenFromHistory(state: unknown): Screen | null {
   return isScreen(candidate) ? candidate : null;
 }
 
-interface Settings {
-  uiScale: number;
-  theme: Theme;
-  viewMode: ViewMode;
-  showLabels: boolean;
-}
-
 const SETTINGS_KEY = "tetralattice-settings";
 
-function loadSettings(): Settings {
+function loadSettings(): DisplaySettings {
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
     if (raw) {
-      const parsed = JSON.parse(raw) as Partial<Settings>;
+      const parsed = JSON.parse(raw) as Partial<DisplaySettings>;
       return {
         uiScale: typeof parsed.uiScale === "number" ? parsed.uiScale : 1,
         theme: parsed.theme === "dark" || parsed.theme === "contrast" ? parsed.theme : "light",
@@ -187,7 +181,7 @@ export default function App() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [joinError, setJoinError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [settings, setSettings] = useState<Settings>(loadSettings);
+  const [settings, setSettings] = useState<DisplaySettings>(loadSettings);
   const [backupText, setBackupText] = useState<string | null>(null);
   const [backupInput, setBackupInput] = useState("");
   const [backupStatus, setBackupStatus] = useState<string | null>(null);
@@ -671,6 +665,8 @@ export default function App() {
         <main id="main-content" tabIndex={-1}>
           <OnboardingScreen
             initialName={identity.displayName}
+            settings={settings}
+            onSettingsChange={setSettings}
             busy={setupBusy}
             error={setupError}
             onSubmitName={(name) => void chooseDisplayName(name)}
@@ -758,66 +754,7 @@ export default function App() {
 
         <details className="settings">
           <summary>Accessibility and display settings</summary>
-          <div className="setting-row">
-            <label htmlFor="ui-scale">Interface scale: {Math.round(settings.uiScale * 100)}%</label>
-            <input
-              id="ui-scale"
-              type="range"
-              min="1"
-              max="3"
-              step="0.25"
-              value={settings.uiScale}
-              aria-valuetext={`${Math.round(settings.uiScale * 100)} percent`}
-              onChange={(event) =>
-                setSettings((current) => ({ ...current, uiScale: Number(event.target.value) }))
-              }
-            />
-          </div>
-
-          <div className="setting-row">
-            <label htmlFor="theme">Theme</label>
-            <select
-              id="theme"
-              value={settings.theme}
-              onChange={(event) =>
-                setSettings((current) => ({ ...current, theme: event.target.value as Theme }))
-              }
-            >
-              <option value="light">Light</option>
-              <option value="dark">Dark</option>
-              <option value="contrast">High contrast</option>
-            </select>
-          </div>
-
-          <div className="setting-row">
-            <label htmlFor="view-mode">Board view</label>
-            <select
-              id="view-mode"
-              value={settings.viewMode}
-              onChange={(event) =>
-                setSettings((current) => ({
-                  ...current,
-                  viewMode: event.target.value === "3d" ? "3d" : "top-down",
-                }))
-              }
-            >
-              <option value="top-down">Top-down</option>
-              <option value="3d">3D view</option>
-            </select>
-          </div>
-
-          <div className="setting-row">
-            <label>
-              <input
-                type="checkbox"
-                checked={settings.showLabels}
-                onChange={(event) =>
-                  setSettings((current) => ({ ...current, showLabels: event.target.checked }))
-                }
-              />
-              Show piece attribute text on the board
-            </label>
-          </div>
+          <DisplaySettingsControls settings={settings} onChange={setSettings} />
 
           <NotificationSettings relayReady={sessionReady && !offline} />
 

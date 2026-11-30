@@ -475,6 +475,45 @@ test("onboarding accepts a custom display name", async ({ page }) => {
   await expect(page.locator(".identity-name strong")).toHaveText("Alice");
 });
 
+test("onboarding accessibility options apply live and persist", async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 320, height: 800 } });
+  const page = await context.newPage();
+
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Set up your player" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Accessibility and display" })).toBeVisible();
+
+  await page.locator("#ui-scale").fill("3");
+  await expect(page.locator('label[for="ui-scale"]')).toContainText("300%");
+  await page.locator("#theme").selectOption("contrast");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "contrast");
+  await page.locator("#view-mode").selectOption("3d");
+  await page.getByLabel("Show piece attribute text on the board").check();
+
+  expect(await runAxe(page)).toEqual([]);
+
+  const metrics = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    clientWidth: document.documentElement.clientWidth,
+  }));
+  expect(
+    metrics.scrollWidth,
+    `scrollWidth ${metrics.scrollWidth} > clientWidth ${metrics.clientWidth}`,
+  ).toBeLessThanOrEqual(metrics.clientWidth + 1);
+
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "contrast");
+
+  await page.locator("summary").filter({ hasText: "Accessibility" }).click();
+  await expect(page.locator('label[for="ui-scale"]')).toContainText("300%");
+  await expect(page.locator("#theme")).toHaveValue("contrast");
+  await expect(page.locator("#view-mode")).toHaveValue("3d");
+  await expect(page.getByLabel("Show piece attribute text on the board")).toBeChecked();
+
+  await context.close();
+});
+
 test("onboarding imports an existing identity", async ({ browser, page: pageA }) => {
   await openPage(pageA, "/");
 
