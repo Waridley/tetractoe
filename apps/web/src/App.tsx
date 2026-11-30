@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createIdentity, fingerprintFromJwk, publicKeyId } from "@tetralattice/crypto";
-import { createGame, ensureSession, getGames, isRelayUnavailable, postProfile } from "./api";
+import {
+  createGame,
+  ensureSession,
+  getGames,
+  isRelayUnavailable,
+  postProfile,
+  type GameMeta,
+} from "./api";
 import { parseInviteFromLocation, verifyInvite, type Invite, type VerifiedInvite } from "./invite";
 import {
   loadCachedGames,
@@ -16,10 +23,12 @@ import {
 } from "./storage";
 import { createBackupPayload, parseBackup } from "./backup";
 import { createProfileEnvelope, peerPubkeyFor } from "./game";
+import { generateDisplayName } from "./displayNames";
 import { HomeScreen } from "./components/HomeScreen";
 import { LocalGameScreen } from "./components/LocalGameScreen";
 import { RemoteGameScreen } from "./components/RemoteGameScreen";
 import { JoinScreen } from "./components/JoinScreen";
+import { OnboardingScreen } from "./components/OnboardingScreen";
 import { NotificationSettings } from "./components/NotificationSettings";
 import { Throbber } from "./components/Throbber";
 import type { Theme, ViewMode } from "./types";
@@ -113,6 +122,61 @@ function takeGameParam(): string | null {
   return gameId;
 }
 
+interface RestoreOutcome {
+  identity: StoredIdentity;
+  contacts: Contact[] | undefined;
+  importedGames: number;
+}
+
+async function restoreIdentityFromBackup(input: string): Promise<RestoreOutcome> {
+  const parsed = parseBackup(input);
+
+  const id = publicKeyId(parsed.publicJwk);
+  if (parsed.publicKeyId && parsed.publicKeyId !== id) {
+    throw new Error("Backup public key does not match its identifier.");
+  }
+
+  const restored: StoredIdentity = {
+    publicKeyId: id,
+    publicJwk: parsed.publicJwk,
+    privateJwk: parsed.privateJwk,
+    fingerprint: await fingerprintFromJwk(parsed.publicJwk),
+    displayName: parsed.displayName,
+    createdAt: parsed.createdAt ?? new Date().toISOString(),
+  };
+
+  await saveIdentity(restored);
+
+  if (parsed.contacts !== undefined) {
+    await saveContacts(parsed.contacts);
+  }
+
+  let importedGames = 0;
+  if (parsed.games.length > 0) {
+    const existing = await loadCachedGames(restored.publicKeyId);
+    const byId = new Map<string, CachedGame>(existing.map((game) => [game.meta.id, game]));
+    for (const game of parsed.games) {
+      const local = byId.get(game.meta.id);
+      if (!local || game.state.seq > local.state.seq) {
+        byId.set(game.meta.id, game);
+        importedGames += 1;
+      }
+    }
+    await saveCachedGames(restored.publicKeyId, [...byId.values()]);
+  }
+
+  return { identity: restored, contacts: parsed.contacts, importedGames };
+}
+
+async function publishGameProfile(
+  game: GameMeta,
+  identity: StoredIdentity,
+  peerPubkey: string,
+): Promise<void> {
+  const profile = await createProfileEnvelope(game, identity, peerPubkey);
+  await postProfile(game.id, profile);
+}
+
 export default function App() {
   const [identity, setIdentity] = useState<StoredIdentity | null>(null);
   const [contacts, setContacts] = useState<Contact[]>([]);
@@ -130,6 +194,10 @@ export default function App() {
   const [nameDraft, setNameDraft] = useState("");
   const [editingName, setEditingName] = useState(false);
   const [nameStatus, setNameStatus] = useState<{ message: string; error: boolean } | null>(null);
+  const [onboarding, setOnboarding] = useState(false);
+  const [generatedName, setGeneratedName] = useState("");
+  const [setupBusy, setSetupBusy] = useState(false);
+  const [setupError, setSetupError] = useState<string | null>(null);
   const connectionAttemptRef = useRef(0);
 
   useEffect(() => {
@@ -156,6 +224,25 @@ export default function App() {
     }
   }, []);
 
+  const routeFromLocation = useCallback(async () => {
+    const raw = parseInviteFromLocation();
+    if (raw) {
+      try {
+        const verified = await verifyInvite(raw);
+        setScreen({ type: "join", invite: verified, raw });
+      } catch (caught) {
+        setJoinError(caught instanceof Error ? caught.message : "Invalid invite link.");
+        clearJoinParam();
+      }
+      return;
+    }
+
+    const gameId = takeGameParam();
+    if (gameId) {
+      setScreen({ type: "game", gameId, peerName: "your opponent" });
+    }
+  }, []);
+
   useEffect(() => {
     function handlePopState(event: PopStateEvent) {
       setScreen(screenFromHistory(event.state) ?? { type: "home" });
@@ -170,16 +257,24 @@ export default function App() {
 
     async function boot() {
       try {
-        let stored = await loadIdentity();
+        const stored = await loadIdentity();
         if (!stored) {
           const created = await createIdentity();
-          stored = {
+          const name = generateDisplayName();
+          const pendingIdentity: StoredIdentity = {
             ...created,
-            displayName: `Player ${created.fingerprint.slice(0, 4)}`,
+            displayName: name,
             createdAt: new Date().toISOString(),
           };
-          await saveIdentity(stored);
-          await requestPersistentStorage();
+
+          if (cancelled) {
+            return;
+          }
+
+          setIdentity(pendingIdentity);
+          setGeneratedName(name);
+          setOnboarding(true);
+          return;
         }
 
         if (cancelled) {
@@ -197,21 +292,11 @@ export default function App() {
           setSessionReady(true);
         }
 
-        const raw = parseInviteFromLocation();
-        if (raw) {
-          try {
-            const verified = await verifyInvite(raw);
-            setScreen({ type: "join", invite: verified, raw });
-          } catch (caught) {
-            setJoinError(caught instanceof Error ? caught.message : "Invalid invite link.");
-            clearJoinParam();
-          }
-        } else {
-          const gameId = takeGameParam();
-          if (gameId) {
-            setScreen({ type: "game", gameId, peerName: "your opponent" });
-          }
+        if (cancelled) {
+          return;
         }
+
+        await routeFromLocation();
       } catch (caught) {
         setBootError(caught instanceof Error ? caught.message : "Could not start the app.");
       }
@@ -221,13 +306,95 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [routeFromLocation]);
 
   useEffect(() => {
     if (identity) {
       setNameDraft(identity.displayName);
     }
   }, [identity]);
+
+  const finishSetup = useCallback(
+    async (updated: StoredIdentity, nextContacts?: Contact[]) => {
+      setSetupBusy(true);
+      setSetupError(null);
+
+      try {
+        await saveIdentity(updated);
+        setIdentity(updated);
+        setContacts(nextContacts !== undefined ? nextContacts : await loadContacts());
+        setOnboarding(false);
+        setSessionReady(false);
+
+        try {
+          await ensureSession(updated);
+          setOffline(false);
+        } catch {
+          setOffline(true);
+        } finally {
+          setSessionReady(true);
+        }
+
+        await requestPersistentStorage();
+        await routeFromLocation();
+      } catch (caught) {
+        setSetupError(caught instanceof Error ? caught.message : "Could not save your identity.");
+      } finally {
+        setSetupBusy(false);
+      }
+    },
+    [routeFromLocation],
+  );
+
+  async function acceptGeneratedName() {
+    if (!identity || setupBusy) {
+      return;
+    }
+    await finishSetup({ ...identity, displayName: generatedName });
+  }
+
+  async function chooseDisplayName(name: string) {
+    if (!identity || setupBusy) {
+      return;
+    }
+
+    const trimmed = name.trim();
+    if (!trimmed) {
+      setSetupError("Display name cannot be empty.");
+      return;
+    }
+
+    await finishSetup({ ...identity, displayName: trimmed });
+  }
+
+  function regenerateName() {
+    if (setupBusy) {
+      return;
+    }
+
+    let next = generateDisplayName();
+    while (next === generatedName) {
+      next = generateDisplayName();
+    }
+    setGeneratedName(next);
+  }
+
+  async function importOnboardingIdentity(text: string) {
+    if (!text.trim() || setupBusy) {
+      return;
+    }
+
+    setSetupBusy(true);
+    setSetupError(null);
+
+    try {
+      const result = await restoreIdentityFromBackup(text);
+      await finishSetup(result.identity, result.contacts);
+    } catch (caught) {
+      setSetupError(caught instanceof Error ? caught.message : "Could not import the identity.");
+      setSetupBusy(false);
+    }
+  }
 
   const updateContacts = useCallback(async (next: Contact[]) => {
     setContacts(next);
@@ -262,8 +429,7 @@ export default function App() {
       const results = await Promise.allSettled(
         participantGames.map(async (game) => {
           const peerPubkey = peerPubkeyFor(game, updated.publicKeyId);
-          const profile = await createProfileEnvelope(game, updated, peerPubkey);
-          await postProfile(game.id, profile);
+          await publishGameProfile(game, updated, peerPubkey);
         }),
       );
       return results.every((result) => result.status === "fulfilled");
@@ -348,10 +514,19 @@ export default function App() {
 
   const createGameWith = useCallback(
     async (contact: Contact) => {
+      if (!identity) {
+        return;
+      }
+
       setBusy(true);
       setActionError(null);
       try {
         const game = await createGame(contact.pubkey);
+        try {
+          await publishGameProfile(game, identity, contact.pubkey);
+        } catch {
+          // Profile publication is best-effort; the game is still playable.
+        }
         navigate({ type: "game", gameId: game.id, peerName: contact.name });
       } catch (caught) {
         if (isRelayUnavailable(caught)) {
@@ -362,14 +537,23 @@ export default function App() {
         setBusy(false);
       }
     },
-    [markRelayUnavailable, navigate],
+    [identity, markRelayUnavailable, navigate],
   );
 
   const createRematch = useCallback(async (peerPubkey: string, peerName: string) => {
+    if (!identity) {
+      return;
+    }
+
     setBusy(true);
     setActionError(null);
     try {
       const game = await createGame(peerPubkey);
+      try {
+        await publishGameProfile(game, identity, peerPubkey);
+      } catch {
+        // Profile publication is best-effort; the game is still playable.
+      }
       navigate({ type: "game", gameId: game.id, peerName }, true);
     } catch (caught) {
       if (isRelayUnavailable(caught)) {
@@ -379,7 +563,7 @@ export default function App() {
     } finally {
       setBusy(false);
     }
-  }, [markRelayUnavailable, navigate]);
+  }, [identity, markRelayUnavailable, navigate]);
 
   async function exportBackup() {
     if (!identity) {
@@ -423,47 +607,15 @@ export default function App() {
     }
 
     try {
-      const parsed = parseBackup(backupInput);
+      const result = await restoreIdentityFromBackup(backupInput);
 
-      const id = publicKeyId(parsed.publicJwk);
-      if (parsed.publicKeyId && parsed.publicKeyId !== id) {
-        throw new Error("Backup public key does not match its identifier.");
+      setIdentity(result.identity);
+      if (result.contacts !== undefined) {
+        setContacts(result.contacts);
       }
-
-      const restored: StoredIdentity = {
-        publicKeyId: id,
-        publicJwk: parsed.publicJwk,
-        privateJwk: parsed.privateJwk,
-        fingerprint: await fingerprintFromJwk(parsed.publicJwk),
-        displayName: parsed.displayName,
-        createdAt: parsed.createdAt ?? new Date().toISOString(),
-      };
-
-      await saveIdentity(restored);
-
-      if (parsed.contacts !== undefined) {
-        await saveContacts(parsed.contacts);
-        setContacts(parsed.contacts);
-      }
-
-      let importedGames = 0;
-      if (parsed.games.length > 0) {
-        const existing = await loadCachedGames(restored.publicKeyId);
-        const byId = new Map<string, CachedGame>(existing.map((game) => [game.meta.id, game]));
-        for (const game of parsed.games) {
-          const local = byId.get(game.meta.id);
-          if (!local || game.state.seq > local.state.seq) {
-            byId.set(game.meta.id, game);
-            importedGames += 1;
-          }
-        }
-        await saveCachedGames(restored.publicKeyId, [...byId.values()]);
-      }
-
-      setIdentity(restored);
       setSessionReady(false);
       try {
-        await ensureSession(restored);
+        await ensureSession(result.identity);
         setOffline(false);
       } catch {
         setOffline(true);
@@ -472,8 +624,8 @@ export default function App() {
       setBackupText(null);
       setBackupInput("");
       setBackupStatus(
-        importedGames > 0
-          ? `Identity restored and saved. Imported ${importedGames} device-only archived game${importedGames === 1 ? "" : "s"}.`
+        result.importedGames > 0
+          ? `Identity restored and saved. Imported ${result.importedGames} device-only archived game${result.importedGames === 1 ? "" : "s"}.`
           : "Identity restored and saved.",
       );
     } catch (caught) {
@@ -490,6 +642,11 @@ export default function App() {
     setJoinError(null);
     try {
       const game = await createGame(screen.invite.pk);
+      try {
+        await publishGameProfile(game, identity, screen.invite.pk);
+      } catch {
+        // Profile publication is best-effort; the game is still playable.
+      }
       const contact: Contact = {
         pubkey: screen.invite.pk,
         name: screen.invite.name,
@@ -526,6 +683,24 @@ export default function App() {
         <h1>Tetralattice</h1>
         <Throbber label="Creating your local identity…" />
       </main>
+    );
+  }
+
+  if (onboarding) {
+    return (
+      <div className="app">
+        <main id="main-content" tabIndex={-1}>
+          <OnboardingScreen
+            generatedName={generatedName}
+            busy={setupBusy}
+            error={setupError}
+            onAcceptGenerated={() => void acceptGeneratedName()}
+            onRegenerate={regenerateName}
+            onSubmitName={(name) => void chooseDisplayName(name)}
+            onImportBackup={(text) => void importOnboardingIdentity(text)}
+          />
+        </main>
+      </div>
     );
   }
 

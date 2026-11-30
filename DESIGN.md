@@ -141,6 +141,8 @@ The client is the only place where game rules are evaluated. The server is a bli
 - The public key is the identity.
 - The private key is stored locally in IndexedDB.
 - A display name is a local label, not a unique account name.
+- First launch shows onboarding before the identity is persisted: the player can enter a display name, accept or regenerate a generated two-word name, or import an existing identity backup.
+- Generated display names are human-readable adjective + animal pairs, not fingerprint-derived hex labels.
 - Show a short key fingerprint next to every contact to disambiguate duplicate names.
 
 ### Authentication
@@ -486,6 +488,7 @@ The MVP described above is implemented:
 
 - Rules engine with opening handoff, placement, handoff, win/draw detection, and local practice.
 - P-256 identity, signed auth, signed invite links, local contact book, and identity backup/restore.
+- First-run onboarding with a generated word display name, custom name entry, and identity import.
 - E2EE game envelopes with ECDH/HKDF, AES-GCM, ECDSA signatures, and hash chaining.
 - Blind relay with SQLite; no plaintext game state is stored.
 - Polling-based async match list and game sync.

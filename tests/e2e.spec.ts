@@ -35,11 +35,31 @@ async function runAxe(page: import("@playwright/test").Page) {
   });
 }
 
+async function openPage(
+  page: import("@playwright/test").Page,
+  url: string,
+  options?: Parameters<import("@playwright/test").Page["goto"]>[1],
+) {
+  await page.goto(url, options);
+
+  const onboardingHeading = page.getByRole("heading", { name: "Set up your player" });
+  const appHeading = page.getByRole("heading", {
+    name: /^(Your games|Join |Game with )/,
+  });
+
+  await expect(onboardingHeading.or(appHeading)).toBeVisible();
+
+  if (await onboardingHeading.isVisible()) {
+    await page.getByRole("button", { name: "Use this name" }).click();
+    await expect(appHeading).toBeVisible();
+  }
+}
+
 test("home loads and scaling works", async ({ page }) => {
   const pageErrors: string[] = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
 
-  await page.goto("/");
+  await openPage(page, "/");
   await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
 
   await page.locator("summary").filter({ hasText: "Accessibility" }).click();
@@ -51,7 +71,7 @@ test("home loads and scaling works", async ({ page }) => {
 
 
 test("push config and subscription endpoints work for an authenticated session", async ({ page }) => {
-  await page.goto("/");
+  await openPage(page, "/");
   await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
 
   await expect
@@ -104,7 +124,7 @@ test("3D renderer loads only after switching to 3D view", async ({ page }) => {
   const requested: string[] = [];
   page.on("request", (request) => requested.push(request.url()));
 
-  await page.goto("/");
+  await openPage(page, "/");
   await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
   await page.getByRole("button", { name: "Start practice game" }).click();
   await expect(page.getByRole("heading", { name: "Local practice" })).toBeVisible();
@@ -120,7 +140,7 @@ test("3D renderer loads only after switching to 3D view", async ({ page }) => {
 });
 
 test("3D board rotates, pans and zooms without placing on drag", async ({ page }) => {
-  await page.goto("/");
+  await openPage(page, "/");
   await page.getByRole("button", { name: "Start practice game" }).click();
   await selectAndHand(page, "light big round hollow");
 
@@ -204,7 +224,7 @@ test("3D board rotates, pans and zooms without placing on drag", async ({ page }
 });
 
 test("3D board supports touch rotate, two-finger pan and pinch zoom", async ({ page }) => {
-  await page.goto("/");
+  await openPage(page, "/");
   await page.getByRole("button", { name: "Start practice game" }).click();
   await page.locator("summary").filter({ hasText: "Accessibility" }).click();
   await page.locator("#view-mode").selectOption("3d");
@@ -336,7 +356,7 @@ test("PWA install criteria are available from the production build", async ({ br
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const page = await context.newPage();
   const installUrl = "http://127.0.0.1:4173/";
-  await page.goto(installUrl, { waitUntil: "networkidle" });
+  await openPage(page, installUrl, { waitUntil: "networkidle" });
   await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
 
   const manifestResponse = await page.evaluate(async () => {
@@ -414,8 +434,69 @@ test("PWA install criteria are available from the production build", async ({ br
   await context.close();
 });
 
-test("display name can be edited from the header", async ({ page }) => {
+test("first launch offers a generated word name and saves it", async ({ page }) => {
   await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Set up your player" })).toBeVisible();
+
+  const suggestion = page.locator(".generated-name");
+  await expect(suggestion).toHaveText(/^[A-Z][a-z]+ [A-Z][a-z]+$/);
+  const firstSuggestion = await suggestion.textContent();
+
+  expect(await runAxe(page)).toEqual([]);
+
+  await page.getByRole("button", { name: "Try another name" }).click();
+  await expect(suggestion).not.toHaveText(firstSuggestion ?? "");
+
+  const acceptedName = await suggestion.textContent();
+  await page.getByRole("button", { name: "Use this name" }).click();
+  await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
+  await expect(page.locator(".identity-name strong")).toHaveText(acceptedName ?? "");
+
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Set up your player" })).toHaveCount(0);
+  await expect(page.locator(".identity-name strong")).toHaveText(acceptedName ?? "");
+});
+
+test("onboarding accepts a custom display name", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Set up your player" })).toBeVisible();
+
+  await page.locator("#onboarding-name").fill("Alice");
+  await page.getByRole("button", { name: "Save name and continue" }).click();
+  await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
+  await expect(page.locator(".identity-name strong")).toHaveText("Alice");
+});
+
+test("onboarding imports an existing identity", async ({ browser, page: pageA }) => {
+  await openPage(pageA, "/");
+
+  await pageA.getByRole("button", { name: "Edit display name" }).click();
+  await pageA.locator("#display-name").fill("Alice");
+  await pageA.locator("#display-name").press("Enter");
+  await expect(pageA.locator(".identity-name strong")).toHaveText("Alice");
+
+  await pageA.locator("summary").filter({ hasText: "Accessibility" }).click();
+  await pageA.getByRole("button", { name: "Export identity backup" }).click();
+  const backup = await pageA.locator("#backup-text").inputValue();
+
+  const contextB = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const pageB = await contextB.newPage();
+  await pageB.goto("/");
+  await expect(pageB.getByRole("heading", { name: "Set up your player" })).toBeVisible();
+
+  await pageB.getByRole("button", { name: "Import an existing identity" }).click();
+  await pageB.locator("#onboarding-backup").fill(backup);
+  await pageB.getByRole("button", { name: "Import identity" }).click();
+
+  await expect(pageB.getByRole("heading", { name: "Your games" })).toBeVisible();
+  await expect(pageB.locator(".identity-name strong")).toHaveText("Alice");
+
+  await contextB.close();
+});
+
+test("display name can be edited from the header", async ({ page }) => {
+  await openPage(page, "/");
   await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
 
   await page.getByRole("button", { name: "Edit display name" }).click();
@@ -449,7 +530,7 @@ test("display name changes propagate to an active game peer", async ({ browser, 
   const errors: string[] = [];
   pageA.on("pageerror", (error) => errors.push(`A: ${error.message}`));
 
-  await pageA.goto("/");
+  await openPage(pageA, "/");
   await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
   await pageA.getByRole("button", { name: "Create invite link" }).click();
   const inviteLink = await pageA.locator("#invite-link").inputValue();
@@ -457,7 +538,7 @@ test("display name changes propagate to an active game peer", async ({ browser, 
   const contextB = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const pageB = await contextB.newPage();
   pageB.on("pageerror", (error) => errors.push(`B: ${error.message}`));
-  await pageB.goto(inviteLink);
+  await openPage(pageB, inviteLink);
   await pageB.getByRole("button", { name: "Accept invite and start game" }).click();
   await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
 
@@ -492,7 +573,7 @@ test("identity backup restores the same player on another device", async ({ brow
   const errors: string[] = [];
   pageA.on("pageerror", (error) => errors.push(`A: ${error.message}`));
 
-  await pageA.goto("/");
+  await openPage(pageA, "/");
   await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
 
   await pageA.getByRole("button", { name: "Edit display name" }).click();
@@ -505,7 +586,7 @@ test("identity backup restores the same player on another device", async ({ brow
 
   const contextB = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const pageB = await contextB.newPage();
-  await pageB.goto(inviteLink);
+  await openPage(pageB, inviteLink);
   await pageB.getByRole("button", { name: "Accept invite and start game" }).click();
   await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
 
@@ -533,7 +614,7 @@ test("identity backup restores the same player on another device", async ({ brow
   const contextC = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const pageC = await contextC.newPage();
   pageC.on("pageerror", (error) => errors.push(`C: ${error.message}`));
-  await pageC.goto("/");
+  await openPage(pageC, "/");
   await expect(pageC.getByRole("heading", { name: "Your games" })).toBeVisible();
 
   await pageC.locator("summary").filter({ hasText: "Accessibility" }).click();
@@ -560,14 +641,14 @@ test("identity backup restores the same player on another device", async ({ brow
 });
 
 test("cached game list and archived logs survive an unreachable relay", async ({ browser, page: pageA }) => {
-  await pageA.goto("/");
+  await openPage(pageA, "/");
   await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
   await pageA.getByRole("button", { name: "Create invite link" }).click();
   const inviteLink = await pageA.locator("#invite-link").inputValue();
 
   const contextB = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const pageB = await contextB.newPage();
-  await pageB.goto(inviteLink);
+  await openPage(pageB, inviteLink);
   await pageB.getByRole("button", { name: "Accept invite and start game" }).click();
   await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
 
@@ -614,14 +695,14 @@ test("cached game list and archived logs survive an unreachable relay", async ({
 });
 
 test("menu and cached game render while relay connection is pending", async ({ browser, page: pageA }) => {
-  await pageA.goto("/");
+  await openPage(pageA, "/");
   await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
   await pageA.getByRole("button", { name: "Create invite link" }).click();
   const inviteLink = await pageA.locator("#invite-link").inputValue();
 
   const contextB = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const pageB = await contextB.newPage();
-  await pageB.goto(inviteLink);
+  await openPage(pageB, inviteLink);
   await pageB.getByRole("button", { name: "Accept invite and start game" }).click();
   await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
 
@@ -649,7 +730,7 @@ test("menu and cached game render while relay connection is pending", async ({ b
 });
 
 test("relay status recovers after a successful reconnection", async ({ page }) => {
-  await page.goto("/");
+  await openPage(page, "/");
   await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
 
   await page.route("**/api/**", (route) => route.abort());
@@ -667,7 +748,7 @@ test("relay status recovers after a successful reconnection", async ({ page }) =
 
 test("interface scale slider uses a compact touch area on mobile", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/");
+  await openPage(page, "/");
   await page.locator("summary").filter({ hasText: "Accessibility" }).click();
 
   const slider = page.locator("#ui-scale");
@@ -682,7 +763,7 @@ test("interface scale slider uses a compact touch area on mobile", async ({ page
 });
 
 test("home and practice have no WCAG violations", async ({ page }) => {
-  await page.goto("/");
+  await openPage(page, "/");
   await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
 
   expect(await runAxe(page)).toEqual([]);
@@ -698,7 +779,7 @@ test("home and practice have no WCAG violations", async ({ page }) => {
 });
 
 test("browser back from a match returns to the main menu", async ({ page }) => {
-  await page.goto("/");
+  await openPage(page, "/");
   await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
 
   await page.getByRole("button", { name: "Start practice game" }).click();
@@ -709,7 +790,7 @@ test("browser back from a match returns to the main menu", async ({ page }) => {
 });
 
 test("local practice detects a winning line", async ({ page }) => {
-  await page.goto("/");
+  await openPage(page, "/");
   await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
   await page.getByRole("button", { name: "Start practice game" }).click();
 
@@ -726,7 +807,7 @@ test("local practice detects a winning line", async ({ page }) => {
 });
 
 test("piece pool is a board-sized 4x4 grid with used pieces disabled", async ({ page }) => {
-  await page.goto("/");
+  await openPage(page, "/");
   await page.getByRole("button", { name: "Start practice game" }).click();
 
   await expect(page.getByRole("button", { name: "A1, empty" })).toHaveText("");
@@ -751,7 +832,7 @@ test("piece pool is a board-sized 4x4 grid with used pieces disabled", async ({ 
 });
 
 test("big pieces are at least 50% larger than small pieces", async ({ page }) => {
-  await page.goto("/");
+  await openPage(page, "/");
   await page.getByRole("button", { name: "Start practice game" }).click();
 
   const diameters = await page.evaluate(() => {
@@ -784,7 +865,7 @@ test("big pieces are at least 50% larger than small pieces", async ({ page }) =>
 test("square hollow markers are square and hollow fills sit closer to mid luminance", async ({
   page,
 }) => {
-  await page.goto("/");
+  await openPage(page, "/");
   await page.getByRole("button", { name: "Start practice game" }).click();
 
   const hollowPieces = await page.evaluate(() => {
@@ -841,7 +922,7 @@ test("square hollow markers are square and hollow fills sit closer to mid lumina
 });
 
 test("pending placement can be moved before handoff", async ({ page }) => {
-  await page.goto("/");
+  await openPage(page, "/");
   await page.getByRole("button", { name: "Start practice game" }).click();
 
   await selectAndHand(page, "light big round hollow");
@@ -870,7 +951,7 @@ test("invite and asynchronous move sync across two clients", async ({ browser, p
   const errors: string[] = [];
   pageA.on("pageerror", (error) => errors.push(`A: ${error.message}`));
 
-  await pageA.goto("/");
+  await openPage(pageA, "/");
   await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
   await pageA.getByRole("button", { name: "Create invite link" }).click();
   const inviteLink = await pageA.locator("#invite-link").inputValue();
@@ -880,7 +961,7 @@ test("invite and asynchronous move sync across two clients", async ({ browser, p
   const pageB = await contextB.newPage();
   pageB.on("pageerror", (error) => errors.push(`B: ${error.message}`));
 
-  await pageB.goto(inviteLink);
+  await openPage(pageB, inviteLink);
   await expect(pageB.getByRole("heading", { name: /^Join / })).toBeVisible();
   await pageB.getByRole("button", { name: "Accept invite and start game" }).click();
   await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
@@ -894,6 +975,9 @@ test("invite and asynchronous move sync across two clients", async ({ browser, p
   await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
   const gameButton = pageA.getByRole("button", { name: /^Game with / }).first();
   await expect(gameButton).toBeVisible();
+  expect(await gameButton.locator(".card-title").textContent()).toMatch(
+    /^Game with [A-Z][a-z]+ [A-Z][a-z]+$/,
+  );
   await gameButton.click();
   await expect(pageA.getByRole("heading", { name: /^Game with / })).toBeVisible();
 
@@ -911,14 +995,14 @@ test("invite and asynchronous move sync across two clients", async ({ browser, p
 });
 
 test("notification game deep link opens the matching game", async ({ browser, page: pageA }) => {
-  await pageA.goto("/");
+  await openPage(pageA, "/");
   await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
   await pageA.getByRole("button", { name: "Create invite link" }).click();
   const inviteLink = await pageA.locator("#invite-link").inputValue();
 
   const contextB = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const pageB = await contextB.newPage();
-  await pageB.goto(inviteLink);
+  await openPage(pageB, inviteLink);
   await pageB.getByRole("button", { name: "Accept invite and start game" }).click();
   await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
 
@@ -928,7 +1012,7 @@ test("notification game deep link opens the matching game", async ({ browser, pa
     return data.games[0].id as string;
   });
 
-  await pageB.goto(`/?game=${encodeURIComponent(gameId)}`);
+  await openPage(pageB, `/?game=${encodeURIComponent(gameId)}`);
   await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
   await expect(pageB.getByRole("button", { name: "A1, empty" })).toBeVisible();
   expect(await pageB.evaluate(() => window.location.search)).toBe("");
@@ -939,7 +1023,7 @@ test("notification game deep link opens the matching game", async ({ browser, pa
 test("no document-level horizontal overflow at 320px and 300% scale", async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 320, height: 800 } });
   const page = await context.newPage();
-  await page.goto("/");
+  await openPage(page, "/");
   await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
 
   await page.locator("summary").filter({ hasText: "Accessibility" }).click();
@@ -970,7 +1054,7 @@ test("no document-level horizontal overflow at 320px and 300% scale", async ({ b
 });
 
 test("keyboard navigation and activation complete a practice turn", async ({ page }) => {
-  await page.goto("/");
+  await openPage(page, "/");
   await page.getByRole("button", { name: "Start practice game" }).click();
 
   const a1 = page.getByRole("button", { name: "A1, empty" });
@@ -1020,13 +1104,13 @@ test("keyboard navigation and activation complete a practice turn", async ({ pag
 });
 
 test("creating a game with an existing peer reuses the open game", async ({ browser, page: pageA }) => {
-  await pageA.goto("/");
+  await openPage(pageA, "/");
   await pageA.getByRole("button", { name: "Create invite link" }).click();
   const inviteLink = await pageA.locator("#invite-link").inputValue();
 
   const contextB = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const pageB = await contextB.newPage();
-  await pageB.goto(inviteLink);
+  await openPage(pageB, inviteLink);
   await pageB.getByRole("button", { name: "Accept invite and start game" }).click();
   await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
 
@@ -1046,13 +1130,13 @@ test("creating a game with an existing peer reuses the open game", async ({ brow
 });
 
 test("forfeit at any time ends the game and Done files it in the log", async ({ browser, page: pageA }) => {
-  await pageA.goto("/");
+  await openPage(pageA, "/");
   await pageA.getByRole("button", { name: "Create invite link" }).click();
   const inviteLink = await pageA.locator("#invite-link").inputValue();
 
   const contextB = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const pageB = await contextB.newPage();
-  await pageB.goto(inviteLink);
+  await openPage(pageB, inviteLink);
   await pageB.getByRole("button", { name: "Accept invite and start game" }).click();
   await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
 
@@ -1089,13 +1173,13 @@ test("forfeit at any time ends the game and Done files it in the log", async ({ 
 });
 
 test("finished games stay in review and rematch reuses the newer game", async ({ browser, page: pageA }) => {
-  await pageA.goto("/");
+  await openPage(pageA, "/");
   await pageA.getByRole("button", { name: "Create invite link" }).click();
   const inviteLink = await pageA.locator("#invite-link").inputValue();
 
   const contextB = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const pageB = await contextB.newPage();
-  await pageB.goto(inviteLink);
+  await openPage(pageB, inviteLink);
   await pageB.getByRole("button", { name: "Accept invite and start game" }).click();
   await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
 
@@ -1133,7 +1217,7 @@ test("finished games stay in review and rematch reuses the newer game", async ({
 });
 
 test("settings, join, and game screens have no WCAG violations", async ({ browser, page }) => {
-  await page.goto("/");
+  await openPage(page, "/");
   await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
 
   await page.locator("summary").filter({ hasText: "Accessibility" }).click();
@@ -1149,7 +1233,7 @@ test("settings, join, and game screens have no WCAG violations", async ({ browse
 
   const contextB = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const pageB = await contextB.newPage();
-  await pageB.goto(inviteLink);
+  await openPage(pageB, inviteLink);
   await expect(pageB.getByRole("heading", { name: /^Join / })).toBeVisible();
   expect(await runAxe(pageB)).toEqual([]);
 
@@ -1161,14 +1245,14 @@ test("settings, join, and game screens have no WCAG violations", async ({ browse
 });
 
 test("full asynchronous game reaches a winning line", async ({ browser, page: pageA }) => {
-  await pageA.goto("/");
+  await openPage(pageA, "/");
   await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
   await pageA.getByRole("button", { name: "Create invite link" }).click();
   const inviteLink = await pageA.locator("#invite-link").inputValue();
 
   const contextB = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const pageB = await contextB.newPage();
-  await pageB.goto(inviteLink);
+  await openPage(pageB, inviteLink);
   await pageB.getByRole("button", { name: "Accept invite and start game" }).click();
   await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
 
