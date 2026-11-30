@@ -11,7 +11,7 @@ export const ATTRIBUTE_BITS: Record<Attribute, number> = {
 export const ATTRIBUTE_VALUES: Record<Attribute, [string, string]> = {
   color: ["light", "dark"],
   size: ["small", "big"],
-  shape: ["round", "square"],
+  shape: ["round", "triangle"],
   fill: ["hollow", "solid"],
 };
 

@@ -19,7 +19,7 @@ describe("pieces", () => {
 
   it("describes a known piece", () => {
     expect(pieceDescription(0)).toBe("light small round hollow");
-    expect(pieceDescription(15)).toBe("dark big square solid");
+    expect(pieceDescription(15)).toBe("dark big triangle solid");
   });
 });
 
@@ -47,8 +47,8 @@ describe("win detection", () => {
     let state = createInitialState();
     state = applyMove(state, { place: null, handoff: 2 }); // light big round hollow
     state = applyMove(state, { place: 0, handoff: 3 }); // dark big round hollow
-    state = applyMove(state, { place: 1, handoff: 6 }); // light big square hollow
-    state = applyMove(state, { place: 2, handoff: 7 }); // dark big square hollow
+    state = applyMove(state, { place: 1, handoff: 6 }); // light big triangle hollow
+    state = applyMove(state, { place: 2, handoff: 7 }); // dark big triangle hollow
     state = applyMove(state, { place: 3, handoff: null });
 
     expect(state.status).toBe("won");

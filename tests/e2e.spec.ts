@@ -335,6 +335,35 @@ test("3D renderer loads only after switching to 3D view", async ({ page }) => {
   expect(await runAxe(page)).toEqual([]);
 });
 
+test("3D board renders solid and hollow tetrahedra without errors", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+
+  await openPage(page, "/");
+  await page.getByRole("button", { name: "Start practice game" }).click();
+
+  await page.locator("summary").filter({ hasText: "Accessibility" }).click();
+  await page.locator("#view-mode").selectOption("3d");
+  await expect(page.locator(".board-3d canvas")).toBeVisible();
+
+  await selectAndHand(page, "light big triangle hollow");
+  await page.locator('.board-3d button[data-index="0"]').click();
+  await expect(page.locator('.board-3d button[data-index="0"]')).toHaveAttribute(
+    "aria-label",
+    "A1, light big triangle hollow",
+  );
+
+  await selectAndHand(page, "dark small triangle solid");
+  await page.locator('.board-3d button[data-index="5"]').click();
+  await expect(page.locator('.board-3d button[data-index="5"]')).toHaveAttribute(
+    "aria-label",
+    "B2, dark small triangle solid",
+  );
+
+  expect(errors).toEqual([]);
+  expect(await runAxe(page)).toEqual([]);
+});
+
 test("3D board rotates, pans and zooms without placing on drag", async ({ page }) => {
   await openPage(page, "/");
   await page.getByRole("button", { name: "Start practice game" }).click();
@@ -1121,9 +1150,9 @@ test("local practice detects a winning line", async ({ page }) => {
   await page.getByRole("button", { name: "A1, empty" }).click();
   await selectAndHand(page, "dark big round hollow");
   await page.getByRole("button", { name: "B1, empty" }).click();
-  await selectAndHand(page, "light big square hollow");
+  await selectAndHand(page, "light big triangle hollow");
   await page.getByRole("button", { name: "C1, empty" }).click();
-  await selectAndHand(page, "dark big square hollow");
+  await selectAndHand(page, "dark big triangle hollow");
   await page.getByRole("button", { name: "D1, empty" }).click();
 
   await expect(page.locator(".status")).toContainText("Player 1 wins with a size line");
@@ -1166,7 +1195,7 @@ test("big pieces are at least 50% larger than small pieces", async ({ page }) =>
       if (!button) {
         throw new Error(`Piece not found: ${label}`);
       }
-      const shape = button.querySelector("svg circle, svg rect");
+      const shape = button.querySelector("svg circle, svg polygon");
       if (!shape) {
         throw new Error(`Shape not found: ${label}`);
       }
@@ -1176,16 +1205,16 @@ test("big pieces are at least 50% larger than small pieces", async ({ page }) =>
     return {
       bigRound: measure("Select light big round hollow"),
       smallRound: measure("Select light small round hollow"),
-      bigSquare: measure("Select light big square hollow"),
-      smallSquare: measure("Select light small square hollow"),
+      bigTriangle: measure("Select light big triangle hollow"),
+      smallTriangle: measure("Select light small triangle hollow"),
     };
   });
 
   expect(diameters.bigRound).toBeGreaterThanOrEqual(diameters.smallRound * 1.5);
-  expect(diameters.bigSquare).toBeGreaterThanOrEqual(diameters.smallSquare * 1.5);
+  expect(diameters.bigTriangle).toBeGreaterThanOrEqual(diameters.smallTriangle * 1.5);
 });
 
-test("square hollow markers are square and hollow fills sit closer to mid luminance", async ({
+test("triangle hollow markers are triangles and hollow fills sit closer to mid luminance", async ({
   page,
 }) => {
   await openPage(page, "/");
@@ -1211,7 +1240,7 @@ test("square hollow markers are square and hollow fills sit closer to mid lumina
       if (!label.startsWith("Select")) {
         return [];
       }
-      const shapes = [...button.querySelectorAll("svg circle, svg rect")];
+      const shapes = [...button.querySelectorAll("svg circle, svg polygon")];
       if (shapes.length < 2) {
         return [];
       }
@@ -1236,8 +1265,8 @@ test("square hollow markers are square and hollow fills sit closer to mid lumina
   for (const piece of hollowPieces) {
     expect(piece.markerCloserToMid).toBe(true);
     expect(piece.outlineContrasts).toBe(true);
-    if (piece.label.includes("square")) {
-      expect(piece.markerShape).toBe("rect");
+    if (piece.label.includes("triangle")) {
+      expect(piece.markerShape).toBe("polygon");
     } else {
       expect(piece.markerShape).toBe("circle");
     }
@@ -2135,12 +2164,12 @@ test("full asynchronous game reaches a winning line", async ({ browser, page: pa
   await moveA("A2", "dark big round hollow");
 
   // Player 0 starts building a dark line along row 1.
-  await moveB("A1", "light big square solid");
+  await moveB("A1", "light big triangle solid");
   await moveA("B2", "dark big round solid");
-  await moveB("B1", "dark small square hollow");
-  await moveA("C2", "dark big square hollow");
+  await moveB("B1", "dark small triangle hollow");
+  await moveA("C2", "dark big triangle hollow");
   await moveB("C1", "light big round solid");
-  await moveA("D2", "dark big square solid");
+  await moveA("D2", "dark big triangle solid");
   await pageB.getByRole("button", { name: "Refresh" }).click();
   await expect(pageB.locator(".status")).toContainText("Your turn");
   await pageB.getByRole("button", { name: "D1, empty" }).click();

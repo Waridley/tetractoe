@@ -4,6 +4,7 @@ import type { GameState } from "@tetralattice/rules";
 import { pieceAttribute, pieceDescription, squareName } from "@tetralattice/rules";
 import { PieceAttributes } from "./PieceAttributes";
 import { OrbitCameraController } from "../cameraController";
+import { createTetrahedronGeometry } from "../tetrahedronGeometry";
 import type { Theme } from "../types";
 
 interface Board3DProps {
@@ -94,79 +95,15 @@ const PALETTES: Record<Theme, Palette> = {
   },
 };
 
-function roundedRectContour(
-  target: THREE.Shape | THREE.Path,
-  width: number,
-  height: number,
-  radius: number,
-  clockwise: boolean,
-): void {
-  const x = -width / 2;
-  const y = -height / 2;
-
-  if (clockwise) {
-    target.moveTo(x + radius, y);
-    target.lineTo(x, y + radius);
-    target.lineTo(x, y + height - radius);
-    target.quadraticCurveTo(x, y + height, x + radius, y + height);
-    target.lineTo(x + width - radius, y + height);
-    target.quadraticCurveTo(x + width, y + height, x + width, y + height - radius);
-    target.lineTo(x + width, y + radius);
-    target.quadraticCurveTo(x + width, y, x + width - radius, y);
-    target.lineTo(x + radius, y);
-  } else {
-    target.moveTo(x + radius, y);
-    target.lineTo(x + width - radius, y);
-    target.quadraticCurveTo(x + width, y, x + width, y + radius);
-    target.lineTo(x + width, y + height - radius);
-    target.quadraticCurveTo(x + width, y + height, x + width - radius, y + height);
-    target.lineTo(x + radius, y + height);
-    target.quadraticCurveTo(x, y + height, x, y + height - radius);
-    target.lineTo(x, y + radius);
-    target.quadraticCurveTo(x, y, x + radius, y);
-  }
-}
-
 function buildPiece(piece: number, pending: boolean, palette: Palette): THREE.Group {
   const big = pieceAttribute(piece, "size");
-  const square = pieceAttribute(piece, "shape");
+  const triangle = pieceAttribute(piece, "shape");
   const hollow = !pieceAttribute(piece, "fill");
   const dark = pieceAttribute(piece, "color");
 
   const fill = dark ? palette.darkPiece : palette.lightPiece;
   const body = dark ? palette.darkBody : palette.lightBody;
   const outline = dark ? palette.darkOutline : palette.lightOutline;
-
-  const width = big ? 0.66 : 0.42;
-  const radius = big ? 0.31 : 0.2;
-  const height = big ? TALL_PIECE_HEIGHT : SHORT_PIECE_HEIGHT;
-
-  const shape = new THREE.Shape();
-  if (square) {
-    roundedRectContour(shape, width, width, width * 0.08, false);
-    if (hollow) {
-      const hole = new THREE.Path();
-      roundedRectContour(hole, width * 0.38, width * 0.38, width * 0.04, true);
-      shape.holes.push(hole);
-    }
-  } else {
-    shape.absarc(0, 0, radius, 0, Math.PI * 2, false);
-    if (hollow) {
-      const hole = new THREE.Path();
-      hole.absarc(0, 0, radius * 0.42, 0, Math.PI * 2, true);
-      shape.holes.push(hole);
-    }
-  }
-
-  const geometry = new THREE.ExtrudeGeometry(shape, {
-    depth: height,
-    bevelEnabled: true,
-    bevelSegments: 2,
-    bevelSize: 0.02,
-    bevelThickness: 0.016,
-    curveSegments: 32,
-  });
-  geometry.translate(0, 0, -height / 2);
 
   const capMaterial = new THREE.MeshStandardMaterial({
     color: fill,
@@ -179,7 +116,55 @@ function buildPiece(piece: number, pending: boolean, palette: Palette): THREE.Gr
     color: body,
     roughness: 0.56,
     metalness: 0.03,
+    emissive: pending ? new THREE.Color(palette.accent) : new THREE.Color(0x000000),
+    emissiveIntensity: pending ? 0.12 : 0,
   });
+
+  const group = new THREE.Group();
+
+  if (triangle) {
+    const edgeLength = big ? 0.76 : 0.43;
+    const geometry = createTetrahedronGeometry(edgeLength, { hollow });
+    const mesh = new THREE.Mesh(geometry, hollow ? [capMaterial, sideMaterial] : capMaterial);
+    mesh.position.y = 0.012;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+
+    const edges = new THREE.LineSegments(
+      new THREE.EdgesGeometry(geometry, 24),
+      new THREE.LineBasicMaterial({ color: outline }),
+    );
+    edges.position.y = 0.012;
+
+    if (!hollow) {
+      sideMaterial.dispose();
+    }
+
+    group.add(mesh);
+    group.add(edges);
+    return group;
+  }
+
+  const radius = big ? 0.31 : 0.2;
+  const height = big ? TALL_PIECE_HEIGHT : SHORT_PIECE_HEIGHT;
+
+  const shape = new THREE.Shape();
+  shape.absarc(0, 0, radius, 0, Math.PI * 2, false);
+  if (hollow) {
+    const hole = new THREE.Path();
+    hole.absarc(0, 0, radius * 0.42, 0, Math.PI * 2, true);
+    shape.holes.push(hole);
+  }
+
+  const geometry = new THREE.ExtrudeGeometry(shape, {
+    depth: height,
+    bevelEnabled: true,
+    bevelSegments: 2,
+    bevelSize: 0.02,
+    bevelThickness: 0.016,
+    curveSegments: 32,
+  });
+  geometry.translate(0, 0, -height / 2);
 
   const mesh = new THREE.Mesh(geometry, [capMaterial, sideMaterial]);
   mesh.rotation.x = -Math.PI / 2;
@@ -194,7 +179,6 @@ function buildPiece(piece: number, pending: boolean, palette: Palette): THREE.Gr
   edges.rotation.x = -Math.PI / 2;
   edges.position.y = height / 2;
 
-  const group = new THREE.Group();
   group.add(mesh);
   group.add(edges);
 

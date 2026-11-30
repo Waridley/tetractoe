@@ -14,7 +14,7 @@ The game uses a 4×4 board and 16 unique pieces. Each piece has four binary attr
 
 - light / dark
 - big / small
-- round / square
+- round / triangle
 - hollow / solid
 
 On a turn, a player:
@@ -73,7 +73,7 @@ Each piece is a 4-bit value. All 16 combinations are present exactly once:
 ```
 bit 0: color   0 = light, 1 = dark
 bit 1: size    0 = small, 1 = big
-bit 2: shape   0 = round, 1 = square
+bit 2: shape   0 = round, 1 = triangle
 bit 3: fill    0 = hollow, 1 = solid
 ```
 
@@ -377,7 +377,7 @@ Accessibility is a primary requirement, not a polish step.
 - Honor `prefers-color-scheme`, `prefers-contrast`, and `prefers-reduced-motion`.
 - Never rely on color alone:
   - color: strong outlines and optional text badges,
-  - shape: circle vs square,
+  - shape: circle vs triangle (tetrahedron in 3D),
   - size: actual piece diameter in top-down and 3D views,
   - hollow/solid: visible hole.
 - Use vector shapes and strokes that scale cleanly; avoid thin lines.
