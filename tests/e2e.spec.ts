@@ -50,7 +50,7 @@ async function openPage(
   await expect(onboardingHeading.or(appHeading)).toBeVisible();
 
   if (await onboardingHeading.isVisible()) {
-    await page.getByRole("button", { name: "Use this name" }).click();
+    await page.getByRole("button", { name: "Save name and continue" }).click();
     await expect(appHeading).toBeVisible();
   }
 }
@@ -438,24 +438,24 @@ test("first launch offers a generated word name and saves it", async ({ page }) 
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Set up your player" })).toBeVisible();
 
-  const suggestion = page.locator(".generated-name");
-  await expect(suggestion).toHaveText(/^[A-Z][a-z]+ [A-Z][a-z]+$/);
-  const firstSuggestion = await suggestion.textContent();
+  const suggestion = page.locator("#onboarding-name");
+  await expect(suggestion).toHaveValue(/^[A-Z][a-z]+ [A-Z][a-z]+$/);
+  const firstSuggestion = await suggestion.inputValue();
 
   expect(await runAxe(page)).toEqual([]);
 
-  await page.getByRole("button", { name: "Try another name" }).click();
-  await expect(suggestion).not.toHaveText(firstSuggestion ?? "");
+  await page.getByRole("button", { name: "Regenerate random name" }).click();
+  await expect(suggestion).not.toHaveValue(firstSuggestion);
 
-  const acceptedName = await suggestion.textContent();
-  await page.getByRole("button", { name: "Use this name" }).click();
+  const acceptedName = await suggestion.inputValue();
+  await page.getByRole("button", { name: "Save name and continue" }).click();
   await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
-  await expect(page.locator(".identity-name strong")).toHaveText(acceptedName ?? "");
+  await expect(page.locator(".identity-name strong")).toHaveText(acceptedName);
 
   await page.reload();
   await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Set up your player" })).toHaveCount(0);
-  await expect(page.locator(".identity-name strong")).toHaveText(acceptedName ?? "");
+  await expect(page.locator(".identity-name strong")).toHaveText(acceptedName);
 });
 
 test("onboarding accepts a custom display name", async ({ page }) => {

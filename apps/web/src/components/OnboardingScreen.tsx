@@ -1,36 +1,48 @@
 import { useState } from "react";
+import { generateDisplayName } from "../displayNames";
 import { Throbber } from "./Throbber";
 
 interface OnboardingScreenProps {
-  generatedName: string;
+  initialName: string;
   busy: boolean;
   error: string | null;
-  onAcceptGenerated: () => void;
-  onRegenerate: () => void;
   onSubmitName: (name: string) => void;
   onImportBackup: (text: string) => void;
 }
 
 export function OnboardingScreen({
-  generatedName,
+  initialName,
   busy,
   error,
-  onAcceptGenerated,
-  onRegenerate,
   onSubmitName,
   onImportBackup,
 }: OnboardingScreenProps) {
-  const [name, setName] = useState("");
+  const [name, setName] = useState(initialName);
+  const [announcement, setAnnouncement] = useState("");
   const [backup, setBackup] = useState("");
   const [showImport, setShowImport] = useState(false);
+
+  function regenerate() {
+    if (busy) {
+      return;
+    }
+
+    let next = generateDisplayName();
+    while (next === name) {
+      next = generateDisplayName();
+    }
+    setName(next);
+    setAnnouncement(`Suggested name: ${next}`);
+  }
 
   return (
     <section className="join-card onboarding-card" aria-labelledby="onboarding-heading">
       <h1 id="onboarding-heading">Set up your player</h1>
       <p>
-        Tetralattice keeps your player identity on this device. Choose a display name now; the
-        other player will see it in games and invites. Your key fingerprint stays private and is
-        used only to tell players apart.
+        Tetralattice keeps your player identity on this device. A random display name has been
+        filled in below; edit it or generate another one. The other player will see this name in
+        games and invites. Your key fingerprint stays private and is used only to tell players
+        apart.
       </p>
 
       {error && (
@@ -39,21 +51,6 @@ export function OnboardingScreen({
         </p>
       )}
 
-      <div className="generated-name-box">
-        <p className="muted">Suggested name</p>
-        <p className="generated-name" aria-live="polite">
-          {generatedName}
-        </p>
-        <div className="toolbar">
-          <button type="button" onClick={onAcceptGenerated} disabled={busy}>
-            Use this name
-          </button>
-          <button type="button" className="secondary" onClick={onRegenerate} disabled={busy}>
-            Try another name
-          </button>
-        </div>
-      </div>
-
       <form
         className="name-form"
         onSubmit={(event) => {
@@ -61,15 +58,25 @@ export function OnboardingScreen({
           onSubmitName(name);
         }}
       >
-        <label htmlFor="onboarding-name">Or choose your own display name</label>
+        <label htmlFor="onboarding-name">Display name</label>
         <input
           id="onboarding-name"
           type="text"
           value={name}
           maxLength={60}
           autoComplete="nickname"
+          aria-describedby="onboarding-name-hint"
           onChange={(event) => setName(event.target.value)}
         />
+        <p id="onboarding-name-hint" className="muted">
+          Leave the suggested name as-is, edit it, or generate a different random name.
+        </p>
+        <p className="sr-only" aria-live="polite">
+          {announcement}
+        </p>
+        <button type="button" className="secondary" onClick={regenerate} disabled={busy}>
+          Regenerate random name
+        </button>
         <button type="submit" disabled={busy || !name.trim()}>
           Save name and continue
         </button>

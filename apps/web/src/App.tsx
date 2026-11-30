@@ -195,7 +195,6 @@ export default function App() {
   const [editingName, setEditingName] = useState(false);
   const [nameStatus, setNameStatus] = useState<{ message: string; error: boolean } | null>(null);
   const [onboarding, setOnboarding] = useState(false);
-  const [generatedName, setGeneratedName] = useState("");
   const [setupBusy, setSetupBusy] = useState(false);
   const [setupError, setSetupError] = useState<string | null>(null);
   const connectionAttemptRef = useRef(0);
@@ -272,7 +271,6 @@ export default function App() {
           }
 
           setIdentity(pendingIdentity);
-          setGeneratedName(name);
           setOnboarding(true);
           return;
         }
@@ -346,13 +344,6 @@ export default function App() {
     [routeFromLocation],
   );
 
-  async function acceptGeneratedName() {
-    if (!identity || setupBusy) {
-      return;
-    }
-    await finishSetup({ ...identity, displayName: generatedName });
-  }
-
   async function chooseDisplayName(name: string) {
     if (!identity || setupBusy) {
       return;
@@ -365,18 +356,6 @@ export default function App() {
     }
 
     await finishSetup({ ...identity, displayName: trimmed });
-  }
-
-  function regenerateName() {
-    if (setupBusy) {
-      return;
-    }
-
-    let next = generateDisplayName();
-    while (next === generatedName) {
-      next = generateDisplayName();
-    }
-    setGeneratedName(next);
   }
 
   async function importOnboardingIdentity(text: string) {
@@ -691,11 +670,9 @@ export default function App() {
       <div className="app">
         <main id="main-content" tabIndex={-1}>
           <OnboardingScreen
-            generatedName={generatedName}
+            initialName={identity.displayName}
             busy={setupBusy}
             error={setupError}
-            onAcceptGenerated={() => void acceptGeneratedName()}
-            onRegenerate={regenerateName}
             onSubmitName={(name) => void chooseDisplayName(name)}
             onImportBackup={(text) => void importOnboardingIdentity(text)}
           />
