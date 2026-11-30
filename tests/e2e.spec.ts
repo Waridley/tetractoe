@@ -1654,6 +1654,51 @@ test("a move in a rematch game accepts it and the loser opens", async ({ browser
   await contextB.close();
 });
 
+test("a finished rematch game offers another rematch", async ({ browser, page: pageA }) => {
+  await openPage(pageA, "/");
+  await pageA.getByRole("button", { name: "Create invite link" }).click();
+  const inviteLink = await pageA.locator("#invite-link").inputValue();
+
+  const contextB = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const pageB = await contextB.newPage();
+  await openPage(pageB, inviteLink);
+  await pageB.getByRole("button", { name: "Accept invite and start game" }).click();
+  await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
+
+  // Finish the first game.
+  await pageB.getByRole("button", { name: "Forfeit" }).click();
+  await expect(pageB.locator(".status")).toContainText("You forfeited");
+
+  // Start a rematch from the review list.
+  await pageA.reload();
+  const reviewCards = pageA.locator('section[aria-labelledby="review-heading"] .card');
+  await expect(reviewCards).toHaveCount(1);
+  await reviewCards.first().click();
+  await pageA.getByRole("button", { name: "Rematch" }).click();
+  await expect(pageA.locator(".status")).toContainText("Waiting for", { timeout: 15_000 });
+
+  // The loser accepts by opening the pending game and making a move.
+  await pageB.getByRole("button", { name: "Back" }).click();
+  const activeCardsB = pageB.locator('section[aria-labelledby="games-heading"] .card-list .card');
+  await expect(activeCardsB).toHaveCount(1, { timeout: 15_000 });
+  await expect(activeCardsB).toContainText("make a move to accept", { timeout: 15_000 });
+  await activeCardsB.first().click();
+  await selectAndHand(pageB, "light small round hollow");
+  await expect(pageB.locator(".status")).toContainText("Waiting for");
+
+  // Finish the rematch game too. Its own Rematch button must still be available.
+  await pageB.getByRole("button", { name: "Forfeit" }).click();
+  await expect(pageB.locator(".status")).toContainText("You forfeited");
+  await expect(pageB.getByRole("button", { name: "Rematch" })).toBeVisible();
+  await pageB.getByRole("button", { name: "Rematch" }).click();
+  await expect(pageB.locator(".status")).toContainText("Your turn", { timeout: 15_000 });
+  await expect(
+    pageB.getByRole("status").filter({ hasText: "accept by making a move" }),
+  ).toBeVisible();
+
+  await contextB.close();
+});
+
 test("an explicit accept still opens the rematch", async ({ browser, page: pageA }) => {
   await openPage(pageA, "/");
   await pageA.getByRole("button", { name: "Create invite link" }).click();

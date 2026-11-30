@@ -549,7 +549,10 @@ app.get("/api/games/:id/rematch", async (request, reply) => {
     rematch ??
     (db
       .prepare(
-        "SELECT * FROM rematch_requests WHERE new_game_id = ? ORDER BY updated_at DESC LIMIT 1",
+        `SELECT * FROM rematch_requests
+         WHERE new_game_id = ? AND status IN ('requested', 'declined')
+         ORDER BY updated_at DESC
+         LIMIT 1`,
       )
       .get(params.id) as unknown as RematchRow | undefined);
 
