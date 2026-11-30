@@ -823,11 +823,23 @@ p {
   margin: 0;
 }
 
+.name-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
 .name-form button {
-  align-self: flex-start;
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
+}
+
+.name-form button svg {
+  flex: none;
+  width: 1.2em;
+  height: 1.2em;
 }
 
 .onboarding-import {

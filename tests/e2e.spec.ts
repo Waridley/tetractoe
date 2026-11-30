@@ -444,6 +444,13 @@ test("first launch offers a generated word name and saves it", async ({ page }) 
 
   expect(await runAxe(page)).toEqual([]);
 
+  const saveBox = await page.getByRole("button", { name: "Save" }).boundingBox();
+  const randomBox = await page.getByRole("button", { name: "Random" }).boundingBox();
+  expect(saveBox).not.toBeNull();
+  expect(randomBox).not.toBeNull();
+  expect(randomBox!.x).toBeGreaterThan(saveBox!.x);
+  expect(Math.abs(randomBox!.y - saveBox!.y)).toBeLessThan(4);
+
   await page.getByRole("button", { name: "Random" }).click();
   await expect(suggestion).not.toHaveValue(firstSuggestion);
 

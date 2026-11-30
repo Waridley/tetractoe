@@ -74,38 +74,58 @@ export function OnboardingScreen({
         <p className="sr-only" aria-live="polite">
           {announcement}
         </p>
-        <button type="button" className="secondary" onClick={regenerate} disabled={busy}>
-          <svg
-            viewBox="0 0 24 24"
-            width="20"
-            height="20"
-            aria-hidden="true"
-            focusable="false"
-          >
-            <path
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.25"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              d="M16.023 9.348h4.992V4.356m0 0h-4.992m4.992 0-3.181 3.183a8.25 8.25 0 0 0-13.803 3.7M4.031 12.659a8.25 8.25 0 0 0 13.803 3.7l3.181 3.182m0-4.991v4.991h-4.992"
-            />
-          </svg>
-          Random
-        </button>
-        <button type="submit" disabled={busy || !name.trim()}>
-          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">
-            <path
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.25"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              d="m4.5 12.75 6 6 9-13.5"
-            />
-          </svg>
-          Save
-        </button>
+        <div className="name-form-actions">
+          <button type="submit" disabled={busy || !name.trim()}>
+            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">
+              <path
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.25"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="m4.5 12.75 6 6 9-13.5"
+              />
+            </svg>
+            Save
+          </button>
+          <button type="button" className="secondary" onClick={regenerate} disabled={busy}>
+            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">
+              <path
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.25"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M3 12a9 9 0 0 1 15-6.7L21 8"
+              />
+              <path
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.25"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M21 3v5h-5"
+              />
+              <path
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.25"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M21 12a9 9 0 0 1-15 6.7L3 16"
+              />
+              <path
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.25"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M3 21v-5h5"
+              />
+            </svg>
+            Random
+          </button>
+        </div>
       </form>
 
       <div className="onboarding-import">
