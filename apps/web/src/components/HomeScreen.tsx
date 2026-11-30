@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fingerprintFromJwk } from "@tetralattice/crypto";
 import { getGame, getGames, isRelayUnavailable } from "../api";
+import { fallbackDisplayName } from "../displayNames";
 import { loadGameState, loadPeerDisplayName, peerPubkeyFor, playerIndexFor } from "../game";
 import { createInvite, inviteUrl } from "../invite";
 import {
@@ -105,7 +106,7 @@ export function HomeScreen({
               state,
               myIndex,
               peer,
-              peerName: remoteName ?? existing?.name ?? `Player ${fingerprint}`,
+              peerName: remoteName ?? existing?.name ?? fallbackDisplayName(fingerprint),
               fingerprint,
               resultAcknowledgedAt: cached?.resultAcknowledgedAt ?? null,
               remoteName,

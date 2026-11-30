@@ -131,3 +131,20 @@ function capitalize(word: string): string {
 export function generateDisplayName(): string {
   return `${capitalize(pick(ADJECTIVES))} ${capitalize(pick(NOUNS))}`;
 }
+
+/**
+ * A stable word-based fallback for a peer whose profile is unavailable. It is
+ * derived from the fingerprint so the same peer does not appear under a new
+ * random name on each refresh, and it avoids exposing the raw hex fingerprint
+ * as a display name.
+ */
+export function fallbackDisplayName(fingerprint: string): string {
+  let hash = 0;
+  for (let index = 0; index < fingerprint.length; index += 1) {
+    hash = (hash * 31 + fingerprint.charCodeAt(index)) >>> 0;
+  }
+
+  const adjective = ADJECTIVES[hash % ADJECTIVES.length];
+  const noun = NOUNS[Math.floor(hash / ADJECTIVES.length) % NOUNS.length];
+  return `${capitalize(adjective)} ${capitalize(noun)}`;
+}
