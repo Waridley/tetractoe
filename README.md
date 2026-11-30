@@ -136,7 +136,7 @@ For players outside the tailnet, use `tailscale funnel` or a public reverse prox
 - Stored game data: encrypted move envelopes, game salt, hashes, participant public keys, sequence numbers, timestamps, and a closed-at marker.
 - No plaintext board, pieces, turn, winner, or forfeiting player is stored.
 - Push subscriptions are stored as a browser endpoint, its encryption keys, and the owning participant public key.
-- Notification payloads contain only a generic title/body and a game ID; board state is never sent.
+- Notification payloads contain only a generic title/body and a game ID; board state and names are never sent. Each device substitutes the opponent display name it has already decrypted and cached locally.
 - Sessions are stored in SQLite so they survive relay restarts.
 - Transport is HTTPS via Tailscale Serve in production.
 - An attacker with the database sees ciphertext and metadata only.
@@ -153,7 +153,7 @@ For players outside the tailnet, use `tailscale funnel` or a public reverse prox
 
 ## Move notifications
 
-Open “Accessibility and display settings” and press **Enable move notifications** on each device where you want alerts. The first time you send a move to another player, the game also offers to enable notifications. The browser requests notification permission. When an opponent posts a move, the relay sends a generic Web Push message containing the game ID; clicking the notification opens that game. Use the same button to disable notifications.
+Open “Accessibility and display settings” and press **Enable move notifications** on each device where you want alerts. The first time you send a move to another player, the game also offers to enable notifications. The browser requests notification permission. When an opponent posts a move, the relay sends a generic Web Push message containing the game ID. The service worker looks up the opponent name this device already decrypted, shows “Name made a move”, and clicking the notification opens that game. Use the same button to disable notifications.
 
 Web Push requires an installed PWA with an active service worker. On iOS this requires iOS 16.4 or later and the app added to the Home Screen. The relay generates and persists VAPID keys in SQLite unless `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` are set.
 

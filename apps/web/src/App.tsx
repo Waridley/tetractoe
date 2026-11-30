@@ -10,6 +10,7 @@ import {
 } from "./api";
 import { parseInviteFromLocation, verifyInvite, type Invite, type VerifiedInvite } from "./invite";
 import {
+  loadCachedGame,
   loadCachedGames,
   loadContacts,
   loadIdentity,
@@ -227,7 +228,7 @@ export default function App() {
     }
   }, []);
 
-  const routeFromLocation = useCallback(async () => {
+  const routeFromLocation = useCallback(async (owner: string) => {
     const raw = parseInviteFromLocation();
     if (raw) {
       try {
@@ -242,7 +243,16 @@ export default function App() {
 
     const gameId = takeGameParam();
     if (gameId) {
-      setScreen({ type: "game", gameId, peerName: "your opponent" });
+      let peerName = "your opponent";
+      try {
+        const cached = await loadCachedGame(owner, gameId);
+        if (cached?.peerName) {
+          peerName = cached.peerName;
+        }
+      } catch {
+        // The game screen will resolve the name from the relay profile.
+      }
+      setScreen({ type: "game", gameId, peerName });
     }
   }, []);
 
@@ -254,6 +264,44 @@ export default function App() {
     window.addEventListener("popstate", handlePopState);
     return () => window.removeEventListener("popstate", handlePopState);
   }, []);
+
+  useEffect(() => {
+    if (!("serviceWorker" in navigator)) {
+      return;
+    }
+
+    function handleServiceWorkerMessage(event: MessageEvent) {
+      const data = event.data as
+        | { type?: unknown; url?: unknown; gameId?: unknown; peerName?: unknown }
+        | null;
+      if (!data || data.type !== "tetralattice:navigate") {
+        return;
+      }
+
+      let gameId = typeof data.gameId === "string" ? data.gameId : null;
+      if (!gameId && typeof data.url === "string") {
+        try {
+          gameId = new URL(data.url, window.location.origin).searchParams.get("game");
+        } catch {
+          gameId = null;
+        }
+      }
+      if (!gameId) {
+        return;
+      }
+
+      const peerName =
+        typeof data.peerName === "string" && data.peerName.trim()
+          ? data.peerName.trim()
+          : "your opponent";
+      navigate({ type: "game", gameId, peerName });
+    }
+
+    navigator.serviceWorker.addEventListener("message", handleServiceWorkerMessage);
+    return () => {
+      navigator.serviceWorker.removeEventListener("message", handleServiceWorkerMessage);
+    };
+  }, [navigate]);
 
   useEffect(() => {
     let cancelled = false;
@@ -298,7 +346,7 @@ export default function App() {
           return;
         }
 
-        await routeFromLocation();
+        await routeFromLocation(stored.publicKeyId);
       } catch (caught) {
         setBootError(caught instanceof Error ? caught.message : "Could not start the app.");
       }
@@ -338,7 +386,7 @@ export default function App() {
         }
 
         await requestPersistentStorage();
-        await routeFromLocation();
+        await routeFromLocation(updated.publicKeyId);
       } catch (caught) {
         setSetupError(caught instanceof Error ? caught.message : "Could not save your identity.");
       } finally {

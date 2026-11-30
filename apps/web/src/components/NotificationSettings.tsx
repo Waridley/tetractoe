@@ -80,7 +80,8 @@ export function NotificationSettings({ relayReady }: NotificationSettingsProps) 
       </p>
       <p className="hint">
         Receive a notification when your opponent makes a move. The relay sends only a game ID and
-        a generic message through your browser&apos;s push service; it never sends board state.
+        a generic message through your browser&apos;s push service; it never sends board state or
+        names. This device fills in the opponent name it already decrypted.
       </p>
       {!state.supported ? (
         <p className="muted">

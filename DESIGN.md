@@ -277,7 +277,8 @@ Production never decrypts server-side. A separate dev mode may store plaintext o
 - The match list and game screen poll while the app is open.
 - After the first remote move sent from a device, the game offers to enable move notifications. Accepting asks the browser for notification permission, stores the push subscription, and turns on the move-notification setting; declining leaves it off and the offer is not repeated.
 - Opt-in Web Push subscriptions are tied to participant public keys. The relay sends the other participant a generic notification containing only a game ID; board state and names are never sent.
-- A service worker displays the notification and opens the matching game when clicked.
+- The receiving device keeps a local game-ID-to-opponent-name index. The service worker reads it to show the decrypted display name in the notification, falling back to the generic relay text when no local name exists.
+- A service worker displays the notification and opens the matching game when clicked, reusing an open app window when possible.
 - VAPID keys are persisted by the relay unless supplied through environment variables.
 - The browser's push service necessarily sees the subscription endpoint and generic notification metadata.
 

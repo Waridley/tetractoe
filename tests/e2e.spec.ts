@@ -619,6 +619,62 @@ test("PWA install criteria are available from the production build", async ({ br
   expect(serviceWorkerAssets.pushStatus).toBe(200);
   expect(serviceWorkerAssets.pushText).toContain('addEventListener("push"');
   expect(serviceWorkerAssets.pushText).toContain('addEventListener("notificationclick"');
+  expect(serviceWorkerAssets.pushText).toContain("lookupNotificationPeerName");
+
+  // The app stores decrypted opponent names locally so the push worker can
+  // name the mover without the relay ever seeing the name.
+  await page.evaluate(async () => {
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open("tetralattice-notifications", 1);
+      request.onupgradeneeded = () => {
+        const database = request.result;
+        if (!database.objectStoreNames.contains("games")) {
+          database.createObjectStore("games", { keyPath: "gameId" });
+        }
+      };
+      request.onsuccess = () => {
+        const database = request.result;
+        const transaction = database.transaction("games", "readwrite");
+        transaction.objectStore("games").put({
+          gameId: "notification-test-game",
+          peerName: "Amber Badger",
+          updatedAt: new Date().toISOString(),
+        });
+        transaction.oncomplete = () => {
+          database.close();
+          resolve();
+        };
+        transaction.onerror = () => reject(transaction.error);
+      };
+      request.onerror = () => reject(request.error);
+    });
+  });
+
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  const serviceWorkerHandle =
+    context.serviceWorkers().find((worker) => worker.url().endsWith("/sw.js")) ??
+    (await context.waitForEvent("serviceworker"));
+  const notificationCopy = await serviceWorkerHandle.evaluate(async () => {
+    const worker = self as unknown as {
+      lookupNotificationPeerName: (gameId: string) => Promise<string | null>;
+      buildNotificationContent: (
+        payload: { title?: string; body?: string },
+        peerName: string | null,
+      ) => { title: string; body: string };
+      gameUrl: (gameId: string | null) => string;
+    };
+    const peerName = await worker.lookupNotificationPeerName("notification-test-game");
+    const content = worker.buildNotificationContent({}, peerName);
+    return {
+      peerName,
+      ...content,
+      url: worker.gameUrl("notification-test-game"),
+    };
+  });
+  expect(notificationCopy.peerName).toBe("Amber Badger");
+  expect(notificationCopy.title).toBe("Amber Badger made a move");
+  expect(notificationCopy.body).toContain("open the game");
+  expect(notificationCopy.url).toBe(`${installUrl}?game=notification-test-game`);
 
   const cdp = await context.newCDPSession(page);
   await cdp.send("Page.enable");

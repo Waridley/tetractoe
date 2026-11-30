@@ -1,6 +1,7 @@
 import type { Identity } from "@tetralattice/crypto";
 import type { GameState } from "@tetralattice/rules";
 import type { GameMeta } from "./api";
+import { saveNotificationGames } from "./notificationStore";
 
 export interface StoredIdentity extends Identity {
   displayName: string;
@@ -107,6 +108,12 @@ export async function saveCachedGames(owner: string, games: CachedGame[]): Promi
     games,
     savedAt: new Date().toISOString(),
   });
+
+  try {
+    await saveNotificationGames(games);
+  } catch {
+    // Notification labels are a convenience; never fail the game cache for them.
+  }
 }
 
 export async function saveCachedGame(owner: string, game: CachedGame): Promise<void> {
