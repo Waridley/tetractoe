@@ -735,6 +735,15 @@ test("PWA install criteria are available from the production build", async ({ br
   expect(earlyScript.status).toBe(200);
   expect(earlyScript.text).toContain('addEventListener("beforeinstallprompt"');
 
+  // Without a captured prompt the section stays visible with manual install
+  // guidance instead of disappearing.
+  await page.evaluate(() => {
+    (window as unknown as { __tetralatticeInstallPrompt: null }).__tetralatticeInstallPrompt = null;
+    window.dispatchEvent(new Event("tetralattice:install-prompt-change"));
+  });
+  await expect(page.getByText("Progressive Web App (PWA)")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Install app" })).toBeVisible();
+
   // The browser only fires this event when installation is available. Fake the
   // early-capture handoff to confirm the main menu button opens the prompt.
   await page.evaluate(() => {
@@ -753,6 +762,7 @@ test("PWA install criteria are available from the production build", async ({ br
 
   const installButton = page.getByRole("button", { name: "Install app" });
   await expect(installButton).toBeVisible();
+  await expect(page.getByText("Progressive Web App (PWA)")).toHaveCount(0);
   await installButton.click();
   await expect
     .poll(() =>

@@ -122,7 +122,7 @@ export function HomeScreen({
   const [inviteLink, setInviteLink] = useState<string | null>(null);
   const [copyStatus, setCopyStatus] = useState<string | null>(null);
   const [installStatus, setInstallStatus] = useState<string | null>(null);
-  const { installed, promptInstall } = useInstallPrompt();
+  const { canInstall, installed, promptInstall } = useInstallPrompt();
 
   const refresh = useCallback(async () => {
     if (!relayReady) {
@@ -336,7 +336,7 @@ export function HomeScreen({
     const outcome = await promptInstall();
     if (outcome === "unavailable") {
       setInstallStatus(
-        "Your browser did not open an install prompt. Use its Install app or Add to Home Screen option instead.",
+        "Use your browser's Install, Create Shortcut, or Add to Home Screen option to install Tetralattice.",
       );
     } else if (outcome === "accepted") {
       setInstallStatus("Tetralattice is being installed.");
@@ -686,6 +686,13 @@ export function HomeScreen({
           <p className="muted">
             Install Tetralattice to launch it from your home screen and play in its own window.
           </p>
+          {!canInstall && (
+            <p className="hint">
+              Tetralattice is a Progressive Web App (PWA). This browser does not offer an
+              automatic install prompt, so you may need to choose Install, Create Shortcut, or
+              Add to Home Screen from the browser&apos;s settings menu.
+            </p>
+          )}
           <button type="button" onClick={() => void handleInstall()}>
             Install app
           </button>
