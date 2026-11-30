@@ -18,10 +18,14 @@ import {
 import {
   db,
   publicGame,
+  publicMatch,
   publicMove,
   publicProfile,
   publicRematch,
+  publicRestriction,
   type GameRow,
+  type MatchRequestRow,
+  type MatchRestrictionRow,
   type MoveRow,
   type ProfileRow,
   type PushConfigRow,
@@ -98,7 +102,60 @@ function purgeClosedGames(): void {
   db.prepare("DELETE FROM games WHERE closed_at IS NOT NULL AND closed_at <= ?").run(cutoff);
 }
 
+function purgeExpiredRestrictions(): void {
+  db.prepare("DELETE FROM match_restrictions WHERE expires_at IS NOT NULL AND expires_at <= ?").run(
+    new Date().toISOString(),
+  );
+}
+
+function activeRestriction(blocker: string, blocked: string): MatchRestrictionRow | undefined {
+  return db
+    .prepare(
+      `SELECT * FROM match_restrictions
+       WHERE blocker = ? AND blocked = ? AND (expires_at IS NULL OR expires_at > ?)`,
+    )
+    .get(blocker, blocked, new Date().toISOString()) as unknown as MatchRestrictionRow | undefined;
+}
+
+function setRestriction(
+  blocker: string,
+  blocked: string,
+  durationMinutes: number | null,
+): MatchRestrictionRow {
+  const now = new Date().toISOString();
+  const expiresAt =
+    durationMinutes === null ? null : new Date(Date.now() + durationMinutes * 60_000).toISOString();
+
+  db.prepare(
+    `INSERT INTO match_restrictions (blocker, blocked, expires_at, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(blocker, blocked) DO UPDATE SET
+       expires_at = excluded.expires_at,
+       updated_at = excluded.updated_at`,
+  ).run(blocker, blocked, expiresAt, now, now);
+
+  return db
+    .prepare("SELECT * FROM match_restrictions WHERE blocker = ? AND blocked = ?")
+    .get(blocker, blocked) as unknown as MatchRestrictionRow;
+}
+
+function opposingPlayer(game: GameRow, pubkey: string): string {
+  return game.player_a === pubkey ? game.player_b : game.player_a;
+}
+
+function matchBlockedReply(
+  reply: { code: (status: number) => { send: (body: unknown) => void } },
+  restriction: MatchRestrictionRow,
+) {
+  return reply.code(403).send({
+    error: "match blocked",
+    blocked: restriction.expires_at === null,
+    blockedUntil: restriction.expires_at,
+  });
+}
+
 purgeClosedGames();
+purgeExpiredRestrictions();
 
 const cleanupTimer = setInterval(() => {
   const now = Date.now();
@@ -114,6 +171,7 @@ const cleanupTimer = setInterval(() => {
   }
   db.prepare("DELETE FROM sessions WHERE expires <= ?").run(now);
   purgeClosedGames();
+  purgeExpiredRestrictions();
 }, 60 * 60 * 1000);
 cleanupTimer.unref();
 
@@ -455,9 +513,29 @@ app.post("/api/games", async (request, reply) => {
     return reply.code(400).send({ error: "first player must be a participant" });
   }
 
+  const restriction = activeRestriction(body.peerPubkey, pubkey);
+  if (restriction) {
+    return matchBlockedReply(reply, restriction);
+  }
+
   const playerA = body.firstPlayer ?? pubkey;
   const playerB = playerA === pubkey ? body.peerPubkey : pubkey;
   const { row, existing } = await createOrReuseGame(playerA, playerB);
+
+  if (!existing) {
+    const now = new Date().toISOString();
+    db.prepare(
+      `INSERT INTO match_requests (game_id, requested_by, status, created_at, updated_at)
+       VALUES (?, ?, 'requested', ?, ?)
+       ON CONFLICT(game_id) DO NOTHING`,
+    ).run(row.id, pubkey, now, now);
+
+    void notifyOtherParticipant(
+      row,
+      pubkey,
+      "You have a new match invitation. Open the game to accept by playing or decline it.",
+    );
+  }
 
   return reply.code(existing ? 200 : 201).send({ game: publicGame(row), existing });
 });
@@ -527,7 +605,7 @@ app.post("/api/games/:id/close", async (request, reply) => {
   return { game: publicGame(row) };
 });
 
-app.get("/api/games/:id/rematch", async (request, reply) => {
+app.get("/api/games/:id/offers", async (request, reply) => {
   const pubkey = requireAuth(request, reply);
   if (!pubkey) {
     return;
@@ -555,8 +633,14 @@ app.get("/api/games/:id/rematch", async (request, reply) => {
          LIMIT 1`,
       )
       .get(params.id) as unknown as RematchRow | undefined);
+  const match = db
+    .prepare("SELECT * FROM match_requests WHERE game_id = ?")
+    .get(params.id) as unknown as MatchRequestRow | undefined;
 
-  return { rematch: linkedRematch ? publicRematch(linkedRematch) : null };
+  return {
+    rematch: linkedRematch ? publicRematch(linkedRematch) : null,
+    match: match ? publicMatch(match) : null,
+  };
 });
 
 app.post("/api/games/:id/rematch", async (request, reply) => {
@@ -573,6 +657,7 @@ app.post("/api/games/:id/rematch", async (request, reply) => {
     .object({
       action: z.enum(["accept", "decline"]),
       firstPlayer: z.string().min(1).max(500).optional(),
+      durationMinutes: z.number().int().min(1).max(525_600).nullable().optional(),
     })
     .parse(request.body);
 
@@ -611,11 +696,26 @@ app.post("/api/games/:id/rematch", async (request, reply) => {
       rematch = db
         .prepare("SELECT * FROM rematch_requests WHERE game_id = ?")
         .get(params.id) as unknown as RematchRow;
+
+      // Cancelling your own request does not restrict the other player.
+      if (rematch.requested_by !== pubkey) {
+        const restriction = setRestriction(
+          pubkey,
+          rematch.requested_by,
+          body.durationMinutes === undefined ? 1440 : body.durationMinutes,
+        );
+        return { rematch: publicRematch(rematch), restriction: publicRestriction(restriction) };
+      }
     }
     return { rematch: publicRematch(rematch) };
   }
 
   if (!rematch) {
+    const restriction = activeRestriction(opposingPlayer(game, pubkey), pubkey);
+    if (restriction) {
+      return matchBlockedReply(reply, restriction);
+    }
+
     if (!body.firstPlayer) {
       return reply.code(400).send({ error: "first player is required" });
     }
@@ -685,6 +785,115 @@ app.post("/api/games/:id/rematch", async (request, reply) => {
     .get(params.id) as unknown as RematchRow;
 
   return { rematch: publicRematch(rematch) };
+});
+
+app.post("/api/games/:id/match", async (request, reply) => {
+  const pubkey = requireAuth(request, reply);
+  if (!pubkey) {
+    return;
+  }
+  if (!rateLimit(request, "match", 60)) {
+    return reply.code(429).send({ error: "too many match updates" });
+  }
+
+  const params = z.object({ id: z.string().min(1) }).parse(request.params);
+  const body = z
+    .object({
+      action: z.enum(["accept", "decline"]),
+      durationMinutes: z.number().int().min(1).max(525_600).nullable().optional(),
+    })
+    .parse(request.body);
+
+  const game = db.prepare("SELECT * FROM games WHERE id = ?").get(params.id) as unknown as GameRow | undefined;
+  if (!game) {
+    return reply.code(404).send({ error: "game not found" });
+  }
+  if (game.player_a !== pubkey && game.player_b !== pubkey) {
+    return reply.code(403).send({ error: "not a participant" });
+  }
+
+  let match = db
+    .prepare("SELECT * FROM match_requests WHERE game_id = ?")
+    .get(params.id) as unknown as MatchRequestRow | undefined;
+  if (!match) {
+    return reply.code(409).send({ error: "no match request" });
+  }
+  if (match.status === "accepted") {
+    return { match: publicMatch(match) };
+  }
+  if (match.status === "declined") {
+    return reply.code(409).send({ error: "match declined", match: publicMatch(match) });
+  }
+
+  const now = new Date().toISOString();
+
+  if (body.action === "accept") {
+    if (match.requested_by === pubkey) {
+      return { match: publicMatch(match) };
+    }
+    db.prepare("UPDATE match_requests SET status = 'accepted', updated_at = ? WHERE game_id = ?").run(
+      now,
+      params.id,
+    );
+    match = db
+      .prepare("SELECT * FROM match_requests WHERE game_id = ?")
+      .get(params.id) as unknown as MatchRequestRow;
+    return { match: publicMatch(match) };
+  }
+
+  db.prepare("UPDATE games SET closed_at = COALESCE(closed_at, ?) WHERE id = ?").run(now, params.id);
+  db.prepare(
+    `UPDATE match_requests
+     SET status = 'declined', declined_by = ?, updated_at = ?
+     WHERE game_id = ?`,
+  ).run(pubkey, now, params.id);
+  match = db
+    .prepare("SELECT * FROM match_requests WHERE game_id = ?")
+    .get(params.id) as unknown as MatchRequestRow;
+
+  // Cancelling your own invitation does not restrict the other player.
+  if (match.requested_by !== pubkey) {
+    const restriction = setRestriction(
+      pubkey,
+      match.requested_by,
+      body.durationMinutes === undefined ? 1440 : body.durationMinutes,
+    );
+    return { match: publicMatch(match), restriction: publicRestriction(restriction) };
+  }
+
+  return { match: publicMatch(match) };
+});
+
+app.get("/api/restrictions", async (request, reply) => {
+  const pubkey = requireAuth(request, reply);
+  if (!pubkey) {
+    return;
+  }
+
+  const rows = db
+    .prepare(
+      `SELECT * FROM match_restrictions
+       WHERE (blocker = ? OR blocked = ?)
+         AND (expires_at IS NULL OR expires_at > ?)
+       ORDER BY updated_at DESC`,
+    )
+    .all(pubkey, pubkey, new Date().toISOString()) as unknown as MatchRestrictionRow[];
+
+  return { restrictions: rows.map(publicRestriction) };
+});
+
+app.delete("/api/restrictions", async (request, reply) => {
+  const pubkey = requireAuth(request, reply);
+  if (!pubkey) {
+    return;
+  }
+
+  const body = z.object({ peerPubkey: z.string().min(1).max(500) }).parse(request.body);
+  const result = db
+    .prepare("DELETE FROM match_restrictions WHERE blocker = ? AND blocked = ?")
+    .run(pubkey, body.peerPubkey);
+
+  return { removed: Number(result.changes) > 0 };
 });
 
 app.post("/api/games/:id/profile", async (request, reply) => {
@@ -839,6 +1048,16 @@ app.post("/api/games/:id/moves", async (request, reply) => {
       db.prepare(
         "UPDATE rematch_requests SET status = 'accepted', updated_at = ? WHERE game_id = ?",
       ).run(now, pendingRematch.game_id);
+    }
+
+    // The same move also accepts a fresh match invitation.
+    const pendingMatch = db
+      .prepare("SELECT * FROM match_requests WHERE game_id = ? AND status = 'requested'")
+      .get(params.id) as unknown as MatchRequestRow | undefined;
+    if (pendingMatch && pendingMatch.requested_by !== pubkey) {
+      db.prepare(
+        "UPDATE match_requests SET status = 'accepted', updated_at = ? WHERE game_id = ?",
+      ).run(now, params.id);
     }
 
     db.exec("COMMIT");

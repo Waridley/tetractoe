@@ -71,6 +71,25 @@ db.exec(`
     FOREIGN KEY (game_id) REFERENCES games(id) ON DELETE CASCADE
   );
 
+  CREATE TABLE IF NOT EXISTS match_requests (
+    game_id TEXT PRIMARY KEY,
+    requested_by TEXT NOT NULL,
+    status TEXT NOT NULL,
+    declined_by TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY (game_id) REFERENCES games(id) ON DELETE CASCADE
+  );
+
+  CREATE TABLE IF NOT EXISTS match_restrictions (
+    blocker TEXT NOT NULL,
+    blocked TEXT NOT NULL,
+    expires_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (blocker, blocked)
+  );
+
   CREATE TABLE IF NOT EXISTS push_config (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     public_key TEXT NOT NULL,
@@ -89,6 +108,7 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS games_player_a_idx ON games(player_a);
   CREATE INDEX IF NOT EXISTS games_player_b_idx ON games(player_b);
   CREATE INDEX IF NOT EXISTS push_subscriptions_pubkey_idx ON push_subscriptions(pubkey);
+  CREATE INDEX IF NOT EXISTS match_restrictions_blocked_idx ON match_restrictions(blocked);
 `);
 
 export interface GameRow {
@@ -131,6 +151,23 @@ export interface RematchRow {
   status: "requested" | "declined" | "accepted";
   declined_by: string | null;
   new_game_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MatchRequestRow {
+  game_id: string;
+  requested_by: string;
+  status: "requested" | "declined" | "accepted";
+  declined_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MatchRestrictionRow {
+  blocker: string;
+  blocked: string;
+  expires_at: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -219,6 +256,25 @@ export function publicRematch(row: RematchRow) {
     status: row.status,
     declinedBy: row.declined_by,
     newGameId: row.new_game_id,
+    updatedAt: row.updated_at,
+  };
+}
+
+export function publicMatch(row: MatchRequestRow) {
+  return {
+    gameId: row.game_id,
+    requestedBy: row.requested_by,
+    status: row.status,
+    declinedBy: row.declined_by,
+    updatedAt: row.updated_at,
+  };
+}
+
+export function publicRestriction(row: MatchRestrictionRow) {
+  return {
+    blocker: row.blocker,
+    blocked: row.blocked,
+    expiresAt: row.expires_at,
     updatedAt: row.updated_at,
   };
 }

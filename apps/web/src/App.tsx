@@ -6,6 +6,7 @@ import {
   getGame,
   getGames,
   isRelayUnavailable,
+  matchBlockedMessage,
   postProfile,
   type GameMeta,
 } from "./api";
@@ -564,7 +565,10 @@ export default function App() {
         if (isRelayUnavailable(caught)) {
           markRelayUnavailable();
         }
-        setActionError(caught instanceof Error ? caught.message : "Could not create a game.");
+        setActionError(
+          matchBlockedMessage(caught) ??
+            (caught instanceof Error ? caught.message : "Could not create a game."),
+        );
       } finally {
         setBusy(false);
       }
@@ -691,7 +695,10 @@ export default function App() {
       if (isRelayUnavailable(caught)) {
         markRelayUnavailable();
       }
-      setJoinError(caught instanceof Error ? caught.message : "Could not accept the invite.");
+      setJoinError(
+        matchBlockedMessage(caught) ??
+          (caught instanceof Error ? caught.message : "Could not accept the invite."),
+      );
     } finally {
       setBusy(false);
     }

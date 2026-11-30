@@ -37,6 +37,26 @@ export interface RematchStatus {
   updatedAt: string;
 }
 
+export interface MatchStatus {
+  gameId: string;
+  requestedBy: string;
+  status: "requested" | "declined" | "accepted";
+  declinedBy: string | null;
+  updatedAt: string;
+}
+
+export interface GameOffers {
+  rematch: RematchStatus | null;
+  match: MatchStatus | null;
+}
+
+export interface MatchRestriction {
+  blocker: string;
+  blocked: string;
+  expiresAt: string | null;
+  updatedAt: string;
+}
+
 export interface PushConfig {
   enabled: boolean;
   publicKey: string;
@@ -145,26 +165,73 @@ export async function createGame(peerPubkey: string, firstPlayer?: string): Prom
   return data.game;
 }
 
-export async function getRematch(gameId: string): Promise<RematchStatus | null> {
-  const data = await request<{ rematch: RematchStatus | null }>(
-    `/api/games/${encodeURIComponent(gameId)}/rematch`,
-  );
-  return data.rematch;
+export async function getGameOffers(gameId: string): Promise<GameOffers> {
+  return request<GameOffers>(`/api/games/${encodeURIComponent(gameId)}/offers`);
 }
 
 export async function postRematch(
   gameId: string,
   action: "accept" | "decline",
   firstPlayer?: string,
+  durationMinutes?: number | null,
 ): Promise<RematchStatus> {
   const data = await request<{ rematch: RematchStatus }>(
     `/api/games/${encodeURIComponent(gameId)}/rematch`,
     {
       method: "POST",
-      body: JSON.stringify(firstPlayer ? { action, firstPlayer } : { action }),
+      body: JSON.stringify({ action, firstPlayer, durationMinutes }),
     },
   );
   return data.rematch;
+}
+
+export async function postMatch(
+  gameId: string,
+  action: "accept" | "decline",
+  durationMinutes?: number | null,
+): Promise<MatchStatus> {
+  const data = await request<{ match: MatchStatus }>(
+    `/api/games/${encodeURIComponent(gameId)}/match`,
+    {
+      method: "POST",
+      body: JSON.stringify({ action, durationMinutes }),
+    },
+  );
+  return data.match;
+}
+
+export async function getRestrictions(): Promise<MatchRestriction[]> {
+  const data = await request<{ restrictions: MatchRestriction[] }>("/api/restrictions");
+  return data.restrictions;
+}
+
+export async function deleteRestriction(peerPubkey: string): Promise<boolean> {
+  const data = await request<{ removed: boolean }>("/api/restrictions", {
+    method: "DELETE",
+    body: JSON.stringify({ peerPubkey }),
+  });
+  return data.removed;
+}
+
+export function matchBlockedMessage(error: unknown): string | null {
+  if (!(error instanceof ApiError) || error.status !== 403) {
+    return null;
+  }
+  const body = error.body as
+    | { error?: unknown; blocked?: unknown; blockedUntil?: unknown }
+    | null;
+  if (!body || body.error !== "match blocked") {
+    return null;
+  }
+  if (body.blocked) {
+    return "This player has blocked new matches with you.";
+  }
+  if (typeof body.blockedUntil === "string") {
+    return `This player paused new matches with you until ${new Date(
+      body.blockedUntil,
+    ).toLocaleString()}.`;
+  }
+  return "This player has paused new matches with you.";
 }
 
 export async function closeGame(id: string): Promise<GameMeta> {

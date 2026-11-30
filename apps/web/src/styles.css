@@ -300,7 +300,8 @@ p {
 /* The scale dialog is sized in pixels so the page can rescale behind it
    without moving the slider under the pointer. */
 .scale-dialog,
-.notification-prompt {
+.notification-prompt,
+.decline-dialog {
   width: min(420px, calc(100vw - 32px));
   max-width: calc(100vw - 32px);
   max-height: calc(100vh - 32px);
@@ -315,18 +316,21 @@ p {
 }
 
 .scale-dialog::backdrop,
-.notification-prompt::backdrop {
+.notification-prompt::backdrop,
+.decline-dialog::backdrop {
   background: rgba(15, 23, 42, 0.6);
 }
 
 .scale-dialog h2,
-.notification-prompt h2 {
+.notification-prompt h2,
+.decline-dialog h2 {
   margin: 0 0 8px;
   font-size: 20px;
 }
 
 .scale-dialog p,
-.notification-prompt p:not(.alert) {
+.notification-prompt p:not(.alert),
+.decline-dialog p {
   margin: 0 0 16px;
   font-size: 14px;
   color: var(--muted);
@@ -1056,4 +1060,54 @@ p {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+.decline-dialog-field {
+  display: grid;
+  gap: 8px;
+  margin: 16px 0;
+}
+
+.decline-dialog-field label {
+  font-weight: 600;
+}
+
+.decline-dialog-field select {
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 2px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--fg);
+  font-size: 16px;
+}
+
+.decline-dialog-warning {
+  margin: 16px 0;
+  padding: 12px;
+  border: 2px solid var(--danger);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--danger) 10%, var(--surface));
+}
+
+.decline-dialog-warning p {
+  color: var(--fg);
+  margin-bottom: 12px;
+}
+
+.decline-dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 20px;
+}
+
+.decline-dialog-actions button,
+.decline-dialog-warning button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 8px 18px;
+  font-size: 16px;
+  border-radius: 8px;
 }

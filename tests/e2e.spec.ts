@@ -1304,10 +1304,11 @@ test("invite and asynchronous move sync across two clients", async ({ browser, p
   await gameButton.click();
   await expect(pageA.getByRole("heading", { name: /^Game with / })).toBeVisible();
 
-  // Inviter places the handed piece and hands one back.
+  // Inviter places the handed piece and hands one back. That move accepts the match.
   await pageA.getByRole("button", { name: "A1, empty" }).click();
   await selectAndHand(pageA, "dark small round hollow");
   await expect(pageA.locator(".status")).toContainText("Waiting for");
+  await expect(pageA.getByText(/Match requested/)).toHaveCount(0);
 
   // Acceptor refreshes and should now see their turn.
   await pageB.getByRole("button", { name: "Refresh" }).click();
@@ -1354,7 +1355,9 @@ test("first remote move offers move notifications and enables them", async ({
 
   await expect(prompt).toHaveCount(0);
   expect(await requestCount()).toBe(1);
-  await expect(pageB.locator(".notice")).toContainText("Move notifications are enabled");
+  await expect(
+    pageB.locator(".notice").filter({ hasText: "Move notifications are enabled" }),
+  ).toContainText("Move notifications are enabled");
   expect(
     await pageB.evaluate(() => localStorage.getItem("tetralattice-notification-prompt-handled")),
   ).toBe("1");
@@ -1774,6 +1777,10 @@ test("Done does not answer a rematch request and a decline blocks another reques
   await expect(pageA.getByRole("button", { name: "Accept rematch" })).toBeVisible();
 
   await pageA.getByRole("button", { name: "Decline" }).click();
+  const declineDialog = pageA.getByRole("dialog", { name: /Decline rematch with/ });
+  await expect(declineDialog).toBeVisible();
+  await declineDialog.locator("#decline-duration").selectOption("60");
+  await declineDialog.getByRole("button", { name: "Decline rematch" }).click();
   await expect(pageA.getByText(/You declined a rematch/)).toBeVisible();
   await expect(pageA.getByRole("button", { name: /Rematch/ })).toHaveCount(0);
 
@@ -1796,6 +1803,164 @@ test("Done does not answer a rematch request and a decline blocks another reques
   await logCardsB.first().click();
   await expect(pageB.getByText(/declined a rematch/)).toBeVisible();
   await expect(pageB.getByRole("button", { name: /Rematch/ })).toHaveCount(0);
+
+  await contextB.close();
+});
+
+test("fresh matches can be declined and pause new matches", async ({ browser, page: pageA }) => {
+  await openPage(pageA, "/");
+  await pageA.getByRole("button", { name: "Create invite link" }).click();
+  const inviteLink = await pageA.locator("#invite-link").inputValue();
+
+  const contextB = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const pageB = await contextB.newPage();
+  await openPage(pageB, inviteLink);
+  await pageB.getByRole("button", { name: "Accept invite and start game" }).click();
+  await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
+
+  await pageA.reload();
+  await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
+  const activeCardsA = pageA.locator('section[aria-labelledby="games-heading"] .card-list .card');
+  await expect(activeCardsA).toHaveCount(1, { timeout: 15_000 });
+  await expect(activeCardsA).toContainText("make a move to accept");
+  await activeCardsA.first().click();
+  await expect(pageA.getByRole("button", { name: "Accept match" })).toBeVisible();
+
+  // Cancel closes the dialog without declining.
+  await pageA.getByRole("button", { name: "Decline match" }).click();
+  const dialog = pageA.getByRole("dialog", { name: /Decline match with/ });
+  await expect(dialog).toBeVisible();
+  expect(await runAxe(pageA)).toEqual([]);
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(pageA.getByRole("button", { name: "Accept match" })).toBeVisible();
+
+  // Choose a one-hour pause and decline.
+  await pageA.getByRole("button", { name: "Decline match" }).click();
+  await expect(dialog).toBeVisible();
+  await dialog.locator("#decline-duration").selectOption("60");
+  await dialog.getByRole("button", { name: "Decline match" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(
+    pageA.getByText(/This match was declined and the game was closed/),
+  ).toBeVisible();
+  expect(await pageA.evaluate(() => localStorage.getItem("tetralattice-decline-duration"))).toBe(
+    "60",
+  );
+
+  await expect(
+    pageB.getByText(/This match was declined and the game was closed/),
+  ).toBeVisible({ timeout: 15_000 });
+
+  // The inviter sees the pause but can still invite; the creator is barred.
+  await pageA.getByRole("button", { name: "Back" }).click();
+  await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
+  const pausedCard = pageA.locator(".contact-card").filter({ hasText: "Matches paused until" });
+  await expect(pausedCard).toBeVisible();
+  await expect(pausedCard.getByRole("button", { name: "Play" })).toBeEnabled();
+
+  await pageB.getByRole("button", { name: "Back" }).click();
+  await expect(pageB.getByRole("heading", { name: "Your games" })).toBeVisible();
+  const barredCard = pageB.locator(".contact-card").filter({ hasText: "Blocked you until" });
+  await expect(barredCard).toBeVisible();
+  await expect(barredCard.getByRole("button", { name: "Play" })).toBeDisabled();
+
+  await contextB.close();
+});
+
+test("an indefinite decline blocks a player until unblocked", async ({ browser, page: pageA }) => {
+  await openPage(pageA, "/");
+  await pageA.getByRole("button", { name: "Create invite link" }).click();
+  const inviteLink = await pageA.locator("#invite-link").inputValue();
+
+  const contextB = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const pageB = await contextB.newPage();
+  await openPage(pageB, inviteLink);
+  await pageB.getByRole("button", { name: "Accept invite and start game" }).click();
+  await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
+
+  await pageA.reload();
+  await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
+  const activeCardsA = pageA.locator('section[aria-labelledby="games-heading"] .card-list .card');
+  await expect(activeCardsA).toHaveCount(1, { timeout: 15_000 });
+  await activeCardsA.first().click();
+
+  // Choosing indefinite requires a second confirmation, and Cancel still works.
+  await pageA.getByRole("button", { name: "Decline match" }).click();
+  const dialog = pageA.getByRole("dialog", { name: /Decline match with/ });
+  await expect(dialog).toBeVisible();
+  await dialog.locator("#decline-duration").selectOption("indefinite");
+  await dialog.getByRole("button", { name: "Decline match" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("severe action");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(pageA.getByRole("button", { name: "Accept match" })).toBeVisible();
+
+  // The choice is remembered, and confirming blocks permanently.
+  await pageA.getByRole("button", { name: "Decline match" }).click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator("#decline-duration")).toHaveValue("indefinite");
+  await dialog.getByRole("button", { name: "Decline match" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("severe action");
+  await dialog.getByRole("button", { name: "Block permanently" }).click();
+  await expect(
+    pageA.getByText(/This match was declined and the game was closed/),
+  ).toBeVisible();
+
+  await pageA.getByRole("button", { name: "Back" }).click();
+  await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
+  await expect(pageA.getByRole("heading", { name: "Blocked players" })).toBeVisible();
+  const blockedSection = pageA.locator('section[aria-labelledby="blocked-heading"]');
+  await expect(blockedSection.locator(".contact-card")).toHaveCount(1);
+  await expect(
+    pageA.locator('section[aria-labelledby="contacts-heading"] .contact-card'),
+  ).toHaveCount(0);
+
+  await pageB.getByRole("button", { name: "Back" }).click();
+  await expect(pageB.getByRole("heading", { name: "Your games" })).toBeVisible();
+  const blockedByPeer = pageB
+    .locator(".contact-card")
+    .filter({ hasText: "This player has blocked you." });
+  await expect(blockedByPeer).toBeVisible();
+  await expect(blockedByPeer.getByRole("button", { name: "Play" })).toBeDisabled();
+
+  // The relay also bars the blocked player from creating a match directly.
+  const blockedStatus = await pageB.evaluate(async () => {
+    const list = (await (await fetch("/api/games")).json()) as {
+      games: Array<{ playerA: string; playerB: string }>;
+    };
+    const me = (await (await fetch("/api/me")).json()) as { pubkey: string };
+    const game = list.games[0];
+    const peer = game.playerA === me.pubkey ? game.playerB : game.playerA;
+    const response = await fetch("/api/games", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ peerPubkey: peer }),
+    });
+    return {
+      status: response.status,
+      body: (await response.json()) as { error?: string; blocked?: boolean },
+    };
+  });
+  expect(blockedStatus.status).toBe(403);
+  expect(blockedStatus.body.error).toBe("match blocked");
+  expect(blockedStatus.body.blocked).toBe(true);
+  expect(await runAxe(pageA)).toEqual([]);
+
+  // Unblock restores both players.
+  await blockedSection.getByRole("button", { name: "Unblock" }).click();
+  await expect(pageA.getByRole("heading", { name: "Blocked players" })).toHaveCount(0);
+  const restoredCard = pageA.locator(
+    'section[aria-labelledby="contacts-heading"] .contact-card',
+  );
+  await expect(restoredCard).toHaveCount(1);
+  await expect(restoredCard.getByRole("button", { name: "Play" })).toBeEnabled();
+
+  await pageB.reload();
+  await expect(pageB.getByRole("heading", { name: "Your games" })).toBeVisible();
+  const contactB = pageB.locator('section[aria-labelledby="contacts-heading"] .contact-card');
+  await expect(contactB).toHaveCount(1);
+  await expect(contactB.getByRole("button", { name: "Play" })).toBeEnabled();
 
   await contextB.close();
 });

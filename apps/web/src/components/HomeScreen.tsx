@@ -1,6 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fingerprintFromJwk } from "@tetralattice/crypto";
-import { getGame, getGames, getRematch, isRelayUnavailable, type RematchStatus } from "../api";
+import {
+  deleteRestriction,
+  getGame,
+  getGameOffers,
+  getGames,
+  getRestrictions,
+  isRelayUnavailable,
+  type GameOffers,
+  type MatchRestriction,
+} from "../api";
 import { fallbackDisplayName } from "../displayNames";
 import { loadGameState, loadPeerDisplayName, peerPubkeyFor, playerIndexFor } from "../game";
 import { createInvite, inviteUrl } from "../invite";
@@ -28,7 +37,7 @@ interface HomeScreenProps {
   onRelayUnavailable: () => void;
 }
 
-type LoadedGame = GameWithRemoteName & { rematch: RematchStatus | null };
+type LoadedGame = GameWithRemoteName & { offers: GameOffers };
 
 function gameResult(summary: CachedGame): string {
   if (summary.meta.closedAt && summary.state.status === "active") {
@@ -50,16 +59,28 @@ function gameResult(summary: CachedGame): string {
 
 function gameStatus(
   summary: CachedGame,
-  rematch: RematchStatus | null,
+  offers: GameOffers | null,
   myPubkey: string,
 ): string {
-  if (rematch?.status === "requested" && rematch.newGameId === summary.meta.id) {
+  const rematch = offers?.rematch ?? null;
+  const match = offers?.match ?? null;
+  const active = summary.state.status === "active" && !summary.meta.closedAt;
+
+  if (active && match?.status === "requested" && match.gameId === summary.meta.id) {
+    return match.requestedBy === myPubkey
+      ? "Match requested · waiting for opponent"
+      : "Match requested · make a move to accept";
+  }
+  if (active && rematch?.status === "requested" && rematch.newGameId === summary.meta.id) {
     return rematch.requestedBy === myPubkey
       ? "Rematch requested · waiting for opponent"
       : "Rematch requested · make a move to accept";
   }
+  if (match?.status === "declined" && match.gameId === summary.meta.id) {
+    return match.declinedBy === match.requestedBy ? "Match cancelled" : "Match declined";
+  }
   if (rematch?.status === "declined" && rematch.newGameId === summary.meta.id) {
-    return "Rematch declined";
+    return rematch.declinedBy === rematch.requestedBy ? "Rematch cancelled" : "Rematch declined";
   }
 
   const result = gameResult(summary);
@@ -87,7 +108,8 @@ export function HomeScreen({
   onRelayUnavailable,
 }: HomeScreenProps) {
   const [games, setGames] = useState<CachedGame[]>([]);
-  const [rematches, setRematches] = useState<Record<string, RematchStatus>>({});
+  const [offers, setOffers] = useState<Record<string, GameOffers>>({});
+  const [restrictions, setRestrictions] = useState<MatchRestriction[]>([]);
   const gamesRef = useRef<CachedGame[]>([]);
   const refreshRequestRef = useRef(0);
   const initialRefreshDoneRef = useRef(false);
@@ -109,6 +131,15 @@ export function HomeScreen({
     setRefreshing(true);
     setError(null);
     try {
+      try {
+        const nextRestrictions = await getRestrictions();
+        if (requestId === refreshRequestRef.current && owner === ownerRef.current) {
+          setRestrictions(nextRestrictions);
+        }
+      } catch {
+        // Restrictions are advisory; game loading should continue without them.
+      }
+
       const metas = await getGames();
       const cachedById = new Map(gamesRef.current.map((game) => [game.meta.id, game]));
       const results = await Promise.all(
@@ -129,11 +160,11 @@ export function HomeScreen({
               // Fall back to the local contact name if the profile cannot be read.
             }
 
-            let rematch: RematchStatus | null = null;
+            let gameOffers: GameOffers | null = null;
             try {
-              rematch = await getRematch(meta.id);
+              gameOffers = await getGameOffers(meta.id);
             } catch {
-              // Rematch status is advisory; keep the result visible without it.
+              // Offer status is advisory; keep the result visible without it.
             }
 
             return {
@@ -145,7 +176,7 @@ export function HomeScreen({
               fingerprint,
               resultAcknowledgedAt: cached?.resultAcknowledgedAt ?? null,
               remoteName,
-              rematch,
+              offers: gameOffers ?? { rematch: null, match: null },
             } as LoadedGame;
           } catch {
             return null;
@@ -166,7 +197,7 @@ export function HomeScreen({
         if (!archived && !serverIds.has(cached.meta.id)) {
           continue;
         }
-        merged.push({ ...cached, remoteName: null, rematch: null });
+        merged.push({ ...cached, remoteName: null, offers: { rematch: null, match: null } });
       }
 
       if (requestId !== refreshRequestRef.current || owner !== ownerRef.current) {
@@ -188,13 +219,13 @@ export function HomeScreen({
 
       gamesRef.current = namedGames;
       setGames(namedGames);
-      const nextRematches: Record<string, RematchStatus> = {};
+      const nextOffers: Record<string, GameOffers> = {};
       for (const game of merged) {
-        if (game.rematch) {
-          nextRematches[game.meta.id] = game.rematch;
+        if (game.offers) {
+          nextOffers[game.meta.id] = game.offers;
         }
       }
-      setRematches(nextRematches);
+      setOffers(nextOffers);
       setError(
         skipped > 0
           ? `${skipped} game${skipped === 1 ? "" : "s"} could not be loaded and may be damaged.`
@@ -309,15 +340,63 @@ export function HomeScreen({
     }
   }
 
-  const canceledRematchGames = new Set(
-    Object.values(rematches)
-      .filter((item) => item.status === "declined" && item.newGameId)
-      .map((item) => item.newGameId as string),
-  );
+  const canceledOfferGames = new Set<string>();
+  for (const item of Object.values(offers)) {
+    if (item.match?.status === "declined") {
+      canceledOfferGames.add(item.match.gameId);
+    }
+    if (item.rematch?.status === "declined" && item.rematch.newGameId) {
+      canceledOfferGames.add(item.rematch.newGameId);
+    }
+  }
   const visibleGames = games.filter(
     (summary) =>
-      !(canceledRematchGames.has(summary.meta.id) && summary.meta.lastSeq === 0),
+      !(canceledOfferGames.has(summary.meta.id) && summary.meta.lastSeq === 0),
   );
+
+  const outgoingRestrictions = new Map<string, MatchRestriction>();
+  const incomingRestrictions = new Map<string, MatchRestriction>();
+  for (const restriction of restrictions) {
+    if (restriction.blocker === identity.publicKeyId) {
+      outgoingRestrictions.set(restriction.blocked, restriction);
+    }
+    if (restriction.blocked === identity.publicKeyId) {
+      incomingRestrictions.set(restriction.blocker, restriction);
+    }
+  }
+  const blockedRestrictions = restrictions.filter(
+    (restriction) =>
+      restriction.blocker === identity.publicKeyId && restriction.expiresAt === null,
+  );
+  const blockedPubkeys = new Set(blockedRestrictions.map((restriction) => restriction.blocked));
+  const visibleContacts = contacts.filter((contact) => !blockedPubkeys.has(contact.pubkey));
+
+  async function unblock(peerPubkey: string) {
+    setError(null);
+    try {
+      await deleteRestriction(peerPubkey);
+      await refresh();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Could not unblock this player.");
+    }
+  }
+
+  function restrictionNote(pubkey: string): string | null {
+    const outgoing = outgoingRestrictions.get(pubkey);
+    const incoming = incomingRestrictions.get(pubkey);
+    const notes: string[] = [];
+    if (outgoing && outgoing.expiresAt) {
+      notes.push(`Matches paused until ${new Date(outgoing.expiresAt).toLocaleString()}.`);
+    }
+    if (incoming) {
+      notes.push(
+        incoming.expiresAt
+          ? `Blocked you until ${new Date(incoming.expiresAt).toLocaleString()}.`
+          : "This player has blocked you.",
+      );
+    }
+    return notes.length > 0 ? notes.join(" ") : null;
+  }
 
   const activeByPeer = new Map<string, CachedGame>();
   for (const summary of visibleGames) {
@@ -422,7 +501,7 @@ export function HomeScreen({
                 onClick={() => onOpenGame(summary.meta.id, summary.peerName)}
               >
                 <span className="card-title">Game with {summary.peerName}</span>
-                <span className="card-subtitle">{gameStatus(summary, rematches[summary.meta.id] ?? null, identity.publicKeyId)}</span>
+                <span className="card-subtitle">{gameStatus(summary, offers[summary.meta.id] ?? null, identity.publicKeyId)}</span>
                 <span className="card-meta">
                   Updated {new Date(summary.meta.updatedAt).toLocaleString()}
                 </span>
@@ -438,7 +517,9 @@ export function HomeScreen({
           <p className="muted">
             Open a finished game to confirm the result. Press Done to file it in the game log,
             Rematch to request or accept a new game, or Decline a rematch request. Making a move
-            in a rematch game also accepts it. Done does not answer a rematch request.
+            in a rematch game also accepts it. Declining pauses new matches with that player for
+            the time you choose, or blocks them indefinitely. Done does not answer a rematch
+            request.
           </p>
           <ul className="card-list">
             {reviewGames.map((summary) => (
@@ -449,7 +530,7 @@ export function HomeScreen({
                   onClick={() => onOpenGame(summary.meta.id, summary.peerName)}
                 >
                   <span className="card-title">Game with {summary.peerName}</span>
-                  <span className="card-subtitle">{gameStatus(summary, rematches[summary.meta.id] ?? null, identity.publicKeyId)}</span>
+                  <span className="card-subtitle">{gameStatus(summary, offers[summary.meta.id] ?? null, identity.publicKeyId)}</span>
                   <span className="card-meta">
                     Ended {new Date(summary.meta.updatedAt).toLocaleString()}
                   </span>
@@ -474,7 +555,7 @@ export function HomeScreen({
                   onClick={() => onOpenGame(summary.meta.id, summary.peerName)}
                 >
                   <span className="card-title">Game with {summary.peerName}</span>
-                  <span className="card-subtitle">{gameStatus(summary, rematches[summary.meta.id] ?? null, identity.publicKeyId)}</span>
+                  <span className="card-subtitle">{gameStatus(summary, offers[summary.meta.id] ?? null, identity.publicKeyId)}</span>
                   <span className="card-meta">
                     Ended {new Date(summary.meta.closedAt ?? summary.meta.updatedAt).toLocaleString()}
                   </span>
@@ -490,24 +571,67 @@ export function HomeScreen({
         <p className="muted">
           Contacts are stored on this device. A contact can be used for rematches without a new invite.
         </p>
-        {contacts.length === 0 ? (
-          <p>No contacts yet.</p>
+        {visibleContacts.length === 0 ? (
+          <p>{blockedRestrictions.length > 0 ? "All contacts are blocked." : "No contacts yet."}</p>
         ) : (
           <ul className="card-list">
-            {contacts.map((contact) => (
-              <li key={contact.pubkey} className="contact-card">
-                <div>
-                  <strong>{contact.name}</strong>
-                  <span className="fingerprint">{contact.fingerprint}</span>
-                </div>
-                <button type="button" onClick={() => onCreateGame(contact)}>
-                  Play
-                </button>
-              </li>
-            ))}
+            {visibleContacts.map((contact) => {
+              const incoming = incomingRestrictions.get(contact.pubkey);
+              const note = restrictionNote(contact.pubkey);
+              return (
+                <li key={contact.pubkey} className="contact-card">
+                  <div>
+                    <strong>{contact.name}</strong>
+                    <span className="fingerprint">{contact.fingerprint}</span>
+                    {note && <span className="card-subtitle">{note}</span>}
+                  </div>
+                  <button
+                    type="button"
+                    disabled={Boolean(incoming)}
+                    title={
+                      incoming
+                        ? "This player has paused or blocked new matches with you."
+                        : undefined
+                    }
+                    onClick={() => onCreateGame(contact)}
+                  >
+                    Play
+                  </button>
+                </li>
+              );
+            })}
           </ul>
         )}
       </section>
+
+      {blockedRestrictions.length > 0 && (
+        <section aria-labelledby="blocked-heading">
+          <h2 id="blocked-heading">Blocked players</h2>
+          <p className="muted">
+            These players cannot start new matches with you until you unblock them.
+          </p>
+          <ul className="card-list">
+            {blockedRestrictions.map((restriction) => {
+              const contact = contacts.find((item) => item.pubkey === restriction.blocked);
+              return (
+                <li key={restriction.blocked} className="contact-card">
+                  <div>
+                    <strong>{contact?.name ?? "Unknown player"}</strong>
+                    {contact && <span className="fingerprint">{contact.fingerprint}</span>}
+                  </div>
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={() => void unblock(restriction.blocked)}
+                  >
+                    Unblock
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
 
       <section aria-labelledby="invite-heading">
         <h2 id="invite-heading">Invite someone</h2>
