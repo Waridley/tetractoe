@@ -638,7 +638,7 @@ app.post("/api/games/:id/rematch", async (request, reply) => {
 
     if (Number(inserted.changes) > 0) {
       void notifyOtherParticipant(
-        game,
+        created,
         pubkey,
         "Your opponent wants a rematch. Open the game and make a move to accept, or decline it.",
       );
