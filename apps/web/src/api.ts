@@ -27,6 +27,16 @@ export interface GameDetail {
   profiles: ProfileEnvelope[];
 }
 
+export interface RematchStatus {
+  gameId: string;
+  requestedBy: string;
+  firstPlayer: string;
+  status: "requested" | "declined" | "accepted";
+  declinedBy: string | null;
+  newGameId: string | null;
+  updatedAt: string;
+}
+
 export interface PushConfig {
   enabled: boolean;
   publicKey: string;
@@ -127,12 +137,34 @@ export async function getGame(id: string): Promise<GameDetail> {
   return request<GameDetail>(`/api/games/${encodeURIComponent(id)}`);
 }
 
-export async function createGame(peerPubkey: string): Promise<GameMeta> {
+export async function createGame(peerPubkey: string, firstPlayer?: string): Promise<GameMeta> {
   const data = await request<{ game: GameMeta }>("/api/games", {
     method: "POST",
-    body: JSON.stringify({ peerPubkey }),
+    body: JSON.stringify(firstPlayer ? { peerPubkey, firstPlayer } : { peerPubkey }),
   });
   return data.game;
+}
+
+export async function getRematch(gameId: string): Promise<RematchStatus | null> {
+  const data = await request<{ rematch: RematchStatus | null }>(
+    `/api/games/${encodeURIComponent(gameId)}/rematch`,
+  );
+  return data.rematch;
+}
+
+export async function postRematch(
+  gameId: string,
+  action: "accept" | "decline",
+  firstPlayer?: string,
+): Promise<RematchStatus> {
+  const data = await request<{ rematch: RematchStatus }>(
+    `/api/games/${encodeURIComponent(gameId)}/rematch`,
+    {
+      method: "POST",
+      body: JSON.stringify(firstPlayer ? { action, firstPlayer } : { action }),
+    },
+  );
+  return data.rematch;
 }
 
 export async function closeGame(id: string): Promise<GameMeta> {

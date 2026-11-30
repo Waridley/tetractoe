@@ -2,6 +2,7 @@ import {
   applyMove,
   createInitialState,
   pieceDescription,
+  rematchFirstPlayerIndex,
   squareName,
   validateTransition,
   type GameState,
@@ -193,6 +194,10 @@ export async function loadPeerDisplayName(
 
 export function applyAction(state: GameState, place: number | null, handoff: number | null): GameState {
   return applyMove(state, { place, handoff });
+}
+
+export function rematchFirstPlayer(state: GameState, game: GameMeta): string {
+  return rematchFirstPlayerIndex(state) === 0 ? game.playerA : game.playerB;
 }
 
 export function statusText(

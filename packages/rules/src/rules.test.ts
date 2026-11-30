@@ -6,7 +6,9 @@ import {
   findWinningLine,
   legalMoves,
   pieceDescription,
+  rematchFirstPlayerIndex,
   validateTransition,
+  type GameState,
 } from "./index";
 
 describe("pieces", () => {
@@ -83,6 +85,41 @@ describe("forfeit", () => {
     expect(() =>
       applyMove(initial, { place: null, handoff: 2, forfeitBy: 0 }),
     ).toThrow();
+  });
+});
+
+describe("rematch opening player", () => {
+  it("gives the opening handoff to the loser of a won game", () => {
+    let state = createInitialState();
+    state = applyMove(state, { place: null, handoff: 2 });
+    state = applyMove(state, { place: 0, handoff: 3 });
+    state = applyMove(state, { place: 1, handoff: 6 });
+    state = applyMove(state, { place: 2, handoff: 7 });
+    state = applyMove(state, { place: 3, handoff: null });
+
+    expect(state.status).toBe("won");
+    expect(state.turn).toBe(0);
+    expect(rematchFirstPlayerIndex(state)).toBe(1);
+    expect(rematchFirstPlayerIndex({ ...state, turn: 1 })).toBe(0);
+  });
+
+  it("gives the opening handoff to the player who forfeited", () => {
+    const initial = createInitialState();
+    const forfeited = applyMove(initial, { place: null, handoff: null, forfeitBy: 1 });
+
+    expect(rematchFirstPlayerIndex(forfeited)).toBe(1);
+    expect(
+      rematchFirstPlayerIndex({
+        ...(initial as GameState),
+        status: "forfeit",
+        forfeitBy: 0,
+      }),
+    ).toBe(0);
+  });
+
+  it("alternates the opening handoff after a draw", () => {
+    const draw: GameState = { ...createInitialState(), status: "draw" };
+    expect(rematchFirstPlayerIndex(draw)).toBe(1);
   });
 });
 

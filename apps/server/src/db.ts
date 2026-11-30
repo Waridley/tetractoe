@@ -59,6 +59,18 @@ db.exec(`
     FOREIGN KEY (game_id) REFERENCES games(id) ON DELETE CASCADE
   );
 
+  CREATE TABLE IF NOT EXISTS rematch_requests (
+    game_id TEXT PRIMARY KEY,
+    requested_by TEXT NOT NULL,
+    first_player TEXT NOT NULL,
+    status TEXT NOT NULL,
+    declined_by TEXT,
+    new_game_id TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY (game_id) REFERENCES games(id) ON DELETE CASCADE
+  );
+
   CREATE TABLE IF NOT EXISTS push_config (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     public_key TEXT NOT NULL,
@@ -109,6 +121,17 @@ export interface ProfileRow {
   ciphertext: string;
   iv: string;
   signature: string;
+  updated_at: string;
+}
+
+export interface RematchRow {
+  game_id: string;
+  requested_by: string;
+  first_player: string;
+  status: "requested" | "declined" | "accepted";
+  declined_by: string | null;
+  new_game_id: string | null;
+  created_at: string;
   updated_at: string;
 }
 
@@ -185,5 +208,17 @@ export function publicProfile(row: ProfileRow) {
     ciphertext: row.ciphertext,
     iv: row.iv,
     signature: row.signature,
+  };
+}
+
+export function publicRematch(row: RematchRow) {
+  return {
+    gameId: row.game_id,
+    requestedBy: row.requested_by,
+    firstPlayer: row.first_player,
+    status: row.status,
+    declinedBy: row.declined_by,
+    newGameId: row.new_game_id,
+    updatedAt: row.updated_at,
   };
 }

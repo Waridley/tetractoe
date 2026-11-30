@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fingerprintFromJwk } from "@tetralattice/crypto";
-import { getGame, getGames, isRelayUnavailable } from "../api";
+import { getGame, getGames, getRematch, isRelayUnavailable, type RematchStatus } from "../api";
 import { fallbackDisplayName } from "../displayNames";
 import { loadGameState, loadPeerDisplayName, peerPubkeyFor, playerIndexFor } from "../game";
 import { createInvite, inviteUrl } from "../invite";
@@ -28,9 +28,9 @@ interface HomeScreenProps {
   onRelayUnavailable: () => void;
 }
 
-type LoadedGame = GameWithRemoteName;
+type LoadedGame = GameWithRemoteName & { rematch: RematchStatus | null };
 
-function gameStatus(summary: CachedGame): string {
+function gameResult(summary: CachedGame): string {
   if (summary.meta.closedAt && summary.state.status === "active") {
     return "Archived duplicate";
   }
@@ -48,6 +48,23 @@ function gameStatus(summary: CachedGame): string {
   return summary.state.turn === summary.myIndex ? "Your turn" : `Waiting for ${summary.peerName}`;
 }
 
+function gameStatus(
+  summary: CachedGame,
+  rematch: RematchStatus | null,
+  myPubkey: string,
+): string {
+  const result = gameResult(summary);
+  if (rematch?.status === "requested") {
+    return rematch.requestedBy === myPubkey
+      ? `${result} · Rematch requested`
+      : `${result} · Rematch wanted`;
+  }
+  if (rematch?.status === "declined") {
+    return `${result} · Rematch declined`;
+  }
+  return result;
+}
+
 export function HomeScreen({
   identity,
   contacts,
@@ -61,6 +78,7 @@ export function HomeScreen({
   onRelayUnavailable,
 }: HomeScreenProps) {
   const [games, setGames] = useState<CachedGame[]>([]);
+  const [rematches, setRematches] = useState<Record<string, RematchStatus>>({});
   const gamesRef = useRef<CachedGame[]>([]);
   const refreshRequestRef = useRef(0);
   const initialRefreshDoneRef = useRef(false);
@@ -101,6 +119,16 @@ export function HomeScreen({
             } catch {
               // Fall back to the local contact name if the profile cannot be read.
             }
+
+            let rematch: RematchStatus | null = null;
+            if (state.status !== "active" || meta.closedAt) {
+              try {
+                rematch = await getRematch(meta.id);
+              } catch {
+                // Rematch status is advisory; keep the result visible without it.
+              }
+            }
+
             return {
               meta,
               state,
@@ -110,6 +138,7 @@ export function HomeScreen({
               fingerprint,
               resultAcknowledgedAt: cached?.resultAcknowledgedAt ?? null,
               remoteName,
+              rematch,
             } as LoadedGame;
           } catch {
             return null;
@@ -130,7 +159,7 @@ export function HomeScreen({
         if (!archived && !serverIds.has(cached.meta.id)) {
           continue;
         }
-        merged.push({ ...cached, remoteName: null });
+        merged.push({ ...cached, remoteName: null, rematch: null });
       }
 
       if (requestId !== refreshRequestRef.current || owner !== ownerRef.current) {
@@ -152,6 +181,13 @@ export function HomeScreen({
 
       gamesRef.current = namedGames;
       setGames(namedGames);
+      const nextRematches: Record<string, RematchStatus> = {};
+      for (const game of merged) {
+        if (game.rematch) {
+          nextRematches[game.meta.id] = game.rematch;
+        }
+      }
+      setRematches(nextRematches);
       setError(
         skipped > 0
           ? `${skipped} game${skipped === 1 ? "" : "s"} could not be loaded and may be damaged.`
@@ -369,7 +405,7 @@ export function HomeScreen({
                 onClick={() => onOpenGame(summary.meta.id, summary.peerName)}
               >
                 <span className="card-title">Game with {summary.peerName}</span>
-                <span className="card-subtitle">{gameStatus(summary)}</span>
+                <span className="card-subtitle">{gameStatus(summary, rematches[summary.meta.id] ?? null, identity.publicKeyId)}</span>
                 <span className="card-meta">
                   Updated {new Date(summary.meta.updatedAt).toLocaleString()}
                 </span>
@@ -383,8 +419,9 @@ export function HomeScreen({
         <section aria-labelledby="review-heading">
           <h2 id="review-heading">Finished games to review</h2>
           <p className="muted">
-            Open a finished game to confirm the result. Press Done to file it in the game log, or
-            Rematch to start a new game.
+            Open a finished game to confirm the result. Press Done to file it in the game log,
+            Rematch to request or accept a new game, or Decline a rematch request. Done does not
+            answer a rematch request.
           </p>
           <ul className="card-list">
             {reviewGames.map((summary) => (
@@ -395,7 +432,7 @@ export function HomeScreen({
                   onClick={() => onOpenGame(summary.meta.id, summary.peerName)}
                 >
                   <span className="card-title">Game with {summary.peerName}</span>
-                  <span className="card-subtitle">{gameStatus(summary)}</span>
+                  <span className="card-subtitle">{gameStatus(summary, rematches[summary.meta.id] ?? null, identity.publicKeyId)}</span>
                   <span className="card-meta">
                     Ended {new Date(summary.meta.updatedAt).toLocaleString()}
                   </span>
@@ -420,7 +457,7 @@ export function HomeScreen({
                   onClick={() => onOpenGame(summary.meta.id, summary.peerName)}
                 >
                   <span className="card-title">Game with {summary.peerName}</span>
-                  <span className="card-subtitle">{gameStatus(summary)}</span>
+                  <span className="card-subtitle">{gameStatus(summary, rematches[summary.meta.id] ?? null, identity.publicKeyId)}</span>
                   <span className="card-meta">
                     Ended {new Date(summary.meta.closedAt ?? summary.meta.updatedAt).toLocaleString()}
                   </span>

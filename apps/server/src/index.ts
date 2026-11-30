@@ -20,11 +20,13 @@ import {
   publicGame,
   publicMove,
   publicProfile,
+  publicRematch,
   type GameRow,
   type MoveRow,
   type ProfileRow,
   type PushConfigRow,
   type PushSubscriptionRow,
+  type RematchRow,
 } from "./db.js";
 
 const app = Fastify({ logger: true });
@@ -154,7 +156,11 @@ function requireAuth(request: FastifyRequest, reply: { code: (status: number) =>
   return pubkey;
 }
 
-async function notifyOtherParticipant(game: GameRow, actorPubkey: string): Promise<void> {
+async function notifyOtherParticipant(
+  game: GameRow,
+  actorPubkey: string,
+  body = "Your opponent made a move. Open the game to see the board.",
+): Promise<void> {
   const otherPubkey = game.player_a === actorPubkey ? game.player_b : game.player_a;
   if (!otherPubkey || otherPubkey === actorPubkey) {
     return;
@@ -169,7 +175,7 @@ async function notifyOtherParticipant(game: GameRow, actorPubkey: string): Promi
 
   const payload = JSON.stringify({
     title: "Tetralattice",
-    body: "Your opponent made a move. Open the game to see the board.",
+    body,
     gameId: game.id,
     tag: `game-${game.id}`,
   });
@@ -380,23 +386,12 @@ app.delete("/api/push/subscriptions", async (request, reply) => {
   return { removed: Number(result.changes) > 0 };
 });
 
-app.post("/api/games", async (request, reply) => {
-  const pubkey = requireAuth(request, reply);
-  if (!pubkey) {
-    return;
-  }
-  if (!rateLimit(request, "create-game", 60)) {
-    return reply.code(429).send({ error: "too many games created" });
-  }
+interface GameCreation {
+  row: GameRow;
+  existing: boolean;
+}
 
-  const body = z.object({ peerPubkey: z.string().min(1).max(500) }).parse(request.body);
-  if (body.peerPubkey === pubkey) {
-    return reply.code(400).send({ error: "cannot play against yourself" });
-  }
-  if (!parsePubkey(body.peerPubkey)) {
-    return reply.code(400).send({ error: "invalid peer public key" });
-  }
-
+async function createOrReuseGame(playerA: string, playerB: string): Promise<GameCreation> {
   const gameSalt = randomBase64(32);
   const gameId = randomUUID();
   const genesis = await genesisHash(gameId);
@@ -411,11 +406,11 @@ app.post("/api/games", async (request, reply) => {
          ORDER BY updated_at DESC, created_at DESC
          LIMIT 1`,
       )
-      .get(pubkey, body.peerPubkey, body.peerPubkey, pubkey) as unknown as GameRow | undefined;
+      .get(playerA, playerB, playerB, playerA) as unknown as GameRow | undefined;
 
     if (existing) {
       db.exec("COMMIT");
-      return reply.code(200).send({ game: publicGame(existing), existing: true });
+      return { row: existing, existing: true };
     }
 
     const now = new Date().toISOString();
@@ -423,15 +418,48 @@ app.post("/api/games", async (request, reply) => {
     db.prepare(
       `INSERT INTO games (id, player_a, player_b, game_salt, genesis_hash, created_at, updated_at, last_seq, last_hash)
        VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)`,
-    ).run(gameId, pubkey, body.peerPubkey, gameSalt, genesis, now, now, genesis);
+    ).run(gameId, playerA, playerB, gameSalt, genesis, now, now, genesis);
 
     const row = db.prepare("SELECT * FROM games WHERE id = ?").get(gameId) as unknown as GameRow;
     db.exec("COMMIT");
-    return reply.code(201).send({ game: publicGame(row), existing: false });
+    return { row, existing: false };
   } catch (error) {
     db.exec("ROLLBACK");
     throw error;
   }
+}
+
+app.post("/api/games", async (request, reply) => {
+  const pubkey = requireAuth(request, reply);
+  if (!pubkey) {
+    return;
+  }
+  if (!rateLimit(request, "create-game", 60)) {
+    return reply.code(429).send({ error: "too many games created" });
+  }
+
+  const body = z
+    .object({
+      peerPubkey: z.string().min(1).max(500),
+      firstPlayer: z.string().min(1).max(500).optional(),
+    })
+    .parse(request.body);
+  if (body.peerPubkey === pubkey) {
+    return reply.code(400).send({ error: "cannot play against yourself" });
+  }
+  if (!parsePubkey(body.peerPubkey)) {
+    return reply.code(400).send({ error: "invalid peer public key" });
+  }
+
+  if (body.firstPlayer !== undefined && body.firstPlayer !== pubkey && body.firstPlayer !== body.peerPubkey) {
+    return reply.code(400).send({ error: "first player must be a participant" });
+  }
+
+  const playerA = body.firstPlayer ?? pubkey;
+  const playerB = playerA === pubkey ? body.peerPubkey : pubkey;
+  const { row, existing } = await createOrReuseGame(playerA, playerB);
+
+  return reply.code(existing ? 200 : 201).send({ game: publicGame(row), existing });
 });
 
 app.get("/api/games", async (request, reply) => {
@@ -497,6 +525,137 @@ app.post("/api/games/:id/close", async (request, reply) => {
   }
 
   return { game: publicGame(row) };
+});
+
+app.get("/api/games/:id/rematch", async (request, reply) => {
+  const pubkey = requireAuth(request, reply);
+  if (!pubkey) {
+    return;
+  }
+
+  const params = z.object({ id: z.string().min(1) }).parse(request.params);
+  const game = db.prepare("SELECT * FROM games WHERE id = ?").get(params.id) as unknown as GameRow | undefined;
+  if (!game) {
+    return reply.code(404).send({ error: "game not found" });
+  }
+  if (game.player_a !== pubkey && game.player_b !== pubkey) {
+    return reply.code(403).send({ error: "not a participant" });
+  }
+
+  const rematch = db
+    .prepare("SELECT * FROM rematch_requests WHERE game_id = ?")
+    .get(params.id) as unknown as RematchRow | undefined;
+
+  return { rematch: rematch ? publicRematch(rematch) : null };
+});
+
+app.post("/api/games/:id/rematch", async (request, reply) => {
+  const pubkey = requireAuth(request, reply);
+  if (!pubkey) {
+    return;
+  }
+  if (!rateLimit(request, "rematch", 60)) {
+    return reply.code(429).send({ error: "too many rematch updates" });
+  }
+
+  const params = z.object({ id: z.string().min(1) }).parse(request.params);
+  const body = z
+    .object({
+      action: z.enum(["accept", "decline"]),
+      firstPlayer: z.string().min(1).max(500).optional(),
+    })
+    .parse(request.body);
+
+  const game = db.prepare("SELECT * FROM games WHERE id = ?").get(params.id) as unknown as GameRow | undefined;
+  if (!game) {
+    return reply.code(404).send({ error: "game not found" });
+  }
+  if (game.player_a !== pubkey && game.player_b !== pubkey) {
+    return reply.code(403).send({ error: "not a participant" });
+  }
+
+  let rematch = db
+    .prepare("SELECT * FROM rematch_requests WHERE game_id = ?")
+    .get(params.id) as unknown as RematchRow | undefined;
+
+  if (body.action === "decline") {
+    if (!rematch) {
+      return reply.code(409).send({ error: "no rematch request" });
+    }
+    if (rematch.status === "accepted") {
+      return reply.code(409).send({ error: "rematch already accepted" });
+    }
+    if (rematch.status === "requested") {
+      const now = new Date().toISOString();
+      db.prepare(
+        `UPDATE rematch_requests
+         SET status = 'declined', declined_by = ?, updated_at = ?
+         WHERE game_id = ?`,
+      ).run(pubkey, now, params.id);
+      rematch = db
+        .prepare("SELECT * FROM rematch_requests WHERE game_id = ?")
+        .get(params.id) as unknown as RematchRow;
+    }
+    return { rematch: publicRematch(rematch) };
+  }
+
+  if (!rematch) {
+    if (!body.firstPlayer) {
+      return reply.code(400).send({ error: "first player is required" });
+    }
+    if (body.firstPlayer !== game.player_a && body.firstPlayer !== game.player_b) {
+      return reply.code(400).send({ error: "first player must be a participant" });
+    }
+
+    const now = new Date().toISOString();
+    db.prepare(
+      `INSERT INTO rematch_requests (game_id, requested_by, first_player, status, created_at, updated_at)
+       VALUES (?, ?, ?, 'requested', ?, ?)`,
+    ).run(params.id, pubkey, body.firstPlayer, now, now);
+
+    rematch = db
+      .prepare("SELECT * FROM rematch_requests WHERE game_id = ?")
+      .get(params.id) as unknown as RematchRow;
+
+    void notifyOtherParticipant(
+      game,
+      pubkey,
+      "Your opponent wants a rematch. Open the finished game to accept or decline.",
+    );
+
+    return { rematch: publicRematch(rematch) };
+  }
+
+  if (rematch.status === "declined") {
+    return reply.code(409).send({ error: "rematch declined", rematch: publicRematch(rematch) });
+  }
+
+  if (rematch.status === "accepted") {
+    return { rematch: publicRematch(rematch) };
+  }
+
+  if (rematch.requested_by === pubkey) {
+    return { rematch: publicRematch(rematch) };
+  }
+
+  // Both players want a rematch. The relay only knows which player should open
+  // the new game, not why: the clients derive the loser from the encrypted
+  // history and send that pubkey as firstPlayer.
+  const now = new Date().toISOString();
+  db.prepare("UPDATE games SET closed_at = COALESCE(closed_at, ?) WHERE id = ?").run(now, params.id);
+  const secondPlayer = rematch.first_player === game.player_a ? game.player_b : game.player_a;
+  const { row: created } = await createOrReuseGame(rematch.first_player, secondPlayer);
+  db.prepare(
+    `UPDATE rematch_requests
+     SET status = 'accepted', new_game_id = ?, updated_at = ?
+     WHERE game_id = ?`,
+  ).run(created.id, now, params.id);
+
+  rematch = db
+    .prepare("SELECT * FROM rematch_requests WHERE game_id = ?")
+    .get(params.id) as unknown as RematchRow;
+
+  return { rematch: publicRematch(rematch) };
 });
 
 app.post("/api/games/:id/profile", async (request, reply) => {

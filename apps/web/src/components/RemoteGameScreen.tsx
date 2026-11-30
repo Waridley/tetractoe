@@ -2,16 +2,17 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { applyMove, findWinningLine } from "@tetralattice/rules";
 import type { GameState } from "@tetralattice/rules";
 import { fingerprintFromJwk, hashEnvelope, type MoveEnvelope } from "@tetralattice/crypto";
-import { ApiError, closeGame, getGame, isRelayUnavailable, postMove } from "../api";
+import { ApiError, closeGame, getGame, getRematch, isRelayUnavailable, postMove, postRematch } from "../api";
 import {
   createMoveEnvelope,
   loadGameState,
   loadPeerDisplayName,
   peerPubkeyFor,
   playerIndexFor,
+  rematchFirstPlayer,
   statusText,
 } from "../game";
-import type { GameMeta } from "../api";
+import type { GameMeta, RematchStatus } from "../api";
 import {
   loadCachedGame,
   saveCachedGame,
@@ -42,7 +43,7 @@ interface RemoteGameScreenProps {
   theme: Theme;
   showLabels: boolean;
   onBack: () => void;
-  onRematch: (peerPubkey: string, peerName: string) => void;
+  onRematch: (peerPubkey: string, peerName: string, gameId: string) => void;
   onRelayUnavailable: () => void;
 }
 
@@ -77,6 +78,8 @@ export function RemoteGameScreen({
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [notificationPromptOpen, setNotificationPromptOpen] = useState(false);
+  const [rematch, setRematch] = useState<RematchStatus | null>(null);
+  const rematchNavigationRef = useRef(false);
 
   const connecting = !relayReady && !offline;
   const refreshActive =
@@ -119,11 +122,25 @@ export function RemoteGameScreen({
     }
   }
 
+  const refreshRematch = useCallback(async () => {
+    if (!relayReady) {
+      return;
+    }
+    try {
+      setRematch(await getRematch(gameId));
+    } catch (caught) {
+      if (isRelayUnavailable(caught)) {
+        onRelayUnavailable();
+      }
+    }
+  }, [gameId, onRelayUnavailable, relayReady]);
+
   const refresh = useCallback(async (manual = false) => {
     if (!relayReady) {
       return;
     }
     if (cachedGameRef.current && cachedGameRef.current.state.status !== "active") {
+      await refreshRematch();
       return;
     }
 
@@ -174,6 +191,9 @@ export function RemoteGameScreen({
       setPendingPlacement(null);
       setSelectedPiece(null);
       setError(null);
+      if (loaded.state.status !== "active" || detail.game.closedAt) {
+        await refreshRematch();
+      }
       await persistGame(detail.game, loaded.state, peer, remoteName, fingerprint);
     } catch (caught) {
       if (requestId !== refreshRequestRef.current) {
@@ -205,7 +225,7 @@ export function RemoteGameScreen({
         setRefreshing(false);
       }
     }
-  }, [contacts, gameId, identity, onRelayUnavailable, peerName, relayReady]);
+  }, [contacts, gameId, identity, onRelayUnavailable, peerName, refreshRematch, relayReady]);
 
   useEffect(() => {
     let cancelled = false;
@@ -253,6 +273,29 @@ export function RemoteGameScreen({
       window.removeEventListener("focus", tick);
     };
   }, [busy, gameId, identity.publicKeyId, peerName, pendingPlacement, refresh, selectedPiece]);
+
+  const acceptedRematchId = rematch?.status === "accepted" ? rematch.newGameId : null;
+
+  useEffect(() => {
+    if (!acceptedRematchId || !peerPubkey || !game || !state || !peerDisplayName) {
+      return;
+    }
+    if (rematchNavigationRef.current) {
+      return;
+    }
+
+    rematchNavigationRef.current = true;
+    void persistGame(
+      game,
+      state,
+      peerPubkey,
+      peerDisplayName,
+      peerFingerprint,
+      new Date().toISOString(),
+    ).then(() => {
+      onRematch(peerPubkey, peerDisplayName, acceptedRematchId);
+    });
+  }, [acceptedRematchId, game, onRematch, peerDisplayName, peerFingerprint, peerPubkey, state]);
 
   /**
    * Offer move notifications only after the first remote move this device has
@@ -403,7 +446,7 @@ export function RemoteGameScreen({
     }
   }
 
-  async function rematchGame() {
+  async function acceptRematch() {
     if (!game || !state || busy || !peerPubkey) {
       return;
     }
@@ -411,7 +454,7 @@ export function RemoteGameScreen({
       return;
     }
     if (!relayReady) {
-      setMessage("Relay is unavailable. Reconnect to start a rematch.");
+      setMessage("Relay is unavailable. Reconnect to request a rematch.");
       return;
     }
 
@@ -420,26 +463,51 @@ export function RemoteGameScreen({
     setMessage(null);
 
     try {
-      let gameMeta = game;
-      if (!gameMeta.closedAt) {
-        gameMeta = await closeGame(game.id);
-        setGame(gameMeta);
-      }
-      await persistGame(
-        gameMeta,
-        state,
-        peerPubkey,
-        peerDisplayName,
-        peerFingerprint,
-        new Date().toISOString(),
+      const status = await postRematch(
+        game.id,
+        "accept",
+        rematchFirstPlayer(state, game),
       );
-      onRematch(peerPubkey, peerDisplayName);
+      setRematch(status);
     } catch (caught) {
-      if (isRelayUnavailable(caught)) {
+      if (caught instanceof ApiError && caught.status === 409) {
+        await refreshRematch();
+        setMessage("This game cannot be rematched.");
+      } else if (isRelayUnavailable(caught)) {
         onRelayUnavailable();
-        setMessage("Relay is unavailable. Reconnect to start a rematch.");
+        setMessage("Relay is unavailable. Reconnect to request a rematch.");
       } else {
-        setError(caught instanceof Error ? caught.message : "Could not start a rematch.");
+        setError(caught instanceof Error ? caught.message : "Could not request a rematch.");
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function declineRematch() {
+    if (!game || busy || !peerPubkey || !relayReady) {
+      if (!relayReady) {
+        setMessage("Relay is unavailable. Reconnect to decline the rematch.");
+      }
+      return;
+    }
+
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+
+    try {
+      setRematch(await postRematch(game.id, "decline"));
+      setMessage("Rematch declined.");
+    } catch (caught) {
+      if (caught instanceof ApiError && caught.status === 409) {
+        await refreshRematch();
+        setMessage("This rematch can no longer be declined.");
+      } else if (isRelayUnavailable(caught)) {
+        onRelayUnavailable();
+        setMessage("Relay is unavailable. Reconnect to decline the rematch.");
+      } else {
+        setError(caught instanceof Error ? caught.message : "Could not decline the rematch.");
       }
     } finally {
       setBusy(false);
@@ -539,6 +607,26 @@ export function RemoteGameScreen({
   const indicator: StatusIndicatorState =
     connecting || sending || refreshActive ? "spinner" : relayReady && !offline ? "check" : "none";
 
+  const rematchRequestedByMe =
+    rematch?.status === "requested" && rematch.requestedBy === identity.publicKeyId;
+  const rematchRequestedByPeer =
+    rematch?.status === "requested" && rematch.requestedBy !== identity.publicKeyId;
+  const rematchNotice =
+    rematch?.status === "requested"
+      ? rematchRequestedByMe
+        ? `Rematch requested. Waiting for ${peerDisplayName} to accept or decline.`
+        : `${peerDisplayName} wants a rematch. Press Accept rematch or Decline.`
+      : rematch?.status === "declined"
+        ? rematch.declinedBy === identity.publicKeyId
+          ? "You declined a rematch for this game."
+          : `${peerDisplayName} declined a rematch for this game. Rematch requests are closed.`
+        : null;
+  const canRequestRematch =
+    Boolean(peerPubkey) &&
+    (state.status !== "active" || archived) &&
+    rematch?.status !== "declined" &&
+    rematch?.status !== "accepted";
+
   let pendingLabel: string | null = null;
   if (connecting && slowConnect) {
     pendingLabel = "Connecting to relay…";
@@ -582,9 +670,24 @@ export function RemoteGameScreen({
             Done
           </button>
         )}
-        {peerPubkey && (state.status !== "active" || archived) && (
-          <button type="button" disabled={busy} onClick={() => void rematchGame()}>
-            Rematch
+        {canRequestRematch &&
+          (rematchRequestedByMe ? (
+            <button type="button" disabled>
+              Rematch requested
+            </button>
+          ) : (
+            <button type="button" disabled={busy} onClick={() => void acceptRematch()}>
+              {rematchRequestedByPeer ? "Accept rematch" : "Rematch"}
+            </button>
+          ))}
+        {rematchRequestedByPeer && (
+          <button
+            type="button"
+            className="secondary"
+            disabled={busy}
+            onClick={() => void declineRematch()}
+          >
+            Decline
           </button>
         )}
       </div>
@@ -592,6 +695,12 @@ export function RemoteGameScreen({
       {message && (
         <p className="notice" role="status" aria-live="polite">
           {message}
+        </p>
+      )}
+
+      {rematchNotice && (
+        <p className="notice" role="status" aria-live="polite">
+          {rematchNotice}
         </p>
       )}
 

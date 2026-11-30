@@ -3,6 +3,7 @@ import { createIdentity, fingerprintFromJwk, publicKeyId } from "@tetralattice/c
 import {
   createGame,
   ensureSession,
+  getGame,
   getGames,
   isRelayUnavailable,
   postProfile,
@@ -571,7 +572,7 @@ export default function App() {
     [identity, markRelayUnavailable, navigate],
   );
 
-  const createRematch = useCallback(async (peerPubkey: string, peerName: string) => {
+  const createRematch = useCallback(async (peerPubkey: string, peerName: string, gameId: string) => {
     if (!identity) {
       return;
     }
@@ -579,18 +580,18 @@ export default function App() {
     setBusy(true);
     setActionError(null);
     try {
-      const game = await createGame(peerPubkey);
+      const game = await getGame(gameId);
       try {
-        await publishGameProfile(game, identity, peerPubkey);
+        await publishGameProfile(game.game, identity, peerPubkey);
       } catch {
         // Profile publication is best-effort; the game is still playable.
       }
-      navigate({ type: "game", gameId: game.id, peerName }, true);
+      navigate({ type: "game", gameId, peerName }, true);
     } catch (caught) {
       if (isRelayUnavailable(caught)) {
         markRelayUnavailable();
       }
-      setActionError(caught instanceof Error ? caught.message : "Could not create a rematch.");
+      setActionError(caught instanceof Error ? caught.message : "Could not open the rematch.");
     } finally {
       setBusy(false);
     }
@@ -902,7 +903,9 @@ export default function App() {
           theme={settings.theme}
           showLabels={settings.showLabels}
           onBack={goHome}
-          onRematch={(peerPubkey, peerName) => void createRematch(peerPubkey, peerName)}
+          onRematch={(peerPubkey, peerName, rematchGameId) =>
+            void createRematch(peerPubkey, peerName, rematchGameId)
+          }
           onRelayUnavailable={markRelayUnavailable}
         />
       )}

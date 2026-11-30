@@ -118,8 +118,23 @@ export function findWinningLine(board: Array<number | null>): { line: number[]; 
   return null;
 }
 
-export function applyMove(state: GameState, move: Move): GameState {
-  if (state.status !== "active") {
+/**
+ * The player who opens the next game after this one finishes. The loser of a
+ * completed game opens the rematch so the winner does not keep the first-move
+ * advantage. A draw has no loser, so the opening handoff alternates to the
+ * player who did not open this game.
+ */
+export function rematchFirstPlayerIndex(state: GameState): Player {
+  if (state.status === "forfeit") {
+    return state.forfeitBy === 0 ? 0 : 1;
+  }
+  if (state.status === "won") {
+    return state.turn === 0 ? 1 : 0;
+  }
+  return 1;
+}
+
+export function applyMove(state: GameState, move: Move): GameState {  if (state.status !== "active") {
     throw new Error("Game is not active");
   }
 
