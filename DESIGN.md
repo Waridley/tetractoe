@@ -377,7 +377,7 @@ Accessibility is a primary requirement, not a polish step.
 - Honor `prefers-color-scheme`, `prefers-contrast`, and `prefers-reduced-motion`.
 - Never rely on color alone:
   - color: strong outlines and optional text badges,
-  - shape: circle vs triangle (tetrahedron in 3D),
+  - shape: circle (cube-sphere intersection in 3D) vs triangle (tetrahedron in 3D),
   - size: actual piece diameter in top-down and 3D views,
   - hollow/solid: visible hole.
 - Use vector shapes and strokes that scale cleanly; avoid thin lines.

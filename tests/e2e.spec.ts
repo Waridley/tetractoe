@@ -335,7 +335,9 @@ test("3D renderer loads only after switching to 3D view", async ({ page }) => {
   expect(await runAxe(page)).toEqual([]);
 });
 
-test("3D board renders solid and hollow tetrahedra without errors", async ({ page }) => {
+test("3D board renders solid and hollow tetrahedra and rounded cubes without errors", async ({
+  page,
+}) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
 
@@ -358,6 +360,20 @@ test("3D board renders solid and hollow tetrahedra without errors", async ({ pag
   await expect(page.locator('.board-3d button[data-index="5"]')).toHaveAttribute(
     "aria-label",
     "B2, dark small triangle solid",
+  );
+
+  await selectAndHand(page, "dark big round hollow");
+  await page.locator('.board-3d button[data-index="2"]').click();
+  await expect(page.locator('.board-3d button[data-index="2"]')).toHaveAttribute(
+    "aria-label",
+    "A3, dark big round hollow",
+  );
+
+  await selectAndHand(page, "light small round solid");
+  await page.locator('.board-3d button[data-index="15"]').click();
+  await expect(page.locator('.board-3d button[data-index="15"]')).toHaveAttribute(
+    "aria-label",
+    "D4, light small round solid",
   );
 
   expect(errors).toEqual([]);

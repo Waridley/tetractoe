@@ -4,6 +4,7 @@ import type { GameState } from "@tetralattice/rules";
 import { pieceAttribute, pieceDescription, squareName } from "@tetralattice/rules";
 import { PieceAttributes } from "./PieceAttributes";
 import { OrbitCameraController } from "../cameraController";
+import { createRoundedCubeGeometry } from "../roundedCubeGeometry";
 import { createTetrahedronGeometry } from "../tetrahedronGeometry";
 import type { Theme } from "../types";
 
@@ -43,9 +44,7 @@ const CELL_SIZE = 0.96;
 const BOARD_TOP = 0.11;
 const HALF_CELL = CELL_SIZE / 2;
 
-const SHORT_PIECE_HEIGHT = 0.28;
-const TALL_PIECE_HEIGHT = SHORT_PIECE_HEIGHT * 2;
-const FOCAL_PLANE_Y = BOARD_TOP + SHORT_PIECE_HEIGHT;
+const FOCAL_PLANE_Y = BOARD_TOP + 0.28;
 const BOARD_SIZE = PITCH * 4 + 0.34;
 const BOARD_HALF = BOARD_SIZE / 2;
 
@@ -120,13 +119,14 @@ function buildPiece(piece: number, pending: boolean, palette: Palette): THREE.Gr
     emissiveIntensity: pending ? 0.12 : 0,
   });
 
+  const pieceBaseY = 0.012;
   const group = new THREE.Group();
 
   if (triangle) {
     const edgeLength = big ? 0.76 : 0.43;
     const geometry = createTetrahedronGeometry(edgeLength, { hollow });
     const mesh = new THREE.Mesh(geometry, hollow ? [capMaterial, sideMaterial] : capMaterial);
-    mesh.position.y = 0.012;
+    mesh.position.y = pieceBaseY;
     mesh.castShadow = true;
     mesh.receiveShadow = true;
 
@@ -134,7 +134,7 @@ function buildPiece(piece: number, pending: boolean, palette: Palette): THREE.Gr
       new THREE.EdgesGeometry(geometry, 24),
       new THREE.LineBasicMaterial({ color: outline }),
     );
-    edges.position.y = 0.012;
+    edges.position.y = pieceBaseY;
 
     if (!hollow) {
       sideMaterial.dispose();
@@ -145,30 +145,10 @@ function buildPiece(piece: number, pending: boolean, palette: Palette): THREE.Gr
     return group;
   }
 
-  const radius = big ? 0.31 : 0.2;
-  const height = big ? TALL_PIECE_HEIGHT : SHORT_PIECE_HEIGHT;
-
-  const shape = new THREE.Shape();
-  shape.absarc(0, 0, radius, 0, Math.PI * 2, false);
-  if (hollow) {
-    const hole = new THREE.Path();
-    hole.absarc(0, 0, radius * 0.42, 0, Math.PI * 2, true);
-    shape.holes.push(hole);
-  }
-
-  const geometry = new THREE.ExtrudeGeometry(shape, {
-    depth: height,
-    bevelEnabled: true,
-    bevelSegments: 2,
-    bevelSize: 0.02,
-    bevelThickness: 0.016,
-    curveSegments: 32,
-  });
-  geometry.translate(0, 0, -height / 2);
-
+  const size = big ? 0.62 : 0.36;
+  const geometry = createRoundedCubeGeometry(size, { hollow });
   const mesh = new THREE.Mesh(geometry, [capMaterial, sideMaterial]);
-  mesh.rotation.x = -Math.PI / 2;
-  mesh.position.y = height / 2;
+  mesh.position.y = pieceBaseY;
   mesh.castShadow = true;
   mesh.receiveShadow = true;
 
@@ -176,8 +156,7 @@ function buildPiece(piece: number, pending: boolean, palette: Palette): THREE.Gr
     new THREE.EdgesGeometry(geometry, 24),
     new THREE.LineBasicMaterial({ color: outline }),
   );
-  edges.rotation.x = -Math.PI / 2;
-  edges.position.y = height / 2;
+  edges.position.y = pieceBaseY;
 
   group.add(mesh);
   group.add(edges);
