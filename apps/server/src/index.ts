@@ -657,7 +657,7 @@ app.post("/api/games/:id/rematch", async (request, reply) => {
     .object({
       action: z.enum(["accept", "decline"]),
       firstPlayer: z.string().min(1).max(500).optional(),
-      durationMinutes: z.number().int().min(1).max(525_600).nullable().optional(),
+      durationMinutes: z.number().int().min(0).max(525_600).nullable().optional(),
     })
     .parse(request.body);
 
@@ -699,11 +699,11 @@ app.post("/api/games/:id/rematch", async (request, reply) => {
 
       // Cancelling your own request does not restrict the other player.
       if (rematch.requested_by !== pubkey) {
-        const restriction = setRestriction(
-          pubkey,
-          rematch.requested_by,
-          body.durationMinutes === undefined ? 1440 : body.durationMinutes,
-        );
+        const duration = body.durationMinutes === undefined ? 1440 : body.durationMinutes;
+        if (duration === 0) {
+          return { rematch: publicRematch(rematch) };
+        }
+        const restriction = setRestriction(pubkey, rematch.requested_by, duration);
         return { rematch: publicRematch(rematch), restriction: publicRestriction(restriction) };
       }
     }
@@ -800,7 +800,7 @@ app.post("/api/games/:id/match", async (request, reply) => {
   const body = z
     .object({
       action: z.enum(["accept", "decline"]),
-      durationMinutes: z.number().int().min(1).max(525_600).nullable().optional(),
+      durationMinutes: z.number().int().min(0).max(525_600).nullable().optional(),
     })
     .parse(request.body);
 
@@ -853,11 +853,11 @@ app.post("/api/games/:id/match", async (request, reply) => {
 
   // Cancelling your own invitation does not restrict the other player.
   if (match.requested_by !== pubkey) {
-    const restriction = setRestriction(
-      pubkey,
-      match.requested_by,
-      body.durationMinutes === undefined ? 1440 : body.durationMinutes,
-    );
+    const duration = body.durationMinutes === undefined ? 1440 : body.durationMinutes;
+    if (duration === 0) {
+      return { match: publicMatch(match) };
+    }
+    const restriction = setRestriction(pubkey, match.requested_by, duration);
     return { match: publicMatch(match), restriction: publicRestriction(restriction) };
   }
 

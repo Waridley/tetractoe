@@ -1826,18 +1826,37 @@ test("fresh matches can be declined and pause new matches", async ({ browser, pa
   await activeCardsA.first().click();
   await expect(pageA.getByRole("button", { name: "Accept match" })).toBeVisible();
 
-  // Cancel closes the dialog without declining.
+  // The new presets and custom durations are available.
   await pageA.getByRole("button", { name: "Decline match" }).click();
   const dialog = pageA.getByRole("dialog", { name: /Decline match with/ });
   await expect(dialog).toBeVisible();
+  await expect(dialog.locator('#decline-duration option[value="0"]')).toHaveText(
+    "Just decline (no pause)",
+  );
+  await expect(dialog.locator('#decline-duration option[value="240"]')).toHaveText("4 hours");
+  await expect(dialog.locator('#decline-duration option[value="480"]')).toHaveText("8 hours");
+  await expect(dialog.locator('#decline-duration option[value="720"]')).toHaveText("12 hours");
+  await expect(dialog.locator('#decline-duration option[value="custom"]')).toHaveText("Custom…");
   expect(await runAxe(pageA)).toEqual([]);
+
+  // Cancel closes the dialog without declining, and custom values are remembered.
+  await dialog.locator("#decline-duration").selectOption("custom");
+  await dialog.locator("#decline-custom-value").fill("3");
+  await dialog.locator("#decline-custom-unit").selectOption("hours");
+  expect(await pageA.evaluate(() => localStorage.getItem("tetralattice-decline-duration"))).toBe(
+    "custom:3:hours",
+  );
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(dialog).toHaveCount(0);
   await expect(pageA.getByRole("button", { name: "Accept match" })).toBeVisible();
 
-  // Choose a one-hour pause and decline.
   await pageA.getByRole("button", { name: "Decline match" }).click();
   await expect(dialog).toBeVisible();
+  await expect(dialog.locator("#decline-duration")).toHaveValue("custom");
+  await expect(dialog.locator("#decline-custom-value")).toHaveValue("3");
+  await expect(dialog.locator("#decline-custom-unit")).toHaveValue("hours");
+
+  // Choose a one-hour pause and decline.
   await dialog.locator("#decline-duration").selectOption("60");
   await dialog.getByRole("button", { name: "Decline match" }).click();
   await expect(dialog).toHaveCount(0);
@@ -1859,6 +1878,115 @@ test("fresh matches can be declined and pause new matches", async ({ browser, pa
   await expect(pausedCard).toBeVisible();
   await expect(pausedCard.getByRole("button", { name: "Play" })).toBeEnabled();
 
+  await pageB.getByRole("button", { name: "Back" }).click();
+  await expect(pageB.getByRole("heading", { name: "Your games" })).toBeVisible();
+  const barredCard = pageB.locator(".contact-card").filter({ hasText: "Blocked you until" });
+  await expect(barredCard).toBeVisible();
+  await expect(barredCard.getByRole("button", { name: "Play" })).toBeDisabled();
+
+  await contextB.close();
+});
+
+test("a zero-time decline applies no pause", async ({ browser, page: pageA }) => {
+  await openPage(pageA, "/");
+  await pageA.getByRole("button", { name: "Create invite link" }).click();
+  const inviteLink = await pageA.locator("#invite-link").inputValue();
+
+  const contextB = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const pageB = await contextB.newPage();
+  await openPage(pageB, inviteLink);
+  await pageB.getByRole("button", { name: "Accept invite and start game" }).click();
+  await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
+
+  await pageA.reload();
+  await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
+  const activeCardsA = pageA.locator('section[aria-labelledby="games-heading"] .card-list .card');
+  await expect(activeCardsA).toHaveCount(1, { timeout: 15_000 });
+  await activeCardsA.first().click();
+
+  await pageA.getByRole("button", { name: "Decline match" }).click();
+  const dialog = pageA.getByRole("dialog", { name: /Decline match with/ });
+  await expect(dialog).toBeVisible();
+  await dialog.locator("#decline-duration").selectOption("0");
+  await expect(dialog).toContainText("can start another match immediately");
+  await dialog.getByRole("button", { name: "Decline match" }).click();
+  await expect(
+    pageA.getByText(/This match was declined and the game was closed/),
+  ).toBeVisible();
+  expect(await pageA.evaluate(() => localStorage.getItem("tetralattice-decline-duration"))).toBe(
+    "0",
+  );
+
+  const restrictions = await pageA.evaluate(async () => {
+    return (await (await fetch("/api/restrictions")).json()) as {
+      restrictions: Array<{ expiresAt: string | null }>;
+    };
+  });
+  expect(restrictions.restrictions).toEqual([]);
+
+  // The other player can immediately create another match.
+  await expect(
+    pageB.getByText(/This match was declined and the game was closed/),
+  ).toBeVisible({ timeout: 15_000 });
+  await pageB.getByRole("button", { name: "Back" }).click();
+  await expect(pageB.getByRole("heading", { name: "Your games" })).toBeVisible();
+  const contactB = pageB.locator('section[aria-labelledby="contacts-heading"] .contact-card');
+  await expect(contactB).toHaveCount(1);
+  await expect(pageB.locator(".contact-card").filter({ hasText: "Blocked you" })).toHaveCount(0);
+  await expect(contactB.getByRole("button", { name: "Play" })).toBeEnabled();
+  await contactB.getByRole("button", { name: "Play" }).click();
+  await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
+  await expect(pageB.getByText(/Match requested/)).toBeVisible();
+
+  await contextB.close();
+});
+
+test("custom decline durations are applied", async ({ browser, page: pageA }) => {
+  await openPage(pageA, "/");
+  await pageA.getByRole("button", { name: "Create invite link" }).click();
+  const inviteLink = await pageA.locator("#invite-link").inputValue();
+
+  const contextB = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const pageB = await contextB.newPage();
+  await openPage(pageB, inviteLink);
+  await pageB.getByRole("button", { name: "Accept invite and start game" }).click();
+  await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
+
+  await pageA.reload();
+  await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
+  const activeCardsA = pageA.locator('section[aria-labelledby="games-heading"] .card-list .card');
+  await expect(activeCardsA).toHaveCount(1, { timeout: 15_000 });
+  await activeCardsA.first().click();
+
+  await pageA.getByRole("button", { name: "Decline match" }).click();
+  const dialog = pageA.getByRole("dialog", { name: /Decline match with/ });
+  await expect(dialog).toBeVisible();
+  await dialog.locator("#decline-duration").selectOption("custom");
+  await dialog.locator("#decline-custom-value").fill("90");
+  await dialog.locator("#decline-custom-unit").selectOption("minutes");
+  await dialog.getByRole("button", { name: "Decline match" }).click();
+  await expect(
+    pageA.getByText(/This match was declined and the game was closed/),
+  ).toBeVisible();
+  expect(await pageA.evaluate(() => localStorage.getItem("tetralattice-decline-duration"))).toBe(
+    "custom:90:minutes",
+  );
+
+  const restrictions = await pageA.evaluate(async () => {
+    return (await (await fetch("/api/restrictions")).json()) as {
+      restrictions: Array<{ expiresAt: string | null }>;
+    };
+  });
+  expect(restrictions.restrictions).toHaveLength(1);
+  const expiresAt = restrictions.restrictions[0].expiresAt;
+  expect(expiresAt).not.toBeNull();
+  const minutes = (Date.parse(expiresAt as string) - Date.now()) / 60_000;
+  expect(minutes).toBeGreaterThan(88);
+  expect(minutes).toBeLessThanOrEqual(90);
+
+  await expect(
+    pageB.getByText(/This match was declined and the game was closed/),
+  ).toBeVisible({ timeout: 15_000 });
   await pageB.getByRole("button", { name: "Back" }).click();
   await expect(pageB.getByRole("heading", { name: "Your games" })).toBeVisible();
   const barredCard = pageB.locator(".contact-card").filter({ hasText: "Blocked you until" });

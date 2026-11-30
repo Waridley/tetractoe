@@ -1111,3 +1111,40 @@ p {
   font-size: 16px;
   border-radius: 8px;
 }
+
+.decline-dialog-custom {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0 16px;
+}
+
+.decline-dialog-custom > label {
+  font-weight: 600;
+}
+
+.decline-dialog-custom-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.decline-dialog-custom-row input,
+.decline-dialog-custom-row select {
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 2px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--fg);
+  font-size: 16px;
+}
+
+.decline-dialog-custom-row input {
+  width: 7rem;
+}
+
+.decline-dialog-custom .hint {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
