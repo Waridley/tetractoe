@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type BrowserContext } from "@playwright/test";
 import path from "node:path";
 
 const AXE_PATH = path.resolve("node_modules/axe-core/axe.min.js");
@@ -60,6 +60,71 @@ async function openScaleDialog(page: import("@playwright/test").Page) {
   const dialog = page.getByRole("dialog", { name: "Interface scale" });
   await expect(dialog).toBeVisible();
   return dialog;
+}
+
+/**
+ * The dev server does not register a service worker, so stand in for an
+ * installed PWA's push registration and record browser permission requests.
+ */
+async function installNotificationStubs(context: BrowserContext) {
+  await context.addInitScript(() => {
+    const state: {
+      permission: NotificationPermission;
+      requests: number;
+      subscription: unknown;
+    } = { permission: "default", requests: 0, subscription: null };
+
+    const subscription = {
+      endpoint: "https://push.example.test/subscription",
+      toJSON: () => ({
+        endpoint: "https://push.example.test/subscription",
+        keys: { p256dh: "test-p256dh", auth: "test-auth" },
+      }),
+      unsubscribe: async () => true,
+    };
+
+    const registration = {
+      pushManager: {
+        getSubscription: async () => state.subscription,
+        subscribe: async () => {
+          state.subscription = subscription;
+          return subscription;
+        },
+      },
+    };
+
+    Object.defineProperty(Navigator.prototype, "serviceWorker", {
+      configurable: true,
+      get: () => ({
+        getRegistration: async () => registration,
+        getRegistrations: async () => [registration],
+        ready: Promise.resolve(registration),
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }),
+    });
+
+    class FakeNotification {
+      static get permission() {
+        return state.permission;
+      }
+
+      static async requestPermission() {
+        state.requests += 1;
+        state.permission = "granted";
+        return "granted";
+      }
+    }
+
+    Object.defineProperty(window, "Notification", {
+      configurable: true,
+      value: FakeNotification,
+    });
+    Object.defineProperty(window, "__notificationTestState", {
+      configurable: true,
+      value: state,
+    });
+  });
 }
 
 test("home loads and scaling works", async ({ page }) => {
@@ -1193,6 +1258,89 @@ test("invite and asynchronous move sync across two clients", async ({ browser, p
   await expect(pageB.locator(".status")).toContainText("Your turn");
 
   expect(errors).toEqual([]);
+  await contextB.close();
+});
+
+test("first remote move offers move notifications and enables them", async ({
+  browser,
+  page: pageA,
+}) => {
+  await openPage(pageA, "/");
+  await pageA.getByRole("button", { name: "Create invite link" }).click();
+  const inviteLink = await pageA.locator("#invite-link").inputValue();
+
+  const contextB = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  await installNotificationStubs(contextB);
+
+  const pageB = await contextB.newPage();
+  await openPage(pageB, inviteLink);
+  await pageB.getByRole("button", { name: "Accept invite and start game" }).click();
+  await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
+
+  const requestCount = () =>
+    pageB.evaluate(
+      () =>
+        (window as unknown as { __notificationTestState: { requests: number } })
+          .__notificationTestState.requests,
+    );
+
+  // The accepting player sends the first move to their opponent.
+  await selectAndHand(pageB, "light small round hollow");
+
+  const prompt = pageB.getByRole("dialog", { name: "Enable move notifications?" });
+  await expect(prompt).toBeVisible();
+  await expect(prompt).toContainText("first move");
+  await expect(prompt).toContainText("browser for permission");
+  expect(await requestCount()).toBe(0);
+  expect(await runAxe(pageB)).toEqual([]);
+
+  await prompt.getByRole("button", { name: "Enable notifications" }).click();
+
+  await expect(prompt).toHaveCount(0);
+  expect(await requestCount()).toBe(1);
+  await expect(pageB.locator(".notice")).toContainText("Move notifications are enabled");
+  expect(
+    await pageB.evaluate(() => localStorage.getItem("tetralattice-notification-prompt-handled")),
+  ).toBe("1");
+
+  await pageB.locator("summary").filter({ hasText: "Accessibility" }).click();
+  await expect(pageB.getByRole("button", { name: "Disable move notifications" })).toBeVisible();
+
+  await contextB.close();
+});
+
+test("declining move notifications leaves the setting off", async ({ browser, page: pageA }) => {
+  await openPage(pageA, "/");
+  await pageA.getByRole("button", { name: "Create invite link" }).click();
+  const inviteLink = await pageA.locator("#invite-link").inputValue();
+
+  const contextB = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  await installNotificationStubs(contextB);
+  const pageB = await contextB.newPage();
+  await openPage(pageB, inviteLink);
+  await pageB.getByRole("button", { name: "Accept invite and start game" }).click();
+  await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
+
+  await selectAndHand(pageB, "light small round hollow");
+
+  const prompt = pageB.getByRole("dialog", { name: "Enable move notifications?" });
+  await expect(prompt).toBeVisible();
+  await prompt.getByRole("button", { name: "Not now" }).click();
+  await expect(prompt).toHaveCount(0);
+
+  const requests = await pageB.evaluate(
+    () =>
+      (window as unknown as { __notificationTestState: { requests: number } })
+        .__notificationTestState.requests,
+  );
+  expect(requests).toBe(0);
+
+  await pageB.locator("summary").filter({ hasText: "Accessibility" }).click();
+  await expect(pageB.getByRole("button", { name: "Enable move notifications" })).toBeVisible();
+  expect(
+    await pageB.evaluate(() => localStorage.getItem("tetralattice-notification-prompt-handled")),
+  ).toBe("1");
+
   await contextB.close();
 });
 

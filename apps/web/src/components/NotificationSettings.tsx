@@ -3,6 +3,7 @@ import {
   disableNotifications,
   enableNotifications,
   getNotificationState,
+  NOTIFICATIONS_CHANGED_EVENT,
   notificationsSupported,
   type NotificationState,
 } from "../notifications";
@@ -41,9 +42,16 @@ export function NotificationSettings({ relayReady }: NotificationSettingsProps) 
       }
     }
 
+    function handleChanged() {
+      void load();
+    }
+
     void load();
+    // Enabling from the in-game prompt updates this row immediately.
+    window.addEventListener(NOTIFICATIONS_CHANGED_EVENT, handleChanged);
     return () => {
       cancelled = true;
+      window.removeEventListener(NOTIFICATIONS_CHANGED_EVENT, handleChanged);
     };
   }, []);
 

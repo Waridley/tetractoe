@@ -299,7 +299,8 @@ p {
 
 /* The scale dialog is sized in pixels so the page can rescale behind it
    without moving the slider under the pointer. */
-.scale-dialog {
+.scale-dialog,
+.notification-prompt {
   width: min(420px, calc(100vw - 32px));
   max-width: calc(100vw - 32px);
   max-height: calc(100vh - 32px);
@@ -313,16 +314,19 @@ p {
   line-height: 1.5;
 }
 
-.scale-dialog::backdrop {
+.scale-dialog::backdrop,
+.notification-prompt::backdrop {
   background: rgba(15, 23, 42, 0.6);
 }
 
-.scale-dialog h2 {
+.scale-dialog h2,
+.notification-prompt h2 {
   margin: 0 0 8px;
   font-size: 20px;
 }
 
-.scale-dialog p {
+.scale-dialog p,
+.notification-prompt p:not(.alert) {
   margin: 0 0 16px;
   font-size: 14px;
   color: var(--muted);
@@ -407,6 +411,26 @@ p {
   padding: 8px 18px;
   font-size: 16px;
   border-radius: 8px;
+}
+
+.notification-prompt-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 20px;
+}
+
+.notification-prompt-actions button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 8px 18px;
+  font-size: 16px;
+  border-radius: 8px;
+}
+
+.notification-prompt .alert {
+  color: var(--danger);
 }
 
 .setting-row select {

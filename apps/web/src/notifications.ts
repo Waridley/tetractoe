@@ -6,6 +6,58 @@ export interface NotificationState {
   subscribed: boolean;
 }
 
+export const NOTIFICATIONS_CHANGED_EVENT = "tetralattice:notifications-changed";
+
+const FIRST_MOVE_KEY = "tetralattice-sent-remote-move";
+const PROMPT_HANDLED_KEY = "tetralattice-notification-prompt-handled";
+
+function readFlag(key: string): boolean {
+  try {
+    return localStorage.getItem(key) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeFlag(key: string): void {
+  try {
+    localStorage.setItem(key, "1");
+  } catch {
+    // The prompt is a convenience; storage failures only cost us the memory.
+  }
+}
+
+function notifyChanged(): void {
+  window.dispatchEvent(new Event(NOTIFICATIONS_CHANGED_EVENT));
+}
+
+/**
+ * Claim the first remote move sent from this device. Returns true exactly once,
+ * so the notification offer appears only after the player's first move to
+ * another player.
+ */
+export function claimFirstRemoteMove(): boolean {
+  if (readFlag(FIRST_MOVE_KEY)) {
+    return false;
+  }
+  writeFlag(FIRST_MOVE_KEY);
+  return true;
+}
+
+export function markNotificationPromptHandled(): void {
+  writeFlag(PROMPT_HANDLED_KEY);
+}
+
+/** Whether it is worth asking this player to turn on move notifications. */
+export async function shouldOfferMoveNotifications(): Promise<boolean> {
+  if (readFlag(PROMPT_HANDLED_KEY) || !notificationsSupported()) {
+    return false;
+  }
+
+  const state = await getNotificationState();
+  return state.supported && !state.subscribed && state.permission !== "denied";
+}
+
 function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
   const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
@@ -108,6 +160,7 @@ export async function enableNotifications(): Promise<string> {
     },
   });
 
+  notifyChanged();
   return "Move notifications are enabled on this device.";
 }
 
@@ -133,5 +186,6 @@ export async function disableNotifications(): Promise<string> {
   }
 
   await subscription.unsubscribe();
+  notifyChanged();
   return "Move notifications are disabled on this device.";
 }

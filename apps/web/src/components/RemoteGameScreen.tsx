@@ -20,11 +20,16 @@ import {
   type StoredIdentity,
 } from "../storage";
 import { GameView } from "./GameView";
+import { NotificationPrompt } from "./NotificationPrompt";
 import type { StatusIndicatorState } from "./StatusIndicator";
 import { Throbber } from "./Throbber";
 import { useDelayedFlag } from "../useDelayedFlag";
 import type { Theme, ViewMode } from "../types";
 import { isAutomaticName } from "../peerNames";
+import {
+  claimFirstRemoteMove,
+  shouldOfferMoveNotifications,
+} from "../notifications";
 
 interface RemoteGameScreenProps {
   identity: StoredIdentity;
@@ -71,6 +76,7 @@ export function RemoteGameScreen({
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [notificationPromptOpen, setNotificationPromptOpen] = useState(false);
 
   const connecting = !relayReady && !offline;
   const refreshActive =
@@ -248,6 +254,26 @@ export function RemoteGameScreen({
     };
   }, [busy, gameId, identity.publicKeyId, peerName, pendingPlacement, refresh, selectedPiece]);
 
+  /**
+   * Offer move notifications only after the first remote move this device has
+   * ever sent, and only if the player has not already handled the offer.
+   */
+  function maybeOfferMoveNotifications() {
+    if (!claimFirstRemoteMove()) {
+      return;
+    }
+
+    void shouldOfferMoveNotifications()
+      .then((offer) => {
+        if (offer) {
+          setNotificationPromptOpen(true);
+        }
+      })
+      .catch(() => {
+        // The in-game offer is optional; the settings panel still works.
+      });
+  }
+
   async function commit(place: number | null, handoff: number | null) {
     if (!game || game.closedAt || !state || !peerPubkey || busy) {
       return;
@@ -277,6 +303,7 @@ export function RemoteGameScreen({
       setPendingPlacement(null);
       setSelectedPiece(null);
       setMessage(notice);
+      maybeOfferMoveNotifications();
       await persistGame(game, next, peerPubkey, peerDisplayName, peerFingerprint);
     } catch (caught) {
       if (caught instanceof ApiError && caught.status === 409) {
@@ -586,6 +613,17 @@ export function RemoteGameScreen({
         busy={busy}
         archived={archived}
       />
+
+      {notificationPromptOpen && (
+        <NotificationPrompt
+          peerName={peerDisplayName}
+          onClose={() => setNotificationPromptOpen(false)}
+          onEnabled={(message) => {
+            setNotificationPromptOpen(false);
+            setMessage(message);
+          }}
+        />
+      )}
     </>
   );
 }
