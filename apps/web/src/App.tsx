@@ -746,6 +746,7 @@ export default function App() {
         <RemoteGameScreen
           key={screen.gameId}
           identity={identity}
+          contacts={contacts}
           gameId={screen.gameId}
           peerName={screen.peerName}
           offline={offline}

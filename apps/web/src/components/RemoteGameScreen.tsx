@@ -16,6 +16,7 @@ import {
   loadCachedGame,
   saveCachedGame,
   type CachedGame,
+  type Contact,
   type StoredIdentity,
 } from "../storage";
 import { GameView } from "./GameView";
@@ -23,9 +24,11 @@ import type { StatusIndicatorState } from "./StatusIndicator";
 import { Throbber } from "./Throbber";
 import { useDelayedFlag } from "../useDelayedFlag";
 import type { Theme, ViewMode } from "../types";
+import { isAutomaticName } from "../peerNames";
 
 interface RemoteGameScreenProps {
   identity: StoredIdentity;
+  contacts: Contact[];
   gameId: string;
   peerName: string;
   offline: boolean;
@@ -40,6 +43,7 @@ interface RemoteGameScreenProps {
 
 export function RemoteGameScreen({
   identity,
+  contacts,
   gameId,
   peerName,
   offline,
@@ -124,22 +128,32 @@ export function RemoteGameScreen({
       const detail = await getGame(gameId);
       const peer = peerPubkeyFor(detail.game, identity.publicKeyId);
       const loaded = await loadGameState(detail, identity, peer);
+      const fingerprint = await fingerprintFromJwk(JSON.parse(peer) as JsonWebKey);
       let remoteName = peerName;
       try {
         const profileName = await loadPeerDisplayName(detail, identity, peer);
         if (profileName) {
-          const archived = Boolean(detail.game.closedAt) || loaded.state.status !== "active";
-          // A canonical name is supplied when opening a game from the list.
-          // For archived games that name is newer than a stale per-game profile,
-          // so only use the profile when no real name was supplied.
-          if (!archived || peerName === "your opponent") {
+          const profileIsAutomatic = isAutomaticName(profileName, fingerprint);
+          const peerIsAutomatic =
+            peerName === "your opponent" || isAutomaticName(peerName, fingerprint);
+
+          if (!profileIsAutomatic) {
             remoteName = profileName;
+          } else if (peerIsAutomatic) {
+            const contactName = contacts.find((contact) => contact.pubkey === peer)?.name ?? null;
+            // A canonical manual name from the contact list is stronger than
+            // an old automatic profile when there is no specific name yet.
+            remoteName =
+              contactName && !isAutomaticName(contactName, fingerprint)
+                ? contactName
+                : profileName;
           }
+          // Otherwise the supplied canonical manual name wins over the
+          // automatic per-game profile.
         }
       } catch {
         // Keep the locally known name if the remote profile cannot be read.
       }
-      const fingerprint = await fingerprintFromJwk(JSON.parse(peer) as JsonWebKey);
 
       if (requestId !== refreshRequestRef.current) {
         return;
@@ -185,7 +199,7 @@ export function RemoteGameScreen({
         setRefreshing(false);
       }
     }
-  }, [gameId, identity, onRelayUnavailable, peerName, relayReady]);
+  }, [contacts, gameId, identity, onRelayUnavailable, peerName, relayReady]);
 
   useEffect(() => {
     let cancelled = false;

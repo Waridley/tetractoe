@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createInitialState } from "@tetralattice/rules";
-import { resolvePeerNames, type GameWithRemoteName } from "./peerNames";
+import { isAutomaticName, resolvePeerNames, type GameWithRemoteName } from "./peerNames";
 import type { Contact } from "./storage";
 
 const PEER = "peer-key";
@@ -83,5 +83,45 @@ describe("resolvePeerNames", () => {
     expect(
       resolvePeerNames(games, [{ pubkey: PEER, name: "Known Contact", fingerprint: "FP-1" }]).names.get(PEER),
     ).toBe("Known Contact");
+  });
+
+  it("uses an older manual profile when the active game has no profile", () => {
+    const games = [
+      game("archived", "2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z", "won", "Manual Name"),
+      game("current", "2026-02-01T00:00:00Z", null, "active", null),
+    ];
+
+    expect(
+      resolvePeerNames(games, [{ pubkey: PEER, name: "Player FP-1", fingerprint: "FP-1" }]).names.get(PEER),
+    ).toBe("Manual Name");
+  });
+
+  it("prefers the manual contact over an automatic active profile", () => {
+    const games = [
+      game("current", "2026-02-01T00:00:00Z", null, "active", "Player FP-1"),
+    ];
+
+    expect(
+      resolvePeerNames(games, [{ pubkey: PEER, name: "Manual Name", fingerprint: "FP-1" }]).names.get(PEER),
+    ).toBe("Manual Name");
+  });
+
+  it("uses an archived manual profile over automatic active and contact names", () => {
+    const games = [
+      game("archived", "2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z", "won", "Manual Name"),
+      game("current", "2026-02-01T00:00:00Z", null, "active", "Player FP-1"),
+    ];
+
+    expect(
+      resolvePeerNames(games, [{ pubkey: PEER, name: "Player FP-1", fingerprint: "FP-1" }]).names.get(PEER),
+    ).toBe("Manual Name");
+  });
+});
+
+describe("isAutomaticName", () => {
+  it("recognizes the two generated fallbacks", () => {
+    expect(isAutomaticName("Player B590-9297", "B590-9297")).toBe(true);
+    expect(isAutomaticName("Player B590", "B590-9297")).toBe(true);
+    expect(isAutomaticName("Alice", "B590-9297")).toBe(false);
   });
 });
