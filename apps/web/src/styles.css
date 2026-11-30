@@ -825,6 +825,9 @@ p {
 
 .name-form button {
   align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
 }
 
 .onboarding-import {

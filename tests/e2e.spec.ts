@@ -50,7 +50,7 @@ async function openPage(
   await expect(onboardingHeading.or(appHeading)).toBeVisible();
 
   if (await onboardingHeading.isVisible()) {
-    await page.getByRole("button", { name: "Save name and continue" }).click();
+    await page.getByRole("button", { name: "Save" }).click();
     await expect(appHeading).toBeVisible();
   }
 }
@@ -444,11 +444,11 @@ test("first launch offers a generated word name and saves it", async ({ page }) 
 
   expect(await runAxe(page)).toEqual([]);
 
-  await page.getByRole("button", { name: "Regenerate random name" }).click();
+  await page.getByRole("button", { name: "Random" }).click();
   await expect(suggestion).not.toHaveValue(firstSuggestion);
 
   const acceptedName = await suggestion.inputValue();
-  await page.getByRole("button", { name: "Save name and continue" }).click();
+  await page.getByRole("button", { name: "Save" }).click();
   await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
   await expect(page.locator(".identity-name strong")).toHaveText(acceptedName);
 
@@ -463,7 +463,7 @@ test("onboarding accepts a custom display name", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Set up your player" })).toBeVisible();
 
   await page.locator("#onboarding-name").fill("Alice");
-  await page.getByRole("button", { name: "Save name and continue" }).click();
+  await page.getByRole("button", { name: "Save" }).click();
   await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
   await expect(page.locator(".identity-name strong")).toHaveText("Alice");
 });

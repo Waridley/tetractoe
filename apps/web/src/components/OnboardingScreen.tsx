@@ -75,10 +75,36 @@ export function OnboardingScreen({
           {announcement}
         </p>
         <button type="button" className="secondary" onClick={regenerate} disabled={busy}>
-          Regenerate random name
+          <svg
+            viewBox="0 0 24 24"
+            width="20"
+            height="20"
+            aria-hidden="true"
+            focusable="false"
+          >
+            <path
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.25"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              d="M16.023 9.348h4.992V4.356m0 0h-4.992m4.992 0-3.181 3.183a8.25 8.25 0 0 0-13.803 3.7M4.031 12.659a8.25 8.25 0 0 0 13.803 3.7l3.181 3.182m0-4.991v4.991h-4.992"
+            />
+          </svg>
+          Random
         </button>
         <button type="submit" disabled={busy || !name.trim()}>
-          Save name and continue
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">
+            <path
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.25"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              d="m4.5 12.75 6 6 9-13.5"
+            />
+          </svg>
+          Save
         </button>
       </form>
 
