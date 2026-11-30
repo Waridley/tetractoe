@@ -4,6 +4,10 @@ import type { DisplaySettings, Theme } from "../types";
 const MIN_SCALE = 0.25;
 const MAX_SCALE = 3;
 const SCALE_STEP = 0.05;
+const DEFAULT_SCALE = 1;
+
+/** Position of the 100% mark along the slider track, ignoring thumb insets. */
+const ANCHOR_FRACTION = (DEFAULT_SCALE - MIN_SCALE) / (MAX_SCALE - MIN_SCALE);
 
 function toPercent(scale: number): number {
   return Math.round(scale * 100);
@@ -157,17 +161,30 @@ export function DisplaySettingsControls({ settings, onChange }: DisplaySettingsC
             <span aria-hidden="true">%</span>
           </div>
         </div>
-        <input
-          id="ui-scale"
-          type="range"
-          min={MIN_SCALE}
-          max={MAX_SCALE}
-          step={SCALE_STEP}
-          value={settings.uiScale}
-          aria-valuetext={`${percent} percent`}
-          aria-describedby="scale-dialog-hint"
-          onChange={(event) => applyScale(Number(event.target.value))}
-        />
+        <div className="scale-slider">
+          <input
+            id="ui-scale"
+            type="range"
+            min={MIN_SCALE}
+            max={MAX_SCALE}
+            step={SCALE_STEP}
+            value={settings.uiScale}
+            aria-valuetext={`${percent} percent`}
+            aria-describedby="scale-dialog-hint"
+            onChange={(event) => applyScale(Number(event.target.value))}
+          />
+          <span
+            className="scale-anchor"
+            aria-hidden="true"
+            style={{
+              // 8px accounts for half the native thumb width at each end.
+              left: `calc(8px + (100% - 16px) * ${ANCHOR_FRACTION})`,
+            }}
+          >
+            <span className="scale-anchor-tick" />
+            <span className="scale-anchor-label">100%</span>
+          </span>
+        </div>
         <div className="scale-dialog-actions">
           <button type="button" onClick={() => dialogRef.current?.close()}>
             Done

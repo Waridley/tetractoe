@@ -157,6 +157,28 @@ test("interface scale accepts a typed percentage", async ({ page }) => {
   await expect(slider).toHaveValue("0.25");
 });
 
+test("interface scale dialog marks the 100% anchor", async ({ page }) => {
+  await openPage(page, "/");
+  await page.locator("summary").filter({ hasText: "Accessibility" }).click();
+  await openScaleDialog(page);
+
+  const slider = page.locator("#ui-scale");
+  const anchor = page.locator(".scale-anchor");
+  await expect(anchor).toBeVisible();
+  await expect(anchor).toHaveText("100%");
+
+  const sliderBox = await slider.boundingBox();
+  const anchorBox = await anchor.boundingBox();
+  expect(sliderBox).not.toBeNull();
+  expect(anchorBox).not.toBeNull();
+
+  const fraction =
+    (anchorBox!.x + anchorBox!.width / 2 - sliderBox!.x) / sliderBox!.width;
+  // 100% sits roughly a quarter of the way along the 25-300% track.
+  expect(fraction).toBeGreaterThan(0.25);
+  expect(fraction).toBeLessThan(0.3);
+});
+
 test("stored interface scale is clamped to the supported range", async ({ browser }) => {
   const context = await browser.newContext();
   await context.addInitScript(() => {
