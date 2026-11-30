@@ -728,6 +728,34 @@ test("PWA install criteria are available from the production build", async ({ br
   const appManifest = await cdp.send("Page.getAppManifest") as Record<string, unknown>;
   expect(appManifest.errors).toEqual([]);
 
+  // The browser only fires this event when installation is available. Fake it
+  // to confirm the main menu button opens the browser's install prompt.
+  await page.evaluate(() => {
+    const event = new Event("beforeinstallprompt", { cancelable: true }) as Event & {
+      prompt: () => Promise<void>;
+      userChoice: Promise<{ outcome: "accepted" | "dismissed"; platform: string }>;
+    };
+    event.prompt = async () => {
+      (window as unknown as { __tetralatticeInstallPrompted?: boolean }).__tetralatticeInstallPrompted =
+        true;
+    };
+    event.userChoice = Promise.resolve({ outcome: "dismissed", platform: "web" });
+    window.dispatchEvent(event);
+  });
+
+  const installButton = page.getByRole("button", { name: "Install app" });
+  await expect(installButton).toBeVisible();
+  await installButton.click();
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          (window as unknown as { __tetralatticeInstallPrompted?: boolean })
+            .__tetralatticeInstallPrompted === true,
+      ),
+    )
+    .toBe(true);
+
   await context.close();
 });
 

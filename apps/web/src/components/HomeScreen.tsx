@@ -22,6 +22,7 @@ import {
 } from "../storage";
 import { StatusIndicator, type StatusIndicatorState } from "./StatusIndicator";
 import { useDelayedFlag } from "../useDelayedFlag";
+import { useInstallPrompt } from "../installPrompt";
 import { resolvePeerNames, type GameWithRemoteName } from "../peerNames";
 
 interface HomeScreenProps {
@@ -120,6 +121,7 @@ export function HomeScreen({
   const [error, setError] = useState<string | null>(null);
   const [inviteLink, setInviteLink] = useState<string | null>(null);
   const [copyStatus, setCopyStatus] = useState<string | null>(null);
+  const { canInstall, promptInstall } = useInstallPrompt();
 
   const refresh = useCallback(async () => {
     if (!relayReady) {
@@ -664,6 +666,18 @@ export function HomeScreen({
           Start practice game
         </button>
       </section>
+
+      {canInstall && (
+        <section aria-labelledby="install-heading">
+          <h2 id="install-heading">Install app</h2>
+          <p className="muted">
+            Install Tetralattice to launch it from your home screen and play in its own window.
+          </p>
+          <button type="button" onClick={() => void promptInstall()}>
+            Install app
+          </button>
+        </section>
+      )}
     </div>
   );
 }
