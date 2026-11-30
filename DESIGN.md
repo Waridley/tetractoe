@@ -359,6 +359,7 @@ Accessibility is a primary requirement, not a polish step.
 ### Scaling and layout
 
 - All sizing in `rem`, derived from a user-controlled UI scale (25–300%).
+- The scale control opens in a fixed-size dialog that accepts a typed percentage, so the page can rescale live without moving the slider under the pointer.
 - Respect browser zoom and Android font/display scaling.
 - Do not disable zoom; use `user-scalable=yes`.
 - Allow page and board scrolling/panning at large scales.

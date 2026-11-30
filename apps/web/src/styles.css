@@ -101,7 +101,8 @@ textarea {
 
 button,
 select,
-input[type="text"] {
+input[type="text"],
+input[type="number"] {
   min-height: 3rem;
   min-width: 3rem;
   padding: 0.65rem 1rem;
@@ -121,7 +122,8 @@ button {
   overflow-wrap: break-word;
 }
 
-input[type="text"] {
+input[type="text"],
+input[type="number"] {
   cursor: text;
   max-width: 100%;
 }
@@ -283,17 +285,100 @@ p {
 }
 
 .setting-row > label,
+.setting-row > span,
 .setting-row > p {
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.setting-row input[type="range"] {
-  min-width: 8rem;
-  max-width: 100%;
-  flex: 1 1 12rem;
-  /* Keep the slider grabbable when the interface is scaled far down. */
-  min-height: max(1.5rem, 24px);
+.scale-input {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+/* The scale dialog is sized in pixels so the page can rescale behind it
+   without moving the slider under the pointer. */
+.scale-dialog {
+  width: min(420px, calc(100vw - 32px));
+  max-width: calc(100vw - 32px);
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+  padding: 24px;
+  border: 2px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--fg);
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+.scale-dialog::backdrop {
+  background: rgba(15, 23, 42, 0.6);
+}
+
+.scale-dialog h2 {
+  margin: 0 0 8px;
+  font-size: 20px;
+}
+
+.scale-dialog p {
+  margin: 0 0 16px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.scale-dialog-value {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.scale-dialog-value > label {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.scale-dialog .scale-input {
+  gap: 6px;
+}
+
+.scale-dialog .scale-input input[type="number"] {
+  width: 84px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 2px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--fg);
+  font-size: 16px;
+  text-align: right;
+}
+
+.scale-dialog input[type="range"] {
+  width: 100%;
+  height: 32px;
+  min-height: 32px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.scale-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 20px;
+}
+
+.scale-dialog button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 8px 18px;
+  font-size: 16px;
+  border-radius: 8px;
 }
 
 .setting-row select {
@@ -902,12 +987,6 @@ p {
     align-items: stretch;
   }
 
-  .setting-row input[type="range"] {
-    flex: none;
-    height: 1.5rem;
-  }
-
-  .setting-row input[type="range"],
   .setting-row input[type="text"],
   .setting-row select,
   .setting-row button {

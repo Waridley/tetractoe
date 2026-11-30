@@ -55,6 +55,13 @@ async function openPage(
   }
 }
 
+async function openScaleDialog(page: import("@playwright/test").Page) {
+  await page.getByRole("button", { name: "Adjust scale" }).click();
+  const dialog = page.getByRole("dialog", { name: "Interface scale" });
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
 test("home loads and scaling works", async ({ page }) => {
   const pageErrors: string[] = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
@@ -63,8 +70,10 @@ test("home loads and scaling works", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
 
   await page.locator("summary").filter({ hasText: "Accessibility" }).click();
-  await expect(page.locator("#ui-scale")).toHaveAttribute("min", "0.25");
+  await expect(page.locator(".setting-row > span").filter({ hasText: "Interface scale: 100%" })).toBeVisible();
 
+  await openScaleDialog(page);
+  await expect(page.locator("#ui-scale")).toHaveAttribute("min", "0.25");
   await page.locator("#ui-scale").fill("3");
   await expect(page.locator('label[for="ui-scale"]')).toContainText("300%");
   const largeFontSize = await page.evaluate(() =>
@@ -79,7 +88,73 @@ test("home loads and scaling works", async ({ page }) => {
   // Browsers impose their own minimum font size, so only require a large drop.
   expect(smallFontSize).toBeLessThan(largeFontSize / 4);
 
+  await page.getByRole("button", { name: "Done" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
   expect(pageErrors).toEqual([]);
+});
+
+test("interface scale dialog stays fixed while the page rescales", async ({ page }) => {
+  await openPage(page, "/");
+  await page.locator("summary").filter({ hasText: "Accessibility" }).click();
+  const dialog = await openScaleDialog(page);
+
+  const slider = page.locator("#ui-scale");
+  const rootFontSize = () =>
+    page.evaluate(() => getComputedStyle(document.documentElement).fontSize);
+  const initialFontSize = await rootFontSize();
+  const box = await slider.boundingBox();
+  expect(box).not.toBeNull();
+
+  const y = box!.y + box!.height / 2;
+  await page.mouse.move(box!.x + box!.width * 0.2, y);
+  await page.mouse.down();
+  await page.mouse.move(box!.x + box!.width * 0.85, y, { steps: 10 });
+
+  // The page rescales live underneath, but the dialog and slider stay put.
+  await expect.poll(rootFontSize).not.toBe(initialFontSize);
+  const duringBox = await slider.boundingBox();
+  expect(duringBox!.x).toBeCloseTo(box!.x, 1);
+  expect(duringBox!.y).toBeCloseTo(box!.y, 1);
+  expect(duringBox!.width).toBeCloseTo(box!.width, 1);
+
+  await page.mouse.up();
+  await expect(page.locator('label[for="ui-scale"]')).not.toContainText("100%");
+  const dialogBox = await dialog.boundingBox();
+  const viewport = page.viewportSize()!;
+  expect(dialogBox!.x).toBeGreaterThanOrEqual(0);
+  expect(dialogBox!.y).toBeGreaterThanOrEqual(0);
+  expect(dialogBox!.x + dialogBox!.width).toBeLessThanOrEqual(viewport.width);
+  expect(dialogBox!.y + dialogBox!.height).toBeLessThanOrEqual(viewport.height);
+});
+
+test("interface scale accepts a typed percentage", async ({ page }) => {
+  await openPage(page, "/");
+  await page.locator("summary").filter({ hasText: "Accessibility" }).click();
+  await openScaleDialog(page);
+
+  const valueInput = page.locator("#ui-scale-value");
+  const slider = page.locator("#ui-scale");
+  const label = page.locator('label[for="ui-scale"]');
+  await expect(valueInput).toHaveValue("100");
+
+  await valueInput.fill("150");
+  await valueInput.press("Enter");
+  await expect(label).toContainText("150%");
+  await expect(slider).toHaveValue("1.5");
+  expect(
+    await page.evaluate(() => getComputedStyle(document.documentElement).fontSize),
+  ).toBe("24px");
+
+  await valueInput.fill("999");
+  await valueInput.press("Enter");
+  await expect(label).toContainText("300%");
+  await expect(valueInput).toHaveValue("300");
+
+  await valueInput.fill("10");
+  await valueInput.blur();
+  await expect(label).toContainText("25%");
+  await expect(slider).toHaveValue("0.25");
 });
 
 test("stored interface scale is clamped to the supported range", async ({ browser }) => {
@@ -95,6 +170,8 @@ test("stored interface scale is clamped to the supported range", async ({ browse
   const page = await context.newPage();
   await openPage(page, "/");
   await page.locator("summary").filter({ hasText: "Accessibility" }).click();
+  await expect(page.locator(".setting-row > span").filter({ hasText: "Interface scale: 25%" })).toBeVisible();
+  await openScaleDialog(page);
   await expect(page.locator("#ui-scale")).toHaveValue("0.25");
   await expect(page.locator('label[for="ui-scale"]')).toContainText("25%");
 
@@ -528,8 +605,15 @@ test("onboarding accessibility options apply live and persist", async ({ browser
   expect(importBox!.y).toBeGreaterThan(saveBox!.y);
   expect(importBox!.y).toBeLessThan(accessibilityBox!.y);
 
+  await openScaleDialog(page);
+  const dialogBox = await page.getByRole("dialog", { name: "Interface scale" }).boundingBox();
+  expect(dialogBox).not.toBeNull();
+  expect(dialogBox!.x).toBeGreaterThanOrEqual(0);
+  expect(dialogBox!.x + dialogBox!.width).toBeLessThanOrEqual(320);
+
   await page.locator("#ui-scale").fill("3");
   await expect(page.locator('label[for="ui-scale"]')).toContainText("300%");
+  await page.getByRole("button", { name: "Done" }).click();
   await page.locator("#theme").selectOption("contrast");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "contrast");
   await page.locator("#view-mode").selectOption("3d");
@@ -551,7 +635,7 @@ test("onboarding accessibility options apply live and persist", async ({ browser
   await expect(page.locator("html")).toHaveAttribute("data-theme", "contrast");
 
   await page.locator("summary").filter({ hasText: "Accessibility" }).click();
-  await expect(page.locator('label[for="ui-scale"]')).toContainText("300%");
+  await expect(page.locator(".setting-row > span").filter({ hasText: "Interface scale: 300%" })).toBeVisible();
   await expect(page.locator("#theme")).toHaveValue("contrast");
   await expect(page.locator("#view-mode")).toHaveValue("3d");
   await expect(page.getByLabel("Show piece attribute text on the board")).toBeChecked();
@@ -837,20 +921,25 @@ test("relay status recovers after a successful reconnection", async ({ page }) =
   await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
 });
 
-test("interface scale slider uses a compact touch area on mobile", async ({ page }) => {
+test("interface scale dialog fits and stays usable on mobile", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openPage(page, "/");
   await page.locator("summary").filter({ hasText: "Accessibility" }).click();
+  await openScaleDialog(page);
 
   const slider = page.locator("#ui-scale");
   const box = await slider.boundingBox();
   expect(box).not.toBeNull();
   expect(box!.height).toBeLessThan(40);
 
-  const rowHeight = await slider.evaluate((element) =>
-    element.closest(".setting-row")!.getBoundingClientRect().height,
-  );
-  expect(rowHeight).toBeLessThan(100);
+  const dialogBox = await page.getByRole("dialog", { name: "Interface scale" }).boundingBox();
+  expect(dialogBox).not.toBeNull();
+  expect(dialogBox!.x).toBeGreaterThanOrEqual(0);
+  expect(dialogBox!.x + dialogBox!.width).toBeLessThanOrEqual(390);
+  expect(dialogBox!.y).toBeGreaterThanOrEqual(0);
+  expect(dialogBox!.y + dialogBox!.height).toBeLessThanOrEqual(844);
+
+  expect(await runAxe(page)).toEqual([]);
 });
 
 test("home and practice have no WCAG violations", async ({ page }) => {
@@ -1118,7 +1207,6 @@ test("no document-level horizontal overflow at 320px and extreme scales", async 
   await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
 
   await page.locator("summary").filter({ hasText: "Accessibility" }).click();
-  await page.locator("#ui-scale").fill("3");
 
   async function assertNoOverflow() {
     const metrics = await page.evaluate(() => ({
@@ -1130,11 +1218,15 @@ test("no document-level horizontal overflow at 320px and extreme scales", async 
     );
   }
 
-  await assertNoOverflow();
+  await openScaleDialog(page);
   await page.locator("#ui-scale").fill("0.25");
   await expect(page.locator('label[for="ui-scale"]')).toContainText("25%");
   await assertNoOverflow();
+
   await page.locator("#ui-scale").fill("3");
+  await expect(page.locator('label[for="ui-scale"]')).toContainText("300%");
+  await assertNoOverflow();
+  await page.getByRole("button", { name: "Done" }).click();
   await assertNoOverflow();
   await page.getByRole("button", { name: "Start practice game" }).click();
   await assertNoOverflow();
