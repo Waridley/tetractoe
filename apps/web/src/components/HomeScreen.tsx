@@ -516,9 +516,9 @@ export function HomeScreen({
           <h2 id="review-heading">Finished games to review</h2>
           <p className="muted">
             Open a finished game to confirm the result. Press Done to file it in the game log,
-            Rematch to request or accept a new game, or Decline a rematch request. Making a move
-            in a rematch game also accepts it. Declining pauses new matches with that player for
-            the time you choose, or blocks them indefinitely. Done does not answer a rematch
+            Rematch to request a new game, or Decline a rematch request. Making a move in a
+            pending match or rematch accepts it. Declining pauses new matches with that player
+            for the time you choose, or blocks them indefinitely. Done does not answer a rematch
             request.
           </p>
           <ul className="card-list">

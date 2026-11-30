@@ -1702,40 +1702,6 @@ test("a finished rematch game offers another rematch", async ({ browser, page: p
   await contextB.close();
 });
 
-test("an explicit accept still opens the rematch", async ({ browser, page: pageA }) => {
-  await openPage(pageA, "/");
-  await pageA.getByRole("button", { name: "Create invite link" }).click();
-  const inviteLink = await pageA.locator("#invite-link").inputValue();
-
-  const contextB = await browser.newContext({ viewport: { width: 390, height: 844 } });
-  const pageB = await contextB.newPage();
-  await openPage(pageB, inviteLink);
-  await pageB.getByRole("button", { name: "Accept invite and start game" }).click();
-  await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
-
-  await pageB.getByRole("button", { name: "Forfeit" }).click();
-  await expect(pageB.locator(".status")).toContainText("You forfeited");
-
-  await pageA.reload();
-  const reviewCards = pageA.locator('section[aria-labelledby="review-heading"] .card');
-  await expect(reviewCards).toHaveCount(1);
-  await reviewCards.first().click();
-  await pageA.getByRole("button", { name: "Rematch" }).click();
-  await expect(pageA.locator(".status")).toContainText("Waiting for", { timeout: 15_000 });
-
-  await expect(pageB.getByRole("button", { name: "Accept rematch" })).toBeVisible({
-    timeout: 15_000,
-  });
-  await pageB.getByRole("button", { name: "Accept rematch" }).click();
-
-  await expect(pageB.locator(".status")).toContainText("Your turn", { timeout: 15_000 });
-  await pageA.getByRole("button", { name: "Refresh" }).click();
-  await expect(pageA.locator(".status")).toContainText("Waiting for");
-  await expect(pageA.getByText(/Rematch requested/)).toHaveCount(0);
-
-  await contextB.close();
-});
-
 test("Done does not answer a rematch request and a decline blocks another request", async ({ browser, page: pageA }) => {
   await openPage(pageA, "/");
   await pageA.getByRole("button", { name: "Create invite link" }).click();
@@ -1774,7 +1740,9 @@ test("Done does not answer a rematch request and a decline blocks another reques
   await pageA.locator(".game-log summary").click();
   await expect(pageA.locator(".game-log .card")).toHaveCount(1);
   await pageA.locator(".game-log .card").first().click();
-  await expect(pageA.getByRole("button", { name: "Accept rematch" })).toBeVisible();
+  await expect(pageA.getByRole("button", { name: "Accept rematch" })).toHaveCount(0);
+  await expect(pageA.getByText(/make a move to accept/)).toBeVisible();
+  await expect(pageA.getByRole("button", { name: "Decline" })).toBeVisible();
 
   await pageA.getByRole("button", { name: "Decline" }).click();
   const declineDialog = pageA.getByRole("dialog", { name: /Decline rematch with/ });
@@ -1824,12 +1792,15 @@ test("fresh matches can be declined and pause new matches", async ({ browser, pa
   await expect(activeCardsA).toHaveCount(1, { timeout: 15_000 });
   await expect(activeCardsA).toContainText("make a move to accept");
   await activeCardsA.first().click();
-  await expect(pageA.getByRole("button", { name: "Accept match" })).toBeVisible();
+  await expect(pageA.getByRole("button", { name: "Accept match" })).toHaveCount(0);
+  await expect(pageA.getByRole("button", { name: "Decline match" })).toBeVisible();
+  await expect(pageA.getByText(/Making a move accepts the match/)).toBeVisible();
 
-  // The new presets and custom durations are available.
+  // The new presets and custom durations are available. No pause is the default.
   await pageA.getByRole("button", { name: "Decline match" }).click();
   const dialog = pageA.getByRole("dialog", { name: /Decline match with/ });
   await expect(dialog).toBeVisible();
+  await expect(dialog.locator("#decline-duration")).toHaveValue("0");
   await expect(dialog.locator('#decline-duration option[value="0"]')).toHaveText(
     "Just decline (no pause)",
   );
@@ -1848,7 +1819,8 @@ test("fresh matches can be declined and pause new matches", async ({ browser, pa
   );
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(pageA.getByRole("button", { name: "Accept match" })).toBeVisible();
+  await expect(pageA.getByRole("button", { name: "Accept match" })).toHaveCount(0);
+  await expect(pageA.getByRole("button", { name: "Decline match" })).toBeVisible();
 
   await pageA.getByRole("button", { name: "Decline match" }).click();
   await expect(dialog).toBeVisible();
@@ -2022,7 +1994,8 @@ test("an indefinite decline blocks a player until unblocked", async ({ browser, 
   await expect(dialog.getByRole("alert")).toContainText("severe action");
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(pageA.getByRole("button", { name: "Accept match" })).toBeVisible();
+  await expect(pageA.getByRole("button", { name: "Accept match" })).toHaveCount(0);
+  await expect(pageA.getByRole("button", { name: "Decline match" })).toBeVisible();
 
   // The choice is remembered, and confirming blocks permanently.
   await pageA.getByRole("button", { name: "Decline match" }).click();

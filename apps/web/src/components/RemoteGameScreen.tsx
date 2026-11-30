@@ -489,18 +489,15 @@ export function RemoteGameScreen({
     }
   }
 
-  async function acceptRematch() {
-    if (!game || !state || busy || !peerPubkey) {
+  async function requestRematch() {
+    if (!game || !state || busy || !peerPubkey || rematch) {
       return;
     }
-    if (rematch?.status === "requested" && rematch.requestedBy === identity.publicKeyId) {
-      return;
-    }
-    if (!rematch && state.status === "active" && !game.closedAt) {
+    if (state.status === "active" && !game.closedAt) {
       return;
     }
     if (!relayReady) {
-      setMessage("Relay is unavailable. Reconnect to respond to the rematch.");
+      setMessage("Relay is unavailable. Reconnect to request a rematch.");
       return;
     }
 
@@ -509,11 +506,10 @@ export function RemoteGameScreen({
     setMessage(null);
 
     try {
-      const sourceGameId = rematch?.gameId ?? game.id;
       const status = await postRematch(
-        sourceGameId,
+        game.id,
         "accept",
-        rematch ? undefined : rematchFirstPlayer(state, game),
+        rematchFirstPlayer(state, game),
       );
       setRematch(status);
       if (status.newGameId && status.newGameId !== gameId) {
@@ -528,7 +524,7 @@ export function RemoteGameScreen({
         setMessage("This game cannot be rematched.");
       } else if (isRelayUnavailable(caught)) {
         onRelayUnavailable();
-        setMessage("Relay is unavailable. Reconnect to respond to the rematch.");
+        setMessage("Relay is unavailable. Reconnect to request a rematch.");
       } else {
         setError(caught instanceof Error ? caught.message : "Could not start the rematch.");
       }
@@ -593,40 +589,6 @@ export function RemoteGameScreen({
         setMessage("Relay is unavailable. Reconnect to cancel the rematch.");
       } else {
         setError(caught instanceof Error ? caught.message : "Could not cancel the rematch.");
-      }
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function acceptMatch() {
-    if (!game || !match || busy || !peerPubkey) {
-      return;
-    }
-    if (match.status !== "requested" || match.requestedBy === identity.publicKeyId) {
-      return;
-    }
-    if (!relayReady) {
-      setMessage("Relay is unavailable. Reconnect to accept the match.");
-      return;
-    }
-
-    setBusy(true);
-    setError(null);
-    setMessage(null);
-
-    try {
-      setMatch(await postMatch(game.id, "accept"));
-      setMessage("Match accepted.");
-    } catch (caught) {
-      if (caught instanceof ApiError && caught.status === 409) {
-        await refreshOffers();
-        setMessage("This match can no longer be accepted.");
-      } else if (isRelayUnavailable(caught)) {
-        onRelayUnavailable();
-        setMessage("Relay is unavailable. Reconnect to accept the match.");
-      } else {
-        setError(caught instanceof Error ? caught.message : "Could not accept the match.");
       }
     } finally {
       setBusy(false);
@@ -855,7 +817,7 @@ export function RemoteGameScreen({
           : rematch?.status === "requested"
             ? sourceRematchRequestedByMe
               ? `Rematch requested. Waiting for ${peerDisplayName} to accept or decline.`
-              : `${peerDisplayName} wants a rematch. Press Accept rematch or Decline.`
+              : `${peerDisplayName} wants a rematch. Open the rematch game and make a move to accept, or Decline.`
             : rematch?.status === "declined"
               ? rematch.declinedBy === rematch.requestedBy
                 ? rematch.declinedBy === identity.publicKeyId
@@ -911,25 +873,14 @@ export function RemoteGameScreen({
         )}
 
         {pendingOfferKind && offerRequestedByPeer && (
-          <>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() =>
-                pendingOfferKind === "match" ? void acceptMatch() : void acceptRematch()
-              }
-            >
-              Accept {pendingOfferKind}
-            </button>
-            <button
-              type="button"
-              className="secondary"
-              disabled={busy}
-              onClick={() => setDeclineDialog(pendingOfferKind)}
-            >
-              Decline {pendingOfferKind}
-            </button>
-          </>
+          <button
+            type="button"
+            className="secondary"
+            disabled={busy}
+            onClick={() => setDeclineDialog(pendingOfferKind)}
+          >
+            Decline {pendingOfferKind}
+          </button>
         )}
         {pendingOfferKind && offerRequestedByMe && (
           <button
@@ -945,19 +896,14 @@ export function RemoteGameScreen({
         )}
 
         {sourceRematchRequestedByPeer && (
-          <>
-            <button type="button" disabled={busy} onClick={() => void acceptRematch()}>
-              Accept rematch
-            </button>
-            <button
-              type="button"
-              className="secondary"
-              disabled={busy}
-              onClick={() => setDeclineDialog("rematch")}
-            >
-              Decline
-            </button>
-          </>
+          <button
+            type="button"
+            className="secondary"
+            disabled={busy}
+            onClick={() => setDeclineDialog("rematch")}
+          >
+            Decline
+          </button>
         )}
         {sourceRematchRequestedByMe && (
           <button
@@ -970,7 +916,7 @@ export function RemoteGameScreen({
           </button>
         )}
         {canStartRematch && (
-          <button type="button" disabled={busy} onClick={() => void acceptRematch()}>
+          <button type="button" disabled={busy} onClick={() => void requestRematch()}>
             Rematch
           </button>
         )}

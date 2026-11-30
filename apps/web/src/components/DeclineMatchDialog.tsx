@@ -27,7 +27,7 @@ interface LoadedDuration {
 
 function loadDuration(): LoadedDuration {
   const fallback: LoadedDuration = {
-    value: "1440",
+    value: "0",
     customValue: "2",
     customUnit: "hours",
   };
