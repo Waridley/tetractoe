@@ -89,6 +89,7 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
   const currentPieceRef = useRef<HTMLDivElement | null>(null);
   const [tooltipPosition, setTooltipPosition] = useState<TooltipPosition | null>(null);
   const [pieceTooltipPosition, setPieceTooltipPosition] = useState<TooltipPosition | null>(null);
+  const lastAutoScrollRef = useRef<string | null>(null);
 
   const expectedMove = game.playerMoves[userMoveIndex];
   const expectedHandoff = stage === "handoff" ? expectedMove?.handoff ?? null : null;
@@ -101,6 +102,7 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
   const sendDisabled = trayDisabled || selectedPiece === null;
 
   function restart() {
+    lastAutoScrollRef.current = null;
     const nextGame = generateTutorialGame();
     setGame(nextGame);
     setState(applyMove(createInitialState(), nextGame.opening));
@@ -367,6 +369,44 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
     userMoveIndex,
     viewMode,
   ]);
+
+  useLayoutEffect(() => {
+    if (userMoveIndex >= 2 || state.status !== "active") {
+      return;
+    }
+
+    const target = tutorialRef.current?.querySelector<HTMLElement>(".tutorial-target");
+    if (!target) {
+      return;
+    }
+
+    const key = `${userMoveIndex}:${stage}:${selectedPiece ?? "none"}`;
+    if (lastAutoScrollRef.current === key) {
+      return;
+    }
+    lastAutoScrollRef.current = key;
+
+    const frame = requestAnimationFrame(() => {
+      const rect = target.getBoundingClientRect();
+      const margin = 12;
+      const fullyVisible =
+        rect.top >= margin &&
+        rect.left >= margin &&
+        rect.bottom <= window.innerHeight - margin &&
+        rect.right <= window.innerWidth - margin;
+
+      if (!fullyVisible) {
+        const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        target.scrollIntoView({
+          block: "center",
+          inline: "nearest",
+          behavior: reduceMotion ? "auto" : "smooth",
+        });
+      }
+    });
+
+    return () => cancelAnimationFrame(frame);
+  }, [selectedPiece, stage, state.status, userMoveIndex]);
 
   return (
     <section

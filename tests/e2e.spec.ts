@@ -237,6 +237,55 @@ test("interactive tutorial completes a scripted win", async ({ page }) => {
   expect(pageErrors).toEqual([]);
 });
 
+test("tutorial scrolls the first two actions fully into view", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 400 });
+  await openPage(page, "/");
+  await page.getByRole("button", { name: "Start tutorial" }).click();
+  await expect(page.getByRole("heading", { name: "Scripted tutorial" })).toBeVisible();
+
+  const expectTargetFullyVisible = async () => {
+    const target = page.locator(".tutorial-target").first();
+    await expect(target).toBeVisible();
+    await expect
+      .poll(async () => {
+        const box = await target.boundingBox();
+        if (!box) {
+          return false;
+        }
+        return (
+          box.x >= 0 &&
+          box.y >= 0 &&
+          box.x + box.width <= 390 &&
+          box.y + box.height <= 400
+        );
+      })
+      .toBe(true);
+  };
+
+  for (let move = 0; move < 2; move += 1) {
+    await expectTargetFullyVisible();
+
+    const status = (await page.locator(".tutorial-status").textContent()) ?? "";
+    const placeMatch = status.match(/Place (.+?) at ([A-D][1-4])\./);
+    if (!placeMatch) {
+      throw new Error(`No tutorial placement prompt: ${status}`);
+    }
+    await page.getByRole("button", { name: `${placeMatch[2]}, empty` }).click();
+
+    const handoffStatus = (await page.locator(".tutorial-status").textContent()) ?? "";
+    const selectMatch = handoffStatus.match(/Select (.+?) and press/);
+    if (!selectMatch) {
+      throw new Error(`No handoff prompt after placing: ${handoffStatus}`);
+    }
+
+    await expectTargetFullyVisible();
+    await page.getByRole("button", { name: `Select ${selectMatch[1]}` }).click();
+
+    await expectTargetFullyVisible();
+    await page.getByRole("button", { name: `↑Send: ${selectMatch[1]}` }).click();
+  }
+});
+
 test("tutorial action ring uses a bright color for each theme", async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem("tetralattice-settings", JSON.stringify({ theme: "light" }));
