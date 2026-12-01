@@ -79,6 +79,7 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
   );
   const [userMoveIndex, setUserMoveIndex] = useState(0);
   const [started, setStarted] = useState(false);
+  const [starting, setStarting] = useState(false);
   const [stage, setStage] = useState<Stage>("place");
   const [pendingPlacement, setPendingPlacement] = useState<number | null>(null);
   const [selectedPiece, setSelectedPiece] = useState<number | null>(null);
@@ -91,6 +92,8 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
   const [tooltipPosition, setTooltipPosition] = useState<TooltipPosition | null>(null);
   const [pieceTooltipPosition, setPieceTooltipPosition] = useState<TooltipPosition | null>(null);
   const lastAutoScrollRef = useRef<string | null>(null);
+  const startingRef = useRef(false);
+  startingRef.current = starting;
 
   const expectedMove = game.playerMoves[userMoveIndex];
   const expectedHandoff = stage === "handoff" ? expectedMove?.handoff ?? null : null;
@@ -111,6 +114,7 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
     setState(applyMove(createInitialState(), nextGame.opening));
     setUserMoveIndex(0);
     setStarted(false);
+    setStarting(false);
     setStage("place");
     setPendingPlacement(null);
     setSelectedPiece(null);
@@ -118,8 +122,27 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
     setOpponentMessage(null);
   }
 
-  function handlePlace(index: number) {
-    if (!started || stage !== "place" || state.status !== "active" || state.currentPiece === null) {
+  function handleStart() {
+    if (starting) {
+      return;
+    }
+
+    const section = tutorialRef.current;
+    const board3d = section?.querySelector<HTMLElement>(".board-3d");
+    const hasSized3dCell =
+      board3d !== null &&
+      board3d !== undefined &&
+      Array.from(board3d.querySelectorAll<HTMLElement>(".cell")).some((cell) => {
+        const rect = cell.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0;
+      });
+    const boardLoading = viewMode === "3d" && !hasSized3dCell;
+
+    setStarting(boardLoading);
+    setStarted(true);
+  }
+
+  function handlePlace(index: number) {    if (!started || stage !== "place" || state.status !== "active" || state.currentPiece === null) {
       return;
     }
 
@@ -262,6 +285,7 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
 
     let updateFrame = 0;
     let cameraFrame = 0;
+    let fallbackFrame = 0;
     let fallbackTimer: number | undefined;
 
     const samePosition = (a: TooltipPosition | null, b: TooltipPosition | null): boolean => {
@@ -390,35 +414,85 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
       const behavior = reduceMotion ? "auto" : "smooth";
       scrollTargetHorizontallyIntoView(target);
 
-      const pieceRect = piece.getBoundingClientRect();
-      const targetRect = target.getBoundingClientRect();
-      if (isFullyVisible(piece, pieceRect) && isFullyVisible(target, targetRect)) {
-        return;
+      cancelAnimationFrame(fallbackFrame);
+      if (fallbackTimer !== undefined) {
+        window.clearTimeout(fallbackTimer);
+        fallbackTimer = undefined;
       }
 
+      const startFallback = () => {
+        // Both cannot fit together. Show the current piece box first, then
+        // return to the board so the player sees where it belongs. Start the
+        // pause only after the piece box has actually reached its resting spot.
+        piece.scrollIntoView({ block: "center", inline: "nearest", behavior });
+
+        let lastTop = piece.getBoundingClientRect().top;
+        let stableFrames = 0;
+        const waitStarted = performance.now();
+        const waitForPiece = () => {
+          const rect = piece.getBoundingClientRect();
+          const visible = isFullyVisible(piece, rect);
+          const stable = Math.abs(rect.top - lastTop) < 0.5;
+          lastTop = rect.top;
+          stableFrames = visible && stable ? stableFrames + 1 : 0;
+          const timedOut = performance.now() - waitStarted > 4000;
+
+          if ((visible && stableFrames >= 3) || timedOut) {
+            fallbackTimer = window.setTimeout(() => {
+              target.scrollIntoView({ block: "center", inline: "nearest", behavior });
+            }, 2000);
+            return;
+          }
+
+          fallbackFrame = requestAnimationFrame(waitForPiece);
+        };
+        fallbackFrame = requestAnimationFrame(waitForPiece);
+      };
+
       const margin = 16;
-      const top = Math.min(pieceRect.top, targetRect.top);
-      const bottom = Math.max(pieceRect.bottom, targetRect.bottom);
-      const span = bottom - top;
-      if (span + margin * 2 <= window.innerHeight) {
+      let alignAttempts = 0;
+      const align = (): "visible" | "adjusted" | "impossible" => {
+        const pieceRect = piece.getBoundingClientRect();
+        const targetRect = target.getBoundingClientRect();
+        if (isFullyVisible(piece, pieceRect) && isFullyVisible(target, targetRect)) {
+          return "visible";
+        }
+
+        const top = Math.min(pieceRect.top, targetRect.top);
+        const bottom = Math.max(pieceRect.bottom, targetRect.bottom);
+        const span = bottom - top;
+        if (span + margin * 2 > window.innerHeight) {
+          return "impossible";
+        }
+
         const desiredTop = Math.max(margin, (window.innerHeight - span) / 2);
         window.scrollTo({
           top: window.scrollY + top - desiredTop,
           left: window.scrollX,
-          behavior,
+          behavior: "auto",
         });
-        return;
-      }
+        return "adjusted";
+      };
 
-      // Both cannot fit together. Show the current piece box first, then
-      // return to the board so the player sees where it belongs.
-      piece.scrollIntoView({ block: "center", inline: "nearest", behavior });
-      if (fallbackTimer !== undefined) {
-        window.clearTimeout(fallbackTimer);
-      }
-      fallbackTimer = window.setTimeout(() => {
-        target.scrollIntoView({ block: "center", inline: "nearest", behavior });
-      }, 1000);
+      const settle = () => {
+        const result = align();
+        if (result === "visible") {
+          return;
+        }
+        if (result === "impossible") {
+          startFallback();
+          return;
+        }
+
+        alignAttempts += 1;
+        if (alignAttempts >= 3) {
+          startFallback();
+          return;
+        }
+        fallbackFrame = requestAnimationFrame(settle);
+      };
+
+      fallbackFrame = requestAnimationFrame(settle);
     };
 
     const update = () => {
@@ -447,6 +521,11 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
                 behavior: reduceMotion ? "auto" : "smooth",
               });
             }
+          }
+
+          if (startingRef.current) {
+            startingRef.current = false;
+            setStarting(false);
           }
         }
       }
@@ -544,6 +623,7 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
     return () => {
       cancelAnimationFrame(updateFrame);
       cancelAnimationFrame(cameraFrame);
+      cancelAnimationFrame(fallbackFrame);
       if (fallbackTimer !== undefined) {
         window.clearTimeout(fallbackTimer);
       }
@@ -576,14 +656,19 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
         Follow the instructions. You are the second player, so the opponent opens by handing
         you a piece. This tutorial ends with a winning line.
       </p>
-      {!started && (
+      {(!started || starting) && (
         <div className="toolbar">
           <button
             type="button"
-            className={highlightStart ? "tutorial-target" : undefined}
-            onClick={() => setStarted(true)}
+            className={`tutorial-start-button${
+              highlightStart ? " tutorial-target" : ""
+            }`}
+            disabled={starting}
+            aria-busy={starting || undefined}
+            aria-label={starting ? "Loading 3D board" : undefined}
+            onClick={handleStart}
           >
-            Start
+            {starting ? <span className="throbber" aria-hidden="true" /> : "Start"}
           </button>
         </div>
       )}

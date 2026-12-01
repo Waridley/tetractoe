@@ -360,13 +360,16 @@ test("tutorial starts at the top, keeps both move-1 cues in view, and shows firs
   await expect(actionTooltip).toBeVisible();
   await expect(actionTooltip).toContainText("Tap to place it here");
   await expect
-    .poll(async () => {
-      const box = await target.boundingBox();
-      if (!box || box.width === 0 || box.height === 0) {
-        return false;
-      }
-      return box.x >= 0 && box.y >= 0 && box.x + box.width <= 390 && box.y + box.height <= 844;
-    })
+    .poll(
+      async () => {
+        const box = await target.boundingBox();
+        if (!box || box.width === 0 || box.height === 0) {
+          return false;
+        }
+        return box.x >= 0 && box.y >= 0 && box.x + box.width <= 390 && box.y + box.height <= 844;
+      },
+      { timeout: 15000 },
+    )
     .toBe(true);
   await scaledContext.close();
 });
