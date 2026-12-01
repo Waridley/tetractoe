@@ -230,7 +230,13 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
     opponentMessage,
   );
   const placing = stage === "place" && state.status === "active";
-  const actionTooltipText = placing ? "Place it here" : status;
+  const actionTooltipText = placing
+    ? "Tap to place it here"
+    : stage === "handoff"
+      ? selectedPiece === null
+        ? "Select the circled piece to hand over."
+        : "Press ↑Send to hand it over."
+      : status;
 
   useLayoutEffect(() => {
     const section = tutorialRef.current;

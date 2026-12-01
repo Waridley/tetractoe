@@ -202,6 +202,9 @@ test("interactive tutorial completes a scripted win", async ({ page }) => {
       }
 
       await expect(page.locator(".tutorial-status")).toContainText("Select");
+      await expect(page.locator(".tutorial-tooltip-action")).toContainText(
+        "Select the circled piece to hand over.",
+      );
       const selectMatch = handoffStatus.match(/Select (.+?) and press/);
       if (!selectMatch) {
         throw new Error(`No handoff prompt after placing: ${handoffStatus}`);
@@ -213,6 +216,9 @@ test("interactive tutorial completes a scripted win", async ({ page }) => {
       });
       await expect(targetPiece).toHaveClass(/tutorial-target/);
       await targetPiece.click();
+      await expect(page.locator(".tutorial-tooltip-action")).toContainText(
+        "Press ↑Send to hand it over.",
+      );
 
       const sendButton = page.getByRole("button", {
         name: `↑Send: ${handoffDescription}`,
@@ -258,7 +264,7 @@ test("tutorial action ring uses a bright color for each theme", async ({ page })
 
   await expect(targetCell).toHaveClass(/tutorial-target/);
   await expect(tooltip).toBeVisible();
-  await expect(tooltip).toContainText("Place it here");
+  await expect(tooltip).toContainText("Tap to place it here");
   await expect(pieceTooltip).toBeVisible();
   await expect(pieceTooltip).toContainText("The opponent handed you this piece.");
   expect(await ringColor()).toBe("rgb(224, 0, 140)");
