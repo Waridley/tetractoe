@@ -7,9 +7,17 @@ interface TrayProps {
   onSelect: (piece: number) => void;
   disabled: boolean;
   label: string;
+  highlightPiece?: number | null;
 }
 
-export function Tray({ remaining, selected, onSelect, disabled, label }: TrayProps) {
+export function Tray({
+  remaining,
+  selected,
+  onSelect,
+  disabled,
+  label,
+  highlightPiece = null,
+}: TrayProps) {
   const available = new Set(remaining);
   const pieces = Array.from({ length: PIECE_COUNT }, (_, piece) => piece);
 
@@ -25,7 +33,9 @@ export function Tray({ remaining, selected, onSelect, disabled, label }: TrayPro
           <li key={piece} className="tray-item">
             <button
               type="button"
-              className={`piece-button${isSelected ? " selected" : ""}${used ? " used" : ""}`}
+              className={`piece-button${isSelected ? " selected" : ""}${used ? " used" : ""}${
+                !used && highlightPiece === piece ? " tutorial-target" : ""
+              }`}
               aria-label={actionLabel}
               aria-disabled={disabled || used}
               disabled={used}

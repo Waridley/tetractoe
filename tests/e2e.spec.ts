@@ -192,7 +192,9 @@ test("interactive tutorial completes a scripted win", async ({ page }) => {
     const placeMatch = status.match(/Place (.+?) at ([A-D][1-4])\./);
     if (placeMatch) {
       const [, , square] = placeMatch;
-      await page.getByRole("button", { name: `${square}, empty` }).click();
+      const targetCell = page.getByRole("button", { name: `${square}, empty` });
+      await expect(targetCell).toHaveClass(/tutorial-target/);
+      await targetCell.click();
 
       const handoffStatus = await page.locator(".tutorial-status").innerText();
       if (handoffStatus.includes("Tutorial complete")) {
@@ -206,8 +208,17 @@ test("interactive tutorial completes a scripted win", async ({ page }) => {
       }
 
       const handoffDescription = selectMatch[1];
-      await page.getByRole("button", { name: `Select ${handoffDescription}` }).click();
-      await page.getByRole("button", { name: `↑Send: ${handoffDescription}` }).click();
+      const targetPiece = page.getByRole("button", {
+        name: `Select ${handoffDescription}`,
+      });
+      await expect(targetPiece).toHaveClass(/tutorial-target/);
+      await targetPiece.click();
+
+      const sendButton = page.getByRole("button", {
+        name: `↑Send: ${handoffDescription}`,
+      });
+      await expect(sendButton).toHaveClass(/tutorial-target/);
+      await sendButton.click();
       continue;
     }
 

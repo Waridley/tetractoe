@@ -15,6 +15,7 @@ interface BoardProps {
   disabled: boolean;
   pendingPlacement: number | null;
   showLabels: boolean;
+  highlightIndex?: number | null;
 }
 
 export function Board({
@@ -25,6 +26,7 @@ export function Board({
   disabled,
   pendingPlacement,
   showLabels,
+  highlightIndex = null,
 }: BoardProps) {
   const cellRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
@@ -66,6 +68,7 @@ export function Board({
           disabled={disabled}
           pendingPlacement={pendingPlacement}
           showLabels={showLabels}
+          highlightIndex={highlightIndex}
         />
       </Suspense>
     );
@@ -95,7 +98,9 @@ export function Board({
                     cellRefs.current[index] = element;
                   }}
                   type="button"
-                  className={`cell ${pendingPlacement === index ? "pending" : ""} ${winning ? "winning" : ""}`}
+                  className={`cell${pendingPlacement === index ? " pending" : ""}${
+                    winning ? " winning" : ""
+                  }${highlightIndex === index ? " tutorial-target" : ""}`}
                   aria-label={label}
                   aria-disabled={!canPlace}
                   data-index={index}

@@ -15,6 +15,7 @@ interface Board3DProps {
   disabled: boolean;
   pendingPlacement: number | null;
   showLabels: boolean;
+  highlightIndex?: number | null;
 }
 
 interface Palette {
@@ -301,6 +302,7 @@ export default function Board3D({
   disabled,
   pendingPlacement,
   showLabels,
+  highlightIndex = null,
 }: Board3DProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
@@ -832,7 +834,9 @@ export default function Board3D({
                 >
                   <button
                     type="button"
-                    className={`cell ${pendingPlacement === index ? "pending" : ""} ${winning ? "winning" : ""}`}
+                    className={`cell${pendingPlacement === index ? " pending" : ""}${
+                      winning ? " winning" : ""
+                    }${highlightIndex === index ? " tutorial-target" : ""}`}
                     style={clipPath ? { clipPath } : undefined}
                     aria-label={label}
                     aria-disabled={!canPlace}

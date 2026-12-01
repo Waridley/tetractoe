@@ -1068,6 +1068,48 @@ p {
   margin-top: 1.25rem;
 }
 
+/* Hand-drawn action marker used by the scripted tutorial. */
+.tutorial-target {
+  position: relative;
+  z-index: 2;
+}
+
+.tutorial-target::after {
+  content: "";
+  position: absolute;
+  inset: -0.3rem;
+  border: 3px solid var(--fg);
+  border-radius: 52% 48% 55% 45% / 45% 55% 48% 52%;
+  transform: rotate(-6deg);
+  pointer-events: none;
+  animation: tutorial-circle-in 450ms ease-out;
+}
+
+.cell.tutorial-target::after {
+  inset: 0.18rem;
+  border-width: 2.5px;
+}
+
+.board-3d .cell.tutorial-target::after {
+  inset: 12%;
+}
+
+.piece-button.tutorial-target::after,
+.handoff-button.tutorial-target::after {
+  inset: -0.2rem;
+}
+
+@keyframes tutorial-circle-in {
+  from {
+    opacity: 0;
+    transform: rotate(-6deg) scale(0.7);
+  }
+  to {
+    opacity: 1;
+    transform: rotate(-6deg) scale(1);
+  }
+}
+
 .onboarding-card {
   max-width: 42rem;
   margin-top: 2rem;

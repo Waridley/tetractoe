@@ -78,6 +78,11 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
 
   const expectedMove = game.playerMoves[userMoveIndex];
   const expectedHandoff = stage === "handoff" ? expectedMove?.handoff ?? null : null;
+  const highlightIndex =
+    stage === "place" && state.status === "active" ? expectedMove?.place ?? null : null;
+  const highlightPiece =
+    stage === "handoff" && selectedPiece === null ? expectedHandoff : null;
+  const highlightSend = stage === "handoff" && selectedPiece !== null;
   const trayDisabled = stage !== "handoff" || state.status !== "active";
   const sendDisabled = trayDisabled || selectedPiece === null;
 
@@ -244,6 +249,7 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
             disabled={stage !== "place" || state.status !== "active"}
             pendingPlacement={pendingPlacement}
             showLabels={showLabels}
+            highlightIndex={highlightIndex}
           />
         </div>
 
@@ -268,7 +274,7 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
           <div className="handoff-row">
             <button
               type="button"
-              className="handoff-button"
+              className={`handoff-button${highlightSend ? " tutorial-target" : ""}`}
               disabled={sendDisabled}
               aria-label={
                 selectedPiece !== null
@@ -291,6 +297,7 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
             selected={selectedPiece}
             onSelect={handleSelect}
             disabled={trayDisabled}
+            highlightPiece={highlightPiece}
             label={
               expectedHandoff !== null
                 ? `Piece pool; select ${pieceDescription(expectedHandoff)} to hand over`
