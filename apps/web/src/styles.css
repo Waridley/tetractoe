@@ -24,6 +24,7 @@
   --piece-shadow: rgba(15, 23, 42, 0.22);
   --label-bg: rgba(255, 255, 255, 0.9);
   --label-fg: #0f172a;
+  --tutorial-ring: #e0008c;
 }
 
 html[data-theme="dark"] {
@@ -49,6 +50,7 @@ html[data-theme="dark"] {
   --piece-shadow: rgba(255, 255, 255, 0.24);
   --label-bg: rgba(15, 23, 42, 0.92);
   --label-fg: #f8fafc;
+  --tutorial-ring: #00ff00;
 }
 
 html[data-theme="contrast"] {
@@ -74,6 +76,7 @@ html[data-theme="contrast"] {
   --piece-shadow: rgba(255, 255, 255, 0.55);
   --label-bg: rgba(0, 0, 0, 0.95);
   --label-fg: #ffffff;
+  --tutorial-ring: #ff00ff;
 }
 
 html {
@@ -1078,10 +1081,11 @@ p {
   content: "";
   position: absolute;
   inset: -0.3rem;
-  border: 3px solid var(--fg);
+  border: 3px solid var(--tutorial-ring);
   border-radius: 52% 48% 55% 45% / 45% 55% 48% 52%;
   transform: rotate(-6deg);
   pointer-events: none;
+  filter: drop-shadow(0 0 0.18rem var(--tutorial-ring));
   animation: tutorial-circle-in 450ms ease-out;
 }
 

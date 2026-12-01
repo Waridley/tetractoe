@@ -230,6 +230,36 @@ test("interactive tutorial completes a scripted win", async ({ page }) => {
   expect(pageErrors).toEqual([]);
 });
 
+test("tutorial action ring uses a bright color for each theme", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("tetralattice-settings", JSON.stringify({ theme: "light" }));
+  });
+
+  await openPage(page, "/");
+  await page.getByRole("button", { name: "Start tutorial" }).click();
+  await expect(page.getByRole("heading", { name: "Scripted tutorial" })).toBeVisible();
+
+  const status = await page.locator(".tutorial-status").innerText();
+  const placeMatch = status.match(/Place (.+?) at ([A-D][1-4])\./);
+  if (!placeMatch) {
+    throw new Error(`No tutorial placement prompt: ${status}`);
+  }
+
+  const targetCell = page.getByRole("button", { name: `${placeMatch[2]}, empty` });
+  const ringColor = () =>
+    targetCell.evaluate((element) => getComputedStyle(element, "::after").borderTopColor);
+
+  await expect(targetCell).toHaveClass(/tutorial-target/);
+  expect(await ringColor()).toBe("rgb(224, 0, 140)");
+
+  await page.locator("summary").filter({ hasText: "Settings" }).click();
+  await page.locator("#theme").selectOption("dark");
+  await expect.poll(ringColor).toBe("rgb(0, 255, 0)");
+
+  await page.locator("#theme").selectOption("contrast");
+  await expect.poll(ringColor).toBe("rgb(255, 0, 255)");
+});
+
 test("interface scale dialog stays fixed while the page rescales", async ({ page }) => {
   await openPage(page, "/");
   await page.locator("summary").filter({ hasText: "Settings" }).click();
