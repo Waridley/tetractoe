@@ -1,4 +1,4 @@
-import { signText, type MoveEnvelope } from "@tetralattice/crypto";
+import { signText, type MoveEnvelope } from "@tetractoe/crypto";
 
 export interface GameMeta {
   id: string;

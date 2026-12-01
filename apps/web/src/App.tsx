@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { createIdentity, fingerprintFromJwk, publicKeyId } from "@tetralattice/crypto";
+import { createIdentity, fingerprintFromJwk, publicKeyId } from "@tetractoe/crypto";
 import {
   createGame,
   ensureSession,
@@ -48,7 +48,7 @@ type Screen =
   | { type: "join"; invite: VerifiedInvite; raw: Invite };
 
 interface HistoryState {
-  tetralatticeScreen?: Screen;
+  tetractoeScreen?: Screen;
 }
 
 function isScreen(value: unknown): value is Screen {
@@ -79,11 +79,11 @@ function screenFromHistory(state: unknown): Screen | null {
     return null;
   }
 
-  const candidate = (state as HistoryState).tetralatticeScreen;
+  const candidate = (state as HistoryState).tetractoeScreen;
   return isScreen(candidate) ? candidate : null;
 }
 
-const SETTINGS_KEY = "tetralattice-settings";
+const SETTINGS_KEY = "tetractoe-settings";
 const MIN_UI_SCALE = 0.25;
 const MAX_UI_SCALE = 3;
 
@@ -222,7 +222,7 @@ export default function App() {
   }, [settings]);
 
   const navigate = useCallback((next: Screen, replace = false) => {
-    const state: HistoryState = { tetralatticeScreen: next };
+    const state: HistoryState = { tetractoeScreen: next };
     if (replace) {
       window.history.replaceState(state, "");
     } else {
@@ -286,7 +286,7 @@ export default function App() {
       const data = event.data as
         | { type?: unknown; url?: unknown; gameId?: unknown; peerName?: unknown }
         | null;
-      if (!data || data.type !== "tetralattice:navigate") {
+      if (!data || data.type !== "tetractoe:navigate") {
         return;
       }
 
@@ -717,7 +717,7 @@ export default function App() {
   if (bootError) {
     return (
       <main className="app">
-        <h1>Tetralattice</h1>
+        <h1>Tetractoe</h1>
         <p className="alert" role="alert">
           {bootError}
         </p>
@@ -729,7 +729,7 @@ export default function App() {
   if (!identity) {
     return (
       <main className="app">
-        <h1>Tetralattice</h1>
+        <h1>Tetractoe</h1>
         <Throbber label="Creating your local identity…" />
       </main>
     );
@@ -759,7 +759,7 @@ export default function App() {
         Skip to main content
       </a>
       <header className="app-header">
-        <h1>Tetralattice</h1>
+        <h1>Tetractoe</h1>
         <div className="identity">
           <span>You:</span>
           {editingName ? (

@@ -1,4 +1,4 @@
-import { PIECE_COUNT, pieceDescription } from "@tetralattice/rules";
+import { PIECE_COUNT, pieceDescription } from "@tetractoe/rules";
 import { PieceIcon } from "./PieceIcon";
 
 interface TrayProps {

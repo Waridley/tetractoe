@@ -139,7 +139,7 @@ export async function deriveGameKey(
       name: "HKDF",
       hash: "SHA-256",
       salt: fromBase64(gameSaltBase64),
-      info: encoder.encode(`tetralattice:v1:${gameId}`),
+      info: encoder.encode(`tetractoe:v1:${gameId}`),
     },
     hkdfKey,
     256,
@@ -198,7 +198,7 @@ export async function hashEnvelope(envelope: MoveEnvelope): Promise<string> {
 }
 
 export async function genesisHash(gameId: string): Promise<string> {
-  return sha256Base64(`tetralattice:genesis:${gameId}`);
+  return sha256Base64(`tetractoe:genesis:${gameId}`);
 }
 
 export async function sha256Base64(text: string): Promise<string> {

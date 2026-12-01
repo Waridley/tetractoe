@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
-const databasePath = resolve(process.env.DB_PATH ?? "data/tetralattice.db");
+const databasePath = resolve(process.env.DB_PATH ?? "data/tetractoe.db");
 mkdirSync(dirname(databasePath), { recursive: true });
 
 export const db = new DatabaseSync(databasePath);

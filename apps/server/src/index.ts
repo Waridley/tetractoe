@@ -14,7 +14,7 @@ import {
   randomBase64,
   verifyEnvelope,
   verifyText,
-} from "@tetralattice/crypto";
+} from "@tetractoe/crypto";
 import {
   db,
   publicGame,
@@ -46,7 +46,7 @@ const CLOSED_GAME_RETENTION_MS =
     ? configuredRetention
     : DEFAULT_CLOSED_GAME_RETENTION_MS;
 
-const VAPID_SUBJECT = process.env.VAPID_SUBJECT ?? "mailto:tetralattice@example.com";
+const VAPID_SUBJECT = process.env.VAPID_SUBJECT ?? "mailto:tetractoe@example.com";
 
 interface VapidKeys {
   publicKey: string;
@@ -232,7 +232,7 @@ async function notifyOtherParticipant(
   }
 
   const payload = JSON.stringify({
-    title: "Tetralattice",
+    title: "Tetractoe",
     body,
     gameId: game.id,
     tag: `game-${game.id}`,
@@ -1085,4 +1085,4 @@ if (existsSync(webDist)) {
 const port = Number(process.env.PORT ?? 3000);
 const host = process.env.HOST ?? "127.0.0.1";
 await app.listen({ port, host });
-app.log.info(`Tetralattice relay listening on http://${host}:${port}`);
+app.log.info(`Tetractoe relay listening on http://${host}:${port}`);

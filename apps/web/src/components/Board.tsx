@@ -1,6 +1,6 @@
 import { lazy, Suspense, useRef } from "react";
-import type { GameState } from "@tetralattice/rules";
-import { pieceDescription, squareName } from "@tetralattice/rules";
+import type { GameState } from "@tetractoe/rules";
+import { pieceDescription, squareName } from "@tetractoe/rules";
 import { PieceIcon } from "./PieceIcon";
 import { PieceAttributes } from "./PieceAttributes";
 import type { Theme, ViewMode } from "../types";

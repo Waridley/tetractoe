@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { applyMove, findWinningLine } from "@tetralattice/rules";
-import type { GameState } from "@tetralattice/rules";
-import { fingerprintFromJwk, hashEnvelope, type MoveEnvelope } from "@tetralattice/crypto";
+import { applyMove, findWinningLine } from "@tetractoe/rules";
+import type { GameState } from "@tetractoe/rules";
+import { fingerprintFromJwk, hashEnvelope, type MoveEnvelope } from "@tetractoe/crypto";
 import {
   ApiError,
   closeGame,

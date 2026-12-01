@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 
 PORT="${PORT:-3000}"
 BASE_URL="http://127.0.0.1:${PORT}"
-LOG_FILE="${TETRALATTICE_RELAY_LOG:-/tmp/tetralattice-relay.log}"
+LOG_FILE="${TETRACTOE_RELAY_LOG:-/tmp/tetractoe-relay.log}"
 
 npm run build
 
@@ -88,5 +88,5 @@ tailscale funnel status
 
 echo
 echo "Local test URL: ${BASE_URL}"
-echo "Tetralattice is available at https://${HOST}"
+echo "Tetractoe is available at https://${HOST}"
 echo "Open that URL on the Android phone with Tailscale active, then install the PWA."

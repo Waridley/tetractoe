@@ -1,5 +1,5 @@
-import type { Identity } from "@tetralattice/crypto";
-import type { GameState } from "@tetralattice/rules";
+import type { Identity } from "@tetractoe/crypto";
+import type { GameState } from "@tetractoe/rules";
 import type { GameMeta } from "./api";
 import { saveNotificationGames } from "./notificationStore";
 
@@ -30,7 +30,7 @@ interface GameCache {
   savedAt: string;
 }
 
-const DB_NAME = "tetralattice";
+const DB_NAME = "tetractoe";
 const STORE_NAME = "kv";
 const IDENTITY_KEY = "identity";
 const CONTACTS_KEY = "contacts";

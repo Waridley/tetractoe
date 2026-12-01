@@ -1,5 +1,5 @@
-import { pieceAttributeValue } from "@tetralattice/rules";
-import type { Attribute } from "@tetralattice/rules";
+import { pieceAttributeValue } from "@tetractoe/rules";
+import type { Attribute } from "@tetractoe/rules";
 
 const ATTRIBUTE_ORDER: Attribute[] = ["color", "size", "shape", "fill"];
 

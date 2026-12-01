@@ -1,8 +1,8 @@
-# Tetralattice
+# Tetractoe
 
 An asynchronous, encrypted, two-player four-in-a-line strategy game. This is an MVP built as a PWA and designed for Android and desktop browsers.
 
-The repository directory is named `quarto`, but the product name is **Tetralattice** to avoid trademark and SEO collisions.
+The repository directory is named `quarto`, but the product name is **Tetractoe** to avoid trademark and SEO collisions.
 
 ## What is implemented
 
@@ -70,13 +70,13 @@ The Playwright suite starts/reuses the relay and web dev server, then tests the 
 
 - `PORT` — relay port, default `3000`
 - `HOST` — bind address, default `127.0.0.1`
-- `DB_PATH` — SQLite file, default `data/tetralattice.db`
+- `DB_PATH` — SQLite file, default `data/tetractoe.db`
 - `WEB_DIST` — built PWA directory, default `../../apps/web/dist`
 - `COOKIE_SECURE` — default `true` in production
 - `CLOSED_GAME_RETENTION_MS` — how long closed games remain on the relay before cleanup; default 30 days
 - `NODE_ENV` — set to `production` for CSP and secure cookies
 - `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` — optional Web Push keys; if omitted, the relay generates and stores them in SQLite on first start
-- `VAPID_SUBJECT` — contact URI used in VAPID headers; defaults to `mailto:tetralattice@example.com`
+- `VAPID_SUBJECT` — contact URI used in VAPID headers; defaults to `mailto:tetractoe@example.com`
 
 Load it explicitly if desired:
 
@@ -134,7 +134,7 @@ For players outside the tailnet, use `tailscale funnel` or a public reverse prox
 
 ## Data and privacy
 
-- SQLite database: `apps/server/data/tetralattice.db`
+- SQLite database: `apps/server/data/tetractoe.db`
 - Stored game data: encrypted move envelopes, game salt, hashes, participant public keys, sequence numbers, timestamps, and a closed-at marker.
 - No plaintext board, pieces, turn, winner, or forfeiting player is stored.
 - Push subscriptions are stored as a browser endpoint, its encryption keys, and the owning participant public key.

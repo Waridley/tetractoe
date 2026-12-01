@@ -337,7 +337,7 @@ test("tutorial starts at the top, keeps both move-1 cues in view, and shows firs
   const scaledContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
   await scaledContext.addInitScript(() => {
     localStorage.setItem(
-      "tetralattice-settings",
+      "tetractoe-settings",
       JSON.stringify({ uiScale: 2, theme: "dark", viewMode: "3d", showLabels: false }),
     );
   });
@@ -417,7 +417,7 @@ test("tutorial shows a faded scroll-direction hint after the first two moves", a
 
 test("tutorial action ring uses a bright color for each theme", async ({ page }) => {
   await page.addInitScript(() => {
-    localStorage.setItem("tetralattice-settings", JSON.stringify({ theme: "light" }));
+    localStorage.setItem("tetractoe-settings", JSON.stringify({ theme: "light" }));
   });
 
   await openPage(page, "/");
@@ -573,7 +573,7 @@ test("stored interface scale is clamped to the supported range", async ({ browse
   const context = await browser.newContext();
   await context.addInitScript(() => {
     try {
-      localStorage.setItem("tetralattice-settings", JSON.stringify({ uiScale: 0.05 }));
+      localStorage.setItem("tetractoe-settings", JSON.stringify({ uiScale: 0.05 }));
     } catch {
       // Ignore storage access failures before an origin is available.
     }
@@ -614,7 +614,7 @@ test("push config and subscription endpoints work for an authenticated session",
   expect(typeof config.body.publicKey).toBe("string");
   expect(config.body.publicKey.length).toBeGreaterThan(20);
 
-  const endpoint = "https://push.example.invalid/tetralattice-e2e-test";
+  const endpoint = "https://push.example.invalid/tetractoe-e2e-test";
   const registered = await page.evaluate(async (subscriptionEndpoint) => {
     const response = await fetch("/api/push/subscriptions", {
       method: "POST",
@@ -935,7 +935,7 @@ test("PWA install criteria are available from the production build", async ({ br
   expect(manifestResponse.status).toBe(200);
 
   const manifest = JSON.parse(manifestResponse.body) as Record<string, unknown>;
-  expect(manifest.short_name).toBe("Tetralattice");
+  expect(manifest.short_name).toBe("Tetractoe");
   expect(manifest.start_url).toBe("/");
   expect(manifest.display).toBe("standalone");
   const icons = (manifest.icons ?? []) as Array<{ src?: string; sizes?: string; type?: string; purpose?: string }>;
@@ -995,7 +995,7 @@ test("PWA install criteria are available from the production build", async ({ br
   // name the mover without the relay ever seeing the name.
   await page.evaluate(async () => {
     await new Promise<void>((resolve, reject) => {
-      const request = indexedDB.open("tetralattice-notifications", 1);
+      const request = indexedDB.open("tetractoe-notifications", 1);
       request.onupgradeneeded = () => {
         const database = request.result;
         if (!database.objectStoreNames.contains("games")) {
@@ -1063,8 +1063,8 @@ test("PWA install criteria are available from the production build", async ({ br
   // Without a captured prompt the section stays visible with manual install
   // guidance instead of disappearing.
   await page.evaluate(() => {
-    (window as unknown as { __tetralatticeInstallPrompt: null }).__tetralatticeInstallPrompt = null;
-    window.dispatchEvent(new Event("tetralattice:install-prompt-change"));
+    (window as unknown as { __tetractoeInstallPrompt: null }).__tetractoeInstallPrompt = null;
+    window.dispatchEvent(new Event("tetractoe:install-prompt-change"));
   });
   await expect(page.getByText("Progressive Web App (PWA)")).toBeVisible();
   await expect(page.getByRole("button", { name: "Install app" })).toBeVisible();
@@ -1077,12 +1077,12 @@ test("PWA install criteria are available from the production build", async ({ br
       userChoice: Promise<{ outcome: "accepted" | "dismissed"; platform: string }>;
     };
     event.prompt = async () => {
-      (window as unknown as { __tetralatticeInstallPrompted?: boolean }).__tetralatticeInstallPrompted =
+      (window as unknown as { __tetractoeInstallPrompted?: boolean }).__tetractoeInstallPrompted =
         true;
     };
     event.userChoice = Promise.resolve({ outcome: "dismissed", platform: "web" });
-    (window as unknown as { __tetralatticeInstallPrompt: Event }).__tetralatticeInstallPrompt = event;
-    window.dispatchEvent(new Event("tetralattice:install-prompt-change"));
+    (window as unknown as { __tetractoeInstallPrompt: Event }).__tetractoeInstallPrompt = event;
+    window.dispatchEvent(new Event("tetractoe:install-prompt-change"));
   });
 
   const installButton = page.getByRole("button", { name: "Install app" });
@@ -1093,8 +1093,8 @@ test("PWA install criteria are available from the production build", async ({ br
     .poll(() =>
       page.evaluate(
         () =>
-          (window as unknown as { __tetralatticeInstallPrompted?: boolean })
-            .__tetralatticeInstallPrompted === true,
+          (window as unknown as { __tetractoeInstallPrompted?: boolean })
+            .__tetractoeInstallPrompted === true,
       ),
     )
     .toBe(true);
@@ -1778,7 +1778,7 @@ test("first remote move offers move notifications and enables them", async ({
     pageB.locator(".notice").filter({ hasText: "Move notifications are enabled" }),
   ).toContainText("Move notifications are enabled");
   expect(
-    await pageB.evaluate(() => localStorage.getItem("tetralattice-notification-prompt-handled")),
+    await pageB.evaluate(() => localStorage.getItem("tetractoe-notification-prompt-handled")),
   ).toBe("1");
 
   await pageB.locator("summary").filter({ hasText: "Settings" }).click();
@@ -1816,7 +1816,7 @@ test("declining move notifications leaves the setting off", async ({ browser, pa
   await pageB.locator("summary").filter({ hasText: "Settings" }).click();
   await expect(pageB.getByRole("button", { name: "Enable move notifications" })).toBeVisible();
   expect(
-    await pageB.evaluate(() => localStorage.getItem("tetralattice-notification-prompt-handled")),
+    await pageB.evaluate(() => localStorage.getItem("tetractoe-notification-prompt-handled")),
   ).toBe("1");
 
   await contextB.close();
@@ -2233,7 +2233,7 @@ test("fresh matches can be declined and pause new matches", async ({ browser, pa
   await dialog.locator("#decline-duration").selectOption("custom");
   await dialog.locator("#decline-custom-value").fill("3");
   await dialog.locator("#decline-custom-unit").selectOption("hours");
-  expect(await pageA.evaluate(() => localStorage.getItem("tetralattice-decline-duration"))).toBe(
+  expect(await pageA.evaluate(() => localStorage.getItem("tetractoe-decline-duration"))).toBe(
     "custom:3:hours",
   );
   await dialog.getByRole("button", { name: "Cancel" }).click();
@@ -2254,7 +2254,7 @@ test("fresh matches can be declined and pause new matches", async ({ browser, pa
   await expect(
     pageA.getByText(/This match was declined and the game was closed/),
   ).toBeVisible();
-  expect(await pageA.evaluate(() => localStorage.getItem("tetralattice-decline-duration"))).toBe(
+  expect(await pageA.evaluate(() => localStorage.getItem("tetractoe-decline-duration"))).toBe(
     "60",
   );
 
@@ -2304,7 +2304,7 @@ test("a zero-time decline applies no pause", async ({ browser, page: pageA }) =>
   await expect(
     pageA.getByText(/This match was declined and the game was closed/),
   ).toBeVisible();
-  expect(await pageA.evaluate(() => localStorage.getItem("tetralattice-decline-duration"))).toBe(
+  expect(await pageA.evaluate(() => localStorage.getItem("tetractoe-decline-duration"))).toBe(
     "0",
   );
 
@@ -2359,7 +2359,7 @@ test("custom decline durations are applied", async ({ browser, page: pageA }) =>
   await expect(
     pageA.getByText(/This match was declined and the game was closed/),
   ).toBeVisible();
-  expect(await pageA.evaluate(() => localStorage.getItem("tetralattice-decline-duration"))).toBe(
+  expect(await pageA.evaluate(() => localStorage.getItem("tetractoe-decline-duration"))).toBe(
     "custom:90:minutes",
   );
 

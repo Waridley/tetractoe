@@ -1,14 +1,14 @@
-# Tetralattice — Design Document
+# Tetractoe — Design Document
 
-Working title: **Tetralattice** (tetra + align — four in a line).  
-Status: MVP design, pre-implementation.  
+Working title: **Tetractoe** (tetra + tic-tac-toe — four in a line).
+Status: MVP design, pre-implementation.
 Last updated: 2026-11-21.
 
 > The repository directory is currently `quarto`, but the product, package names, UI, and marketing must not use the name “Quarto” or “Tessera,” which are existing game/product names.
 
 ## 1. Overview
 
-Tetralattice is a two-player, asynchronous abstract strategy game inspired by the mechanics of Quarto.
+Tetractoe is a two-player, asynchronous abstract strategy game inspired by the mechanics of Quarto.
 
 The game uses a 4×4 board and 16 unique pieces. Each piece has four binary attributes:
 
@@ -193,7 +193,7 @@ Both players know each other’s public keys. For each game:
 1. Derive a pairwise shared secret with ECDH.
 2. Derive a game key with HKDF using:
    - salt = random per-game `game_salt` (stored as metadata),
-   - info = `Tetralattice game v1|<gameId>`.
+   - info = `Tetractoe game v1|<gameId>`.
 3. Use the derived key for AES-GCM.
 
 The server stores `game_salt` but cannot derive the key without a private key.
@@ -516,5 +516,5 @@ Known gaps for post-MVP:
 - **Browser crypto/storage:** XSS and storage eviction are real risks; use CSP, minimal dependencies, and persistent-storage requests.
 - **No server validation:** bugs can propagate; clients must validate and handle sync errors calmly.
 - **Metadata leakage:** the relay still sees participants, sequence, timing, and message sizes.
-- **Name:** “Tetralattice” is a working title; do a quick trademark/domain/SEO search before release.
+- **Name:** “Tetractoe” is a working title; do a quick trademark/domain/SEO search before release.
 - **Push notifications:** Web Push relies on browser vendor push services. The payload is generic and contains only a game ID, but subscription endpoints and delivery metadata are visible to those services.

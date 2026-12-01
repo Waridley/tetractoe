@@ -9,7 +9,7 @@ import {
   winningAttributeValue,
   winningLineLocation,
   type GameState,
-} from "@tetralattice/rules";
+} from "@tetractoe/rules";
 import { generateTutorialGame, type TutorialGame } from "../tutorialGame";
 import {
   SCROLL_ARROWS,

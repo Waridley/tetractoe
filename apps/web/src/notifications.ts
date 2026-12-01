@@ -6,10 +6,10 @@ export interface NotificationState {
   subscribed: boolean;
 }
 
-export const NOTIFICATIONS_CHANGED_EVENT = "tetralattice:notifications-changed";
+export const NOTIFICATIONS_CHANGED_EVENT = "tetractoe:notifications-changed";
 
-const FIRST_MOVE_KEY = "tetralattice-sent-remote-move";
-const PROMPT_HANDLED_KEY = "tetralattice-notification-prompt-handled";
+const FIRST_MOVE_KEY = "tetractoe-sent-remote-move";
+const PROMPT_HANDLED_KEY = "tetractoe-notification-prompt-handled";
 
 function readFlag(key: string): boolean {
   try {

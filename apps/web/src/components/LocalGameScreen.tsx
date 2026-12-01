@@ -7,8 +7,8 @@ import {
   squareName,
   winningAttributeValue,
   winningLineLocation,
-} from "@tetralattice/rules";
-import type { GameState } from "@tetralattice/rules";
+} from "@tetractoe/rules";
+import type { GameState } from "@tetractoe/rules";
 import { GameView } from "./GameView";
 import type { Theme, ViewMode } from "../types";
 

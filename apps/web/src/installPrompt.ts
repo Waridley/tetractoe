@@ -7,11 +7,11 @@ interface BeforeInstallPromptEvent extends Event {
 
 declare global {
   interface Window {
-    __tetralatticeInstallPrompt?: BeforeInstallPromptEvent | null;
+    __tetractoeInstallPrompt?: BeforeInstallPromptEvent | null;
   }
 }
 
-const CHANGE_EVENT = "tetralattice:install-prompt-change";
+const CHANGE_EVENT = "tetractoe:install-prompt-change";
 
 interface InstallPromptState {
   deferred: BeforeInstallPromptEvent | null;
@@ -26,7 +26,7 @@ function isStandalone(): boolean {
 }
 
 function currentDeferred(): BeforeInstallPromptEvent | null {
-  return window.__tetralatticeInstallPrompt ?? null;
+  return window.__tetractoeInstallPrompt ?? null;
 }
 
 let state: InstallPromptState = {
@@ -63,14 +63,14 @@ if (typeof window !== "undefined") {
   // listeners are a fallback in case that script has not run.
   window.addEventListener("beforeinstallprompt", (event) => {
     event.preventDefault();
-    window.__tetralatticeInstallPrompt = event as BeforeInstallPromptEvent;
+    window.__tetractoeInstallPrompt = event as BeforeInstallPromptEvent;
     syncFromWindow();
   });
 
   window.addEventListener(CHANGE_EVENT, syncFromWindow);
 
   window.addEventListener("appinstalled", () => {
-    window.__tetralatticeInstallPrompt = null;
+    window.__tetractoeInstallPrompt = null;
     syncFromWindow();
   });
 
@@ -93,7 +93,7 @@ export function useInstallPrompt(): {
 
     // A deferred prompt can only be used once, so clear it before showing it.
     setState({ deferred: null, installed: state.installed });
-    window.__tetralatticeInstallPrompt = null;
+    window.__tetractoeInstallPrompt = null;
 
     try {
       await deferred.prompt();

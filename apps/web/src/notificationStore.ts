@@ -6,7 +6,7 @@ interface NotificationGameRecord {
   updatedAt: string;
 }
 
-const DB_NAME = "tetralattice-notifications";
+const DB_NAME = "tetractoe-notifications";
 const DB_VERSION = 1;
 const STORE_NAME = "games";
 

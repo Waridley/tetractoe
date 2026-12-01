@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
-import type { GameState } from "@tetralattice/rules";
-import { pieceAttribute, pieceDescription, squareName } from "@tetralattice/rules";
+import type { GameState } from "@tetractoe/rules";
+import { pieceAttribute, pieceDescription, squareName } from "@tetractoe/rules";
 import { PieceAttributes } from "./PieceAttributes";
 import { OrbitCameraController } from "../cameraController";
 import { createCylinderCrossGeometry } from "../cylinderCrossGeometry";

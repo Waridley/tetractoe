@@ -3,8 +3,8 @@
 // deferred React bundle has executed, so the event is captured here first and
 // handed to the app through a window property and a custom event.
 (function () {
-  var KEY = "__tetralatticeInstallPrompt";
-  var CHANGE_EVENT = "tetralattice:install-prompt-change";
+  var KEY = "__tetractoeInstallPrompt";
+  var CHANGE_EVENT = "tetractoe:install-prompt-change";
 
   function announce() {
     window.dispatchEvent(new Event(CHANGE_EVENT));

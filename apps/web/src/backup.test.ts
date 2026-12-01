@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createInitialState } from "@tetralattice/rules";
+import { createInitialState } from "@tetractoe/rules";
 import { createBackupPayload, parseBackup } from "./backup";
 import type { CachedGame, StoredIdentity } from "./storage";
 

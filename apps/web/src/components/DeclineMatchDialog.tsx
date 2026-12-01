@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
-const DURATION_KEY = "tetralattice-decline-duration";
+const DURATION_KEY = "tetractoe-decline-duration";
 const CUSTOM_PREFIX = "custom:";
 const MAX_MINUTES = 525_600;
 

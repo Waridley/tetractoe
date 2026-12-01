@@ -8,7 +8,7 @@ import {
   winningAttributeValue,
   winningLineLocation,
   type GameState,
-} from "@tetralattice/rules";
+} from "@tetractoe/rules";
 import {
   canonicalJson,
   decryptState,
@@ -21,7 +21,7 @@ import {
   verifyEnvelope,
   verifyText,
   type MoveEnvelope,
-} from "@tetralattice/crypto";
+} from "@tetractoe/crypto";
 import type { GameDetail, GameMeta, ProfileEnvelope } from "./api";
 import type { StoredIdentity } from "./storage";
 

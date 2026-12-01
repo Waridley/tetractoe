@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { fingerprintFromJwk } from "@tetralattice/crypto";
+import { fingerprintFromJwk } from "@tetractoe/crypto";
 import {
   deleteRestriction,
   getGame,
@@ -340,10 +340,10 @@ export function HomeScreen({
     const outcome = await promptInstall();
     if (outcome === "unavailable") {
       setInstallStatus(
-        "Use your browser's Install, Create Shortcut, or Add to Home Screen option to install Tetralattice.",
+        "Use your browser's Install, Create Shortcut, or Add to Home Screen option to install Tetractoe.",
       );
     } else if (outcome === "accepted") {
-      setInstallStatus("Tetralattice is being installed.");
+      setInstallStatus("Tetractoe is being installed.");
     }
   }
 
@@ -704,11 +704,11 @@ export function HomeScreen({
         <section aria-labelledby="install-heading">
           <h2 id="install-heading">Install app</h2>
           <p className="muted">
-            Install Tetralattice to launch it from your home screen and play in its own window.
+            Install Tetractoe to launch it from your home screen and play in its own window.
           </p>
           {!canInstall && (
             <p className="hint">
-              Tetralattice is a Progressive Web App (PWA). This browser does not offer an
+              Tetractoe is a Progressive Web App (PWA). This browser does not offer an
               automatic install prompt, so you may need to choose Install, Create Shortcut, or
               Add to Home Screen from the browser&apos;s settings menu.
             </p>

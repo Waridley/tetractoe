@@ -1,8 +1,8 @@
 # AGENTS.md
 
-This file describes the standard completion routine for agents working on **Tetralattice**.
+This file describes the standard completion routine for agents working on **Tetractoe**.
 
-Tetralattice is an asynchronous, end-to-end encrypted four-in-a-line PWA. The web client is React + TypeScript; the relay is Fastify + SQLite. The relay stores ciphertext and metadata only and must not gain the ability to read game state.
+Tetractoe is an asynchronous, end-to-end encrypted four-in-a-line PWA. The web client is React + TypeScript; the relay is Fastify + SQLite. The relay stores ciphertext and metadata only and must not gain the ability to read game state.
 
 ## Definition of done
 
@@ -53,7 +53,7 @@ if lsof -ti tcp:3000 >/dev/null 2>&1; then
   kill "$(lsof -ti tcp:3000)"
 fi
 
-NODE_ENV=production nohup npm start >/tmp/tetralattice-relay.log 2>&1 &
+NODE_ENV=production nohup npm start >/tmp/tetractoe-relay.log 2>&1 &
 ```
 
 ## Production verification

@@ -1,4 +1,4 @@
-import { pieceDescription } from "@tetralattice/rules";
+import { pieceDescription } from "@tetractoe/rules";
 import { PieceIcon } from "./PieceIcon";
 
 interface RulesOverviewScreenProps {
@@ -13,7 +13,7 @@ export function RulesOverviewScreen({ onBack }: RulesOverviewScreenProps) {
     <section className="join-card tutorial-card" aria-labelledby="rules-heading">
       <h2 id="rules-heading">Rules overview</h2>
       <p>
-        Tetralattice is a four-in-a-line strategy game for two players. The board is a 4×4
+        Tetractoe is a four-in-a-line strategy game for two players. The board is a 4×4
         grid, and each of the 16 pieces is unique. You place the piece your opponent handed
         you, then choose the next piece to hand back.
       </p>

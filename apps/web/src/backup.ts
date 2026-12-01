@@ -1,5 +1,5 @@
-import { publicKeyId } from "@tetralattice/crypto";
-import { ATTRIBUTES, findWinningLine, type GameState } from "@tetralattice/rules";
+import { publicKeyId } from "@tetractoe/crypto";
+import { ATTRIBUTES, findWinningLine, type GameState } from "@tetractoe/rules";
 import type { GameMeta } from "./api";
 import { peerPubkeyFor, playerIndexFor } from "./game";
 import type { CachedGame, Contact, StoredIdentity } from "./storage";

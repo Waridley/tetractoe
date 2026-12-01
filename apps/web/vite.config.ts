@@ -17,13 +17,13 @@ export default defineConfig({
           {
             urlPattern: /\/assets\/Board3D-.*\.js$/,
             handler: "CacheFirst",
-            options: { cacheName: "tetralattice-3d" },
+            options: { cacheName: "tetractoe-3d" },
           },
         ],
       },
       manifest: {
-        name: "Tetralattice",
-        short_name: "Tetralattice",
+        name: "Tetractoe",
+        short_name: "Tetractoe",
         description: "An asynchronous four-in-a-line strategy game.",
         theme_color: "#111827",
         background_color: "#f6f7f9",

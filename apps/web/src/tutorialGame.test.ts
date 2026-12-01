@@ -7,7 +7,7 @@ import {
   pieceAttribute,
   pieceAttributeValue,
   type GameState,
-} from "@tetralattice/rules";
+} from "@tetractoe/rules";
 import { generateTutorialGame, type TutorialGame } from "./tutorialGame";
 
 function seededRandom(seed: number): () => number {

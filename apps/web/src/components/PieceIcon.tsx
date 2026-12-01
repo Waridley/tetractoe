@@ -1,4 +1,4 @@
-import { pieceAttribute } from "@tetralattice/rules";
+import { pieceAttribute } from "@tetractoe/rules";
 
 interface PieceIconProps {
   piece: number;

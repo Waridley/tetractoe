@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createInitialState } from "@tetralattice/rules";
+import { createInitialState } from "@tetractoe/rules";
 import { isAutomaticName, resolvePeerNames, type GameWithRemoteName } from "./peerNames";
 import type { Contact } from "./storage";
 

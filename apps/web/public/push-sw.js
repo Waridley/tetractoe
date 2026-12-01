@@ -4,7 +4,7 @@
 // message, never board state or player names. Opponent names are looked up in
 // a small local index the app fills after decrypting a game profile.
 
-const NOTIFICATION_DB_NAME = "tetralattice-notifications";
+const NOTIFICATION_DB_NAME = "tetractoe-notifications";
 const NOTIFICATION_DB_VERSION = 1;
 const NOTIFICATION_STORE = "games";
 
@@ -68,7 +68,7 @@ function gameUrl(gameId) {
 }
 
 function buildNotificationContent(payload, peerName) {
-  const fallbackTitle = typeof payload.title === "string" ? payload.title : "Tetralattice";
+  const fallbackTitle = typeof payload.title === "string" ? payload.title : "Tetractoe";
   const fallbackBody =
     typeof payload.body === "string"
       ? payload.body
@@ -102,7 +102,7 @@ self.addEventListener("push", (event) => {
 
       await self.registration.showNotification(content.title, {
         body: content.body,
-        tag: gameId ? `game-${gameId}` : "tetralattice",
+        tag: gameId ? `game-${gameId}` : "tetractoe",
         icon: "/icon-192.png",
         badge: "/icon-192.png",
         data: { url: target, gameId, peerName },
@@ -152,7 +152,7 @@ self.addEventListener("notificationclick", (event) => {
 
       try {
         client.postMessage({
-          type: "tetralattice:navigate",
+          type: "tetractoe:navigate",
           url: targetUrl.href,
           gameId,
           peerName,

@@ -1,5 +1,5 @@
-import { describeBoard, pieceDescription, squareName } from "@tetralattice/rules";
-import type { GameState } from "@tetralattice/rules";
+import { describeBoard, pieceDescription, squareName } from "@tetractoe/rules";
+import type { GameState } from "@tetractoe/rules";
 import { Board } from "./Board";
 import { Tray } from "./Tray";
 import { PieceIcon } from "./PieceIcon";

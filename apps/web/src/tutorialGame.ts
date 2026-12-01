@@ -11,7 +11,7 @@ import {
   type Attribute,
   type GameState,
   type Move,
-} from "@tetralattice/rules";
+} from "@tetractoe/rules";
 
 export interface TutorialPlacement {
   place: number;

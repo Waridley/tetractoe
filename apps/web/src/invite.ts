@@ -3,7 +3,7 @@ import {
   fingerprintFromJwk,
   signText,
   verifyText,
-} from "@tetralattice/crypto";
+} from "@tetractoe/crypto";
 import type { StoredIdentity } from "./storage";
 
 export interface Invite {
