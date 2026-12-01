@@ -246,11 +246,27 @@ test("tutorial action ring uses a bright color for each theme", async ({ page })
   }
 
   const targetCell = page.getByRole("button", { name: `${placeMatch[2]}, empty` });
+  const tooltip = page.locator(".tutorial-tooltip");
   const ringColor = () =>
     targetCell.evaluate((element) => getComputedStyle(element, "::after").borderTopColor);
+  const tooltipColor = () =>
+    tooltip.evaluate((element) => getComputedStyle(element).borderTopColor);
 
   await expect(targetCell).toHaveClass(/tutorial-target/);
+  await expect(tooltip).toBeVisible();
   expect(await ringColor()).toBe("rgb(224, 0, 140)");
+  expect(await tooltipColor()).toBe("rgb(224, 0, 140)");
+  await expect(page.locator(".tutorial-game > .status")).toHaveCount(0);
+
+  const targetBox = await targetCell.boundingBox();
+  const tooltipBox = await tooltip.boundingBox();
+  expect(targetBox).not.toBeNull();
+  expect(tooltipBox).not.toBeNull();
+  const verticalGap = Math.min(
+    Math.abs(tooltipBox!.y + tooltipBox!.height - targetBox!.y),
+    Math.abs(tooltipBox!.y - (targetBox!.y + targetBox!.height)),
+  );
+  expect(verticalGap).toBeLessThan(60);
 
   const animation = await targetCell.evaluate((element) => {
     const style = getComputedStyle(element, "::after");
@@ -265,9 +281,11 @@ test("tutorial action ring uses a bright color for each theme", async ({ page })
   await page.locator("summary").filter({ hasText: "Settings" }).click();
   await page.locator("#theme").selectOption("dark");
   await expect.poll(ringColor).toBe("rgb(0, 255, 0)");
+  await expect.poll(tooltipColor).toBe("rgb(0, 255, 0)");
 
   await page.locator("#theme").selectOption("contrast");
   await expect.poll(ringColor).toBe("rgb(255, 0, 255)");
+  await expect.poll(tooltipColor).toBe("rgb(255, 0, 255)");
 });
 
 test("interface scale dialog stays fixed while the page rescales", async ({ page }) => {

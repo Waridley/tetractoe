@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import {
   applyMove,
   createInitialState,
@@ -25,6 +25,13 @@ interface TutorialScreenProps {
 }
 
 type Stage = "place" | "handoff" | "won";
+
+interface TooltipPosition {
+  top: number;
+  left: number;
+  placement: "above" | "below";
+  arrowLeft: number;
+}
 
 function tutorialStatus(
   game: TutorialGame,
@@ -75,6 +82,9 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
   const [selectedPiece, setSelectedPiece] = useState<number | null>(null);
   const [hint, setHint] = useState<string | null>(null);
   const [opponentMessage, setOpponentMessage] = useState<string | null>(null);
+  const tutorialRef = useRef<HTMLElement | null>(null);
+  const tooltipRef = useRef<HTMLDivElement | null>(null);
+  const [tooltipPosition, setTooltipPosition] = useState<TooltipPosition | null>(null);
 
   const expectedMove = game.playerMoves[userMoveIndex];
   const expectedHandoff = stage === "handoff" ? expectedMove?.handoff ?? null : null;
@@ -216,8 +226,97 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
     opponentMessage,
   );
 
+  useLayoutEffect(() => {
+    const section = tutorialRef.current;
+    const tooltip = tooltipRef.current;
+    if (!section || !tooltip) {
+      setTooltipPosition(null);
+      return;
+    }
+
+    let updateFrame = 0;
+    let cameraFrame = 0;
+
+    const update = () => {
+      const target = section.querySelector<HTMLElement>(".tutorial-target");
+      if (!target) {
+        setTooltipPosition((current) => (current === null ? current : null));
+        return;
+      }
+
+      const targetRect = target.getBoundingClientRect();
+      const tooltipRect = tooltip.getBoundingClientRect();
+      if (tooltipRect.width === 0 || tooltipRect.height === 0) {
+        return;
+      }
+
+      const gap = 14;
+      let placement: TooltipPosition["placement"] = "above";
+      let top = targetRect.top - tooltipRect.height - gap;
+      if (top < 8) {
+        placement = "below";
+        top = targetRect.bottom + gap;
+      }
+
+      const targetCenter = targetRect.left + targetRect.width / 2;
+      const maxLeft = Math.max(8, window.innerWidth - tooltipRect.width - 8);
+      const left = Math.min(Math.max(8, targetCenter - tooltipRect.width / 2), maxLeft);
+      const arrowLeft = Math.min(
+        Math.max(18, targetCenter - left),
+        Math.max(18, tooltipRect.width - 18),
+      );
+
+      const next: TooltipPosition = { top, left, placement, arrowLeft };
+      setTooltipPosition((current) =>
+        current &&
+        Math.abs(current.top - next.top) < 0.5 &&
+        Math.abs(current.left - next.left) < 0.5 &&
+        current.placement === next.placement &&
+        Math.abs(current.arrowLeft - next.arrowLeft) < 0.5
+          ? current
+          : next,
+      );
+    };
+
+    const scheduleUpdate = () => {
+      cancelAnimationFrame(updateFrame);
+      updateFrame = requestAnimationFrame(update);
+    };
+
+    scheduleUpdate();
+
+    const handleViewportChange = () => scheduleUpdate();
+    window.addEventListener("resize", handleViewportChange);
+    window.addEventListener("scroll", handleViewportChange, true);
+
+    const observer =
+      typeof ResizeObserver === "undefined" ? null : new ResizeObserver(scheduleUpdate);
+    observer?.observe(section);
+    observer?.observe(tooltip);
+
+    if (viewMode === "3d") {
+      const trackCamera = () => {
+        update();
+        cameraFrame = requestAnimationFrame(trackCamera);
+      };
+      cameraFrame = requestAnimationFrame(trackCamera);
+    }
+
+    return () => {
+      cancelAnimationFrame(updateFrame);
+      cancelAnimationFrame(cameraFrame);
+      window.removeEventListener("resize", handleViewportChange);
+      window.removeEventListener("scroll", handleViewportChange, true);
+      observer?.disconnect();
+    };
+  }, [game, hint, selectedPiece, stage, state.status, status, userMoveIndex, viewMode]);
+
   return (
-    <section className="game tutorial-game" aria-labelledby="tutorial-heading">
+    <section
+      ref={tutorialRef}
+      className="game tutorial-game"
+      aria-labelledby="tutorial-heading"
+    >
       <h2 id="tutorial-heading">Scripted tutorial</h2>
       <p className="muted">
         Follow the instructions. You are the second player, so the opponent opens by handing
@@ -234,10 +333,6 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
           {hint}
         </p>
       )}
-
-      <p className="status status-text tutorial-status" role="status" aria-live="polite">
-        <span className="status-copy">{status}</span>
-      </p>
 
       <div className="game-layout">
         <div className="board-wrap">
@@ -266,8 +361,12 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
               <PieceIcon piece={state.currentPiece} size="3rem" />
               <PieceAttributes piece={state.currentPiece} />
             </div>
+          ) : state.status === "won" ? (
+            <p className="notice tutorial-complete tutorial-status" role="status" aria-live="polite">
+              {status}
+            </p>
           ) : (
-            <p>{state.status === "won" ? "You completed the winning line." : "No piece on the table yet."}</p>
+            <p>No piece on the table yet.</p>
           )}
 
           <h3>{stage === "handoff" ? "Select a piece to hand over" : "Piece pool"}</h3>
@@ -304,17 +403,29 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
                 : "Piece pool"
             }
           />
-
-          {stage === "handoff" && pendingPlacement !== null && expectedHandoff !== null && (
-            <p className="hint">
-              Select {pieceDescription(expectedHandoff)} in the pool, then press ↑Send.
-            </p>
-          )}
-          {stage === "place" && state.status === "active" && (
-            <p className="hint">Place the piece on the square named in the instructions.</p>
-          )}
         </div>
       </div>
+
+      {state.status !== "won" && (
+        <div
+          ref={tooltipRef}
+          key={status}
+          className="tutorial-tooltip tutorial-status"
+          data-placement={tooltipPosition?.placement ?? "above"}
+          style={
+            {
+              top: tooltipPosition?.top ?? 0,
+              left: tooltipPosition?.left ?? 0,
+              visibility: tooltipPosition ? "visible" : "hidden",
+              "--tutorial-arrow-x": `${tooltipPosition?.arrowLeft ?? 0}px`,
+            } as CSSProperties
+          }
+          role="status"
+          aria-live="polite"
+        >
+          {status}
+        </div>
+      )}
 
       <div className="toolbar tutorial-actions">
         <button type="button" className="secondary" onClick={onBack}>
