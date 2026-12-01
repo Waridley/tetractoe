@@ -184,7 +184,7 @@ test("interactive tutorial completes a scripted win", async ({ page }) => {
   expect(await runAxe(page)).toEqual([]);
 
   for (let step = 0; step < 8; step += 1) {
-    const status = await page.locator(".tutorial-status").innerText();
+    const status = (await page.locator(".tutorial-status").textContent()) ?? "";
     if (status.includes("Tutorial complete")) {
       break;
     }
@@ -196,7 +196,7 @@ test("interactive tutorial completes a scripted win", async ({ page }) => {
       await expect(targetCell).toHaveClass(/tutorial-target/);
       await targetCell.click();
 
-      const handoffStatus = await page.locator(".tutorial-status").innerText();
+      const handoffStatus = (await page.locator(".tutorial-status").textContent()) ?? "";
       if (handoffStatus.includes("Tutorial complete")) {
         break;
       }
@@ -240,23 +240,30 @@ test("tutorial action ring uses a bright color for each theme", async ({ page })
   await page.getByRole("button", { name: "Start tutorial" }).click();
   await expect(page.getByRole("heading", { name: "Scripted tutorial" })).toBeVisible();
 
-  const status = await page.locator(".tutorial-status").innerText();
+  const status = (await page.locator(".tutorial-status").textContent()) ?? "";
   const placeMatch = status.match(/Place (.+?) at ([A-D][1-4])\./);
   if (!placeMatch) {
     throw new Error(`No tutorial placement prompt: ${status}`);
   }
 
   const targetCell = page.getByRole("button", { name: `${placeMatch[2]}, empty` });
-  const tooltip = page.locator(".tutorial-tooltip");
+  const tooltip = page.locator(".tutorial-tooltip-action");
+  const pieceTooltip = page.locator(".tutorial-tooltip-piece");
   const ringColor = () =>
     targetCell.evaluate((element) => getComputedStyle(element, "::after").borderTopColor);
   const tooltipColor = () =>
     tooltip.evaluate((element) => getComputedStyle(element).borderTopColor);
+  const pieceTooltipColor = () =>
+    pieceTooltip.evaluate((element) => getComputedStyle(element).borderTopColor);
 
   await expect(targetCell).toHaveClass(/tutorial-target/);
   await expect(tooltip).toBeVisible();
+  await expect(tooltip).toContainText("Place it here");
+  await expect(pieceTooltip).toBeVisible();
+  await expect(pieceTooltip).toContainText("The opponent handed you this piece.");
   expect(await ringColor()).toBe("rgb(224, 0, 140)");
   expect(await tooltipColor()).toBe("rgb(224, 0, 140)");
+  expect(await pieceTooltipColor()).toBe("rgb(224, 0, 140)");
   await expect(page.locator(".tutorial-game > .status")).toContainText("Your turn");
   await expect(page.locator(".tutorial-game > .status")).toContainText("move 1 of 4");
 
@@ -284,10 +291,12 @@ test("tutorial action ring uses a bright color for each theme", async ({ page })
   await page.locator("#theme").selectOption("dark");
   await expect.poll(ringColor).toBe("rgb(0, 255, 0)");
   await expect.poll(tooltipColor).toBe("rgb(0, 255, 0)");
+  await expect.poll(pieceTooltipColor).toBe("rgb(0, 255, 0)");
 
   await page.locator("#theme").selectOption("contrast");
   await expect.poll(ringColor).toBe("rgb(255, 0, 255)");
   await expect.poll(tooltipColor).toBe("rgb(255, 0, 255)");
+  await expect.poll(pieceTooltipColor).toBe("rgb(255, 0, 255)");
 });
 
 test("interface scale dialog stays fixed while the page rescales", async ({ page }) => {
