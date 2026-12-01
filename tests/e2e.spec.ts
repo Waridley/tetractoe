@@ -181,6 +181,12 @@ test("interactive tutorial completes a scripted win", async ({ page }) => {
   await openPage(page, "/");
   await page.getByRole("button", { name: "Start tutorial" }).click();
   await expect(page.getByRole("heading", { name: "Scripted tutorial" })).toBeVisible();
+  await expect(page.locator(".tutorial-target")).toHaveCount(0);
+  await expect(page.locator(".tutorial-tooltip")).toHaveCount(0);
+  expect(await runAxe(page)).toEqual([]);
+
+  await page.getByRole("button", { name: "Start", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Start", exact: true })).toHaveCount(0);
   expect(await runAxe(page)).toEqual([]);
 
   for (let step = 0; step < 8; step += 1) {
@@ -242,6 +248,8 @@ test("tutorial scrolls the first two actions fully into view", async ({ page }) 
   await openPage(page, "/");
   await page.getByRole("button", { name: "Start tutorial" }).click();
   await expect(page.getByRole("heading", { name: "Scripted tutorial" })).toBeVisible();
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  await page.getByRole("button", { name: "Start", exact: true }).click();
 
   const expectTargetFullyVisible = async () => {
     const target = page.locator(".tutorial-target").first();
@@ -286,6 +294,65 @@ test("tutorial scrolls the first two actions fully into view", async ({ page }) 
   }
 });
 
+test("tutorial opens at the top when move 1 fits and shows first-move cues at high scale in 3D", async ({
+  browser,
+}) => {
+  const normalContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const normalPage = await normalContext.newPage();
+  await openPage(normalPage, "/");
+  const startButton = normalPage.getByRole("button", { name: "Start tutorial" });
+  await startButton.scrollIntoViewIfNeeded();
+  expect(await normalPage.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+
+  await startButton.click();
+  await expect(normalPage.getByRole("heading", { name: "Scripted tutorial" })).toBeVisible();
+  await expect(normalPage.getByRole("button", { name: "Start", exact: true })).toBeVisible();
+  await expect(normalPage.locator(".tutorial-target")).toHaveCount(0);
+  await expect(normalPage.locator(".tutorial-tooltip")).toHaveCount(0);
+  expect(await normalPage.evaluate(() => window.scrollY)).toBe(0);
+
+  await normalPage.getByRole("button", { name: "Start", exact: true }).click();
+  await expect(normalPage.locator(".tutorial-tooltip-action")).toBeVisible();
+  await normalPage.waitForTimeout(400);
+  expect(await normalPage.evaluate(() => window.scrollY)).toBe(0);
+  await normalContext.close();
+
+  const scaledContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  await scaledContext.addInitScript(() => {
+    localStorage.setItem(
+      "tetralattice-settings",
+      JSON.stringify({ uiScale: 2, theme: "dark", viewMode: "3d", showLabels: false }),
+    );
+  });
+  const scaledPage = await scaledContext.newPage();
+  await openPage(scaledPage, "/");
+  const scaledStart = scaledPage.getByRole("button", { name: "Start tutorial" });
+  await scaledStart.scrollIntoViewIfNeeded();
+  await scaledStart.click();
+  await expect(scaledPage.getByRole("heading", { name: "Scripted tutorial" })).toBeVisible();
+  expect(await scaledPage.evaluate(() => window.scrollY)).toBe(0);
+  await expect(scaledPage.locator(".tutorial-target")).toHaveCount(0);
+  await expect(scaledPage.locator(".tutorial-tooltip")).toHaveCount(0);
+
+  await scaledPage.getByRole("button", { name: "Start", exact: true }).click();
+
+  const target = scaledPage.locator(".tutorial-target").first();
+  const actionTooltip = scaledPage.locator(".tutorial-tooltip-action");
+  await expect(target).toBeVisible();
+  await expect(actionTooltip).toBeVisible();
+  await expect(actionTooltip).toContainText("Tap to place it here");
+  await expect
+    .poll(async () => {
+      const box = await target.boundingBox();
+      if (!box || box.width === 0 || box.height === 0) {
+        return false;
+      }
+      return box.x >= 0 && box.y >= 0 && box.x + box.width <= 390 && box.y + box.height <= 844;
+    })
+    .toBe(true);
+  await scaledContext.close();
+});
+
 test("tutorial action ring uses a bright color for each theme", async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem("tetralattice-settings", JSON.stringify({ theme: "light" }));
@@ -294,6 +361,7 @@ test("tutorial action ring uses a bright color for each theme", async ({ page })
   await openPage(page, "/");
   await page.getByRole("button", { name: "Start tutorial" }).click();
   await expect(page.getByRole("heading", { name: "Scripted tutorial" })).toBeVisible();
+  await page.getByRole("button", { name: "Start", exact: true }).click();
 
   const status = (await page.locator(".tutorial-status").textContent()) ?? "";
   const placeMatch = status.match(/Place (.+?) at ([A-D][1-4])\./);

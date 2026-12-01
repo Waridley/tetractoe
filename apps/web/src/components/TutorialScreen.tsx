@@ -78,6 +78,7 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
     applyMove(createInitialState(), game.opening),
   );
   const [userMoveIndex, setUserMoveIndex] = useState(0);
+  const [started, setStarted] = useState(false);
   const [stage, setStage] = useState<Stage>("place");
   const [pendingPlacement, setPendingPlacement] = useState<number | null>(null);
   const [selectedPiece, setSelectedPiece] = useState<number | null>(null);
@@ -94,19 +95,21 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
   const expectedMove = game.playerMoves[userMoveIndex];
   const expectedHandoff = stage === "handoff" ? expectedMove?.handoff ?? null : null;
   const highlightIndex =
-    stage === "place" && state.status === "active" ? expectedMove?.place ?? null : null;
+    started && stage === "place" && state.status === "active" ? expectedMove?.place ?? null : null;
   const highlightPiece =
-    stage === "handoff" && selectedPiece === null ? expectedHandoff : null;
-  const highlightSend = stage === "handoff" && selectedPiece !== null;
-  const trayDisabled = stage !== "handoff" || state.status !== "active";
+    started && stage === "handoff" && selectedPiece === null ? expectedHandoff : null;
+  const highlightSend = started && stage === "handoff" && selectedPiece !== null;
+  const trayDisabled = !started || stage !== "handoff" || state.status !== "active";
   const sendDisabled = trayDisabled || selectedPiece === null;
 
   function restart() {
     lastAutoScrollRef.current = null;
+    window.scrollTo({ top: 0, left: 0, behavior: "auto" });
     const nextGame = generateTutorialGame();
     setGame(nextGame);
     setState(applyMove(createInitialState(), nextGame.opening));
     setUserMoveIndex(0);
+    setStarted(false);
     setStage("place");
     setPendingPlacement(null);
     setSelectedPiece(null);
@@ -115,7 +118,7 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
   }
 
   function handlePlace(index: number) {
-    if (stage !== "place" || state.status !== "active" || state.currentPiece === null) {
+    if (!started || stage !== "place" || state.status !== "active" || state.currentPiece === null) {
       return;
     }
 
@@ -149,7 +152,7 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
   }
 
   function handleSelect(piece: number) {
-    if (stage !== "handoff" || state.status !== "active") {
+    if (!started || stage !== "handoff" || state.status !== "active") {
       return;
     }
 
@@ -168,6 +171,7 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
 
   function handleSubmit() {
     if (
+      !started ||
       stage !== "handoff" ||
       state.status !== "active" ||
       pendingPlacement === null ||
@@ -231,7 +235,7 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
     pendingPlacement,
     opponentMessage,
   );
-  const placing = stage === "place" && state.status === "active";
+  const placing = started && stage === "place" && state.status === "active";
   const actionTooltipText = placing
     ? "Tap to place it here"
     : stage === "handoff"
@@ -241,11 +245,15 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
       : status;
 
   useLayoutEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: "auto" });
+  }, []);
+
+  useLayoutEffect(() => {
     const section = tutorialRef.current;
     const tooltip = tooltipRef.current;
     const pieceTooltip = pieceTooltipRef.current;
     const currentPiece = currentPieceRef.current;
-    if (!section) {
+    if (!section || !started) {
       setTooltipPosition(null);
       setPieceTooltipPosition(null);
       return;
@@ -265,6 +273,59 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
         Math.abs(a.arrowLeft - b.arrowLeft) < 0.5
       );
     };
+
+    const visibleBounds = (element: HTMLElement, margin: number) => {
+      let top = margin;
+      let left = margin;
+      let right = window.innerWidth - margin;
+      let bottom = window.innerHeight - margin;
+
+      const container = element.closest<HTMLElement>(".board-wrap, .tray");
+      if (container) {
+        const bounds = container.getBoundingClientRect();
+        top = Math.max(top, bounds.top);
+        left = Math.max(left, bounds.left);
+        right = Math.min(right, bounds.right);
+        bottom = Math.min(bottom, bounds.bottom);
+      }
+
+      return { top, left, right, bottom };
+    };
+
+    const isOnScreen = (element: HTMLElement, rect: DOMRect): boolean => {
+      if (rect.width <= 0 || rect.height <= 0) {
+        return false;
+      }
+      const bounds = visibleBounds(element, 0);
+      return (
+        rect.bottom > bounds.top &&
+        rect.top < bounds.bottom &&
+        rect.right > bounds.left &&
+        rect.left < bounds.right
+      );
+    };
+
+    const isFullyVisible = (element: HTMLElement, rect: DOMRect): boolean => {
+      if (rect.width <= 0 || rect.height <= 0) {
+        return false;
+      }
+      const bounds = visibleBounds(element, 12);
+      return (
+        rect.top >= bounds.top &&
+        rect.left >= bounds.left &&
+        rect.bottom <= bounds.bottom &&
+        rect.right <= bounds.right
+      );
+    };
+
+    const overlaps = (
+      a: { top: number; left: number; width: number; height: number },
+      b: { top: number; left: number; width: number; height: number },
+    ): boolean =>
+      a.left < b.left + b.width &&
+      a.left + a.width > b.left &&
+      a.top < b.top + b.height &&
+      a.top + a.height > b.top;
 
     const placeTooltip = (
       anchor: DOMRect,
@@ -292,6 +353,9 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
         top = anchor.top - tip.height - gap;
       }
 
+      const maxTop = Math.max(8, window.innerHeight - tip.height - 8);
+      top = Math.min(Math.max(8, top), maxTop);
+
       const anchorCenter = anchor.left + anchor.width / 2;
       const maxLeft = Math.max(8, window.innerWidth - tip.width - 8);
       const left = Math.min(Math.max(8, anchorCenter - tip.width / 2), maxLeft);
@@ -302,12 +366,46 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
       return { top, left, placement, arrowLeft };
     };
 
+    const scrollKey = `${userMoveIndex}:${stage}:${selectedPiece ?? "none"}`;
+
     const update = () => {
       const target = section.querySelector<HTMLElement>(".tutorial-target");
-      if (tooltip && target) {
+      let targetRect: DOMRect | null = null;
+      let actionBox: { top: number; left: number; width: number; height: number } | null = null;
+
+      if (target) {
+        const rect = target.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          targetRect = rect;
+
+          if (
+            userMoveIndex < 2 &&
+            state.status === "active" &&
+            lastAutoScrollRef.current !== scrollKey
+          ) {
+            lastAutoScrollRef.current = scrollKey;
+            if (!isFullyVisible(target, rect)) {
+              const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+              target.scrollIntoView({
+                block: "nearest",
+                inline: "nearest",
+                behavior: reduceMotion ? "auto" : "smooth",
+              });
+            }
+          }
+        }
+      }
+
+      if (tooltip && target && targetRect && isOnScreen(target, targetRect)) {
         const tipRect = tooltip.getBoundingClientRect();
         if (tipRect.width > 0 && tipRect.height > 0) {
-          const next = placeTooltip(target.getBoundingClientRect(), tipRect, "above");
+          const next = placeTooltip(targetRect, tipRect, "above");
+          actionBox = {
+            top: next.top,
+            left: next.left,
+            width: tipRect.width,
+            height: tipRect.height,
+          };
           setTooltipPosition((current) => (samePosition(current, next) ? current : next));
         }
       } else {
@@ -315,10 +413,33 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
       }
 
       if (pieceTooltip && currentPiece) {
+        const pieceRect = currentPiece.getBoundingClientRect();
         const tipRect = pieceTooltip.getBoundingClientRect();
-        if (tipRect.width > 0 && tipRect.height > 0) {
-          const next = placeTooltip(currentPiece.getBoundingClientRect(), tipRect, "below");
-          setPieceTooltipPosition((current) => (samePosition(current, next) ? current : next));
+        if (
+          isOnScreen(currentPiece, pieceRect) &&
+          tipRect.width > 0 &&
+          tipRect.height > 0
+        ) {
+          const candidates: Array<TooltipPosition["placement"]> = ["below", "above"];
+          let chosen: TooltipPosition | null = null;
+          for (const preferred of candidates) {
+            const candidate = placeTooltip(pieceRect, tipRect, preferred);
+            const candidateBox = {
+              top: candidate.top,
+              left: candidate.left,
+              width: tipRect.width,
+              height: tipRect.height,
+            };
+            const hitsTarget = targetRect !== null && overlaps(candidateBox, targetRect);
+            const hitsAction = actionBox !== null && overlaps(candidateBox, actionBox);
+            if (!hitsTarget && !hitsAction) {
+              chosen = candidate;
+              break;
+            }
+          }
+          setPieceTooltipPosition((current) => (samePosition(current, chosen) ? current : chosen));
+        } else {
+          setPieceTooltipPosition((current) => (current === null ? current : null));
         }
       } else {
         setPieceTooltipPosition((current) => (current === null ? current : null));
@@ -343,6 +464,20 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
     if (pieceTooltip) observer?.observe(pieceTooltip);
     if (currentPiece) observer?.observe(currentPiece);
 
+    const layoutRoot = section.querySelector<HTMLElement>(".game-layout");
+    const mutationObserver =
+      typeof MutationObserver === "undefined" || !layoutRoot
+        ? null
+        : new MutationObserver(scheduleUpdate);
+    if (layoutRoot && mutationObserver) {
+      mutationObserver.observe(layoutRoot, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ["class", "style"],
+      });
+    }
+
     if (viewMode === "3d") {
       const trackCamera = () => {
         update();
@@ -357,56 +492,20 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
       window.removeEventListener("resize", handleViewportChange);
       window.removeEventListener("scroll", handleViewportChange, true);
       observer?.disconnect();
+      mutationObserver?.disconnect();
     };
   }, [
     game,
     hint,
     selectedPiece,
     stage,
+    started,
     state.currentPiece,
     state.status,
     status,
     userMoveIndex,
     viewMode,
   ]);
-
-  useLayoutEffect(() => {
-    if (userMoveIndex >= 2 || state.status !== "active") {
-      return;
-    }
-
-    const target = tutorialRef.current?.querySelector<HTMLElement>(".tutorial-target");
-    if (!target) {
-      return;
-    }
-
-    const key = `${userMoveIndex}:${stage}:${selectedPiece ?? "none"}`;
-    if (lastAutoScrollRef.current === key) {
-      return;
-    }
-    lastAutoScrollRef.current = key;
-
-    const frame = requestAnimationFrame(() => {
-      const rect = target.getBoundingClientRect();
-      const margin = 12;
-      const fullyVisible =
-        rect.top >= margin &&
-        rect.left >= margin &&
-        rect.bottom <= window.innerHeight - margin &&
-        rect.right <= window.innerWidth - margin;
-
-      if (!fullyVisible) {
-        const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-        target.scrollIntoView({
-          block: "center",
-          inline: "nearest",
-          behavior: reduceMotion ? "auto" : "smooth",
-        });
-      }
-    });
-
-    return () => cancelAnimationFrame(frame);
-  }, [selectedPiece, stage, state.status, userMoveIndex]);
 
   return (
     <section
@@ -419,16 +518,25 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
         Follow the instructions. You are the second player, so the opponent opens by handing
         you a piece. This tutorial ends with a winning line.
       </p>
+      {!started && (
+        <div className="toolbar">
+          <button type="button" onClick={() => setStarted(true)}>
+            Start
+          </button>
+        </div>
+      )}
       <p className="status status-text" role="status" aria-live="polite">
         <StatusIndicator state="none" />
         <span className="status-copy">
           {state.status === "won"
             ? "Game over. You won."
-            : `Your turn · move ${userMoveIndex + 1} of ${game.playerMoves.length}.`}
+            : !started
+              ? "Press Start to begin."
+              : `Your turn · move ${userMoveIndex + 1} of ${game.playerMoves.length}.`}
         </span>
       </p>
       <p className="sr-only tutorial-status" role="status" aria-live="polite">
-        {status}
+        {started ? status : "Press Start to begin the tutorial."}
       </p>
 
       {hint && (
@@ -444,7 +552,7 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
             viewMode={viewMode}
             theme={theme}
             onPlace={handlePlace}
-            disabled={stage !== "place" || state.status !== "active"}
+            disabled={!started || stage !== "place" || state.status !== "active"}
             pendingPlacement={pendingPlacement}
             showLabels={showLabels}
             highlightIndex={highlightIndex}
@@ -507,7 +615,7 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
         </div>
       </div>
 
-      {state.status !== "won" && (
+      {started && state.status !== "won" && (
         <div
           ref={tooltipRef}
           key={actionTooltipText}
