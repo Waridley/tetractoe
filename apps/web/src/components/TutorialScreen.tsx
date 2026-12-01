@@ -262,6 +262,7 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
 
     let updateFrame = 0;
     let cameraFrame = 0;
+    let fallbackTimer: number | undefined;
 
     const samePosition = (a: TooltipPosition | null, b: TooltipPosition | null): boolean => {
       if (a === null || b === null) {
@@ -369,6 +370,57 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
 
     const scrollKey = `${userMoveIndex}:${stage}:${selectedPiece ?? "none"}`;
 
+    const scrollTargetHorizontallyIntoView = (element: HTMLElement) => {
+      const container = element.closest<HTMLElement>(".board-wrap");
+      if (!container) {
+        return;
+      }
+      const containerRect = container.getBoundingClientRect();
+      const elementRect = element.getBoundingClientRect();
+      const margin = 12;
+      if (elementRect.left < containerRect.left + margin) {
+        container.scrollLeft -= containerRect.left + margin - elementRect.left;
+      } else if (elementRect.right > containerRect.right - margin) {
+        container.scrollLeft += elementRect.right - (containerRect.right - margin);
+      }
+    };
+
+    const scrollBothIntoView = (piece: HTMLElement, target: HTMLElement) => {
+      const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const behavior = reduceMotion ? "auto" : "smooth";
+      scrollTargetHorizontallyIntoView(target);
+
+      const pieceRect = piece.getBoundingClientRect();
+      const targetRect = target.getBoundingClientRect();
+      if (isFullyVisible(piece, pieceRect) && isFullyVisible(target, targetRect)) {
+        return;
+      }
+
+      const margin = 16;
+      const top = Math.min(pieceRect.top, targetRect.top);
+      const bottom = Math.max(pieceRect.bottom, targetRect.bottom);
+      const span = bottom - top;
+      if (span + margin * 2 <= window.innerHeight) {
+        const desiredTop = Math.max(margin, (window.innerHeight - span) / 2);
+        window.scrollTo({
+          top: window.scrollY + top - desiredTop,
+          left: window.scrollX,
+          behavior,
+        });
+        return;
+      }
+
+      // Both cannot fit together. Show the current piece box first, then
+      // return to the board so the player sees where it belongs.
+      piece.scrollIntoView({ block: "center", inline: "nearest", behavior });
+      if (fallbackTimer !== undefined) {
+        window.clearTimeout(fallbackTimer);
+      }
+      fallbackTimer = window.setTimeout(() => {
+        target.scrollIntoView({ block: "center", inline: "nearest", behavior });
+      }, 1000);
+    };
+
     const update = () => {
       const target = section.querySelector<HTMLElement>(".tutorial-target");
       let targetRect: DOMRect | null = null;
@@ -385,7 +437,9 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
             lastAutoScrollRef.current !== scrollKey
           ) {
             lastAutoScrollRef.current = scrollKey;
-            if (!isFullyVisible(target, rect)) {
+            if (stage === "place" && currentPiece) {
+              scrollBothIntoView(currentPiece, target);
+            } else if (!isFullyVisible(target, rect)) {
               const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
               target.scrollIntoView({
                 block: "nearest",
@@ -490,6 +544,9 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
     return () => {
       cancelAnimationFrame(updateFrame);
       cancelAnimationFrame(cameraFrame);
+      if (fallbackTimer !== undefined) {
+        window.clearTimeout(fallbackTimer);
+      }
       window.removeEventListener("resize", handleViewportChange);
       window.removeEventListener("scroll", handleViewportChange, true);
       observer?.disconnect();

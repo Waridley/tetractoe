@@ -296,7 +296,7 @@ test("tutorial scrolls the first two actions fully into view", async ({ page }) 
   }
 });
 
-test("tutorial opens at the top when move 1 fits and shows first-move cues at high scale in 3D", async ({
+test("tutorial starts at the top, keeps both move-1 cues in view, and shows first-move cues at high scale in 3D", async ({
   browser,
 }) => {
   const normalContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
@@ -317,8 +317,21 @@ test("tutorial opens at the top when move 1 fits and shows first-move cues at hi
 
   await tutorialStart.click();
   await expect(normalPage.locator(".tutorial-tooltip-action")).toBeVisible();
-  await normalPage.waitForTimeout(400);
-  expect(await normalPage.evaluate(() => window.scrollY)).toBe(0);
+  await expect
+    .poll(async () => {
+      const targetBox = await normalPage.locator(".tutorial-target").boundingBox();
+      const pieceBox = await normalPage.locator(".current-piece").boundingBox();
+      if (!targetBox || !pieceBox) {
+        return false;
+      }
+      return (
+        targetBox.y >= 0 &&
+        targetBox.y + targetBox.height <= 844 &&
+        pieceBox.y >= 0 &&
+        pieceBox.y + pieceBox.height <= 844
+      );
+    })
+    .toBe(true);
   await normalContext.close();
 
   const scaledContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
