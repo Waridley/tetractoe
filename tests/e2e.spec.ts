@@ -788,11 +788,10 @@ test("first launch offers a generated word name and saves it", async ({ page }) 
   expect(await runAxe(page)).toEqual([]);
 
   const saveBox = await page.getByRole("button", { name: "Save" }).boundingBox();
-  const randomBox = await page.getByRole("button", { name: "Random" }).boundingBox();
+  const nameBox = await page.locator("#onboarding-name").boundingBox();
   expect(saveBox).not.toBeNull();
-  expect(randomBox).not.toBeNull();
-  expect(randomBox!.x).toBeGreaterThan(saveBox!.x);
-  expect(Math.abs(randomBox!.y - saveBox!.y)).toBeLessThan(4);
+  expect(nameBox).not.toBeNull();
+  expect(saveBox!.y).toBeGreaterThan(nameBox!.y);
 
   await page.getByRole("button", { name: "Random" }).click();
   await expect(suggestion).not.toHaveValue(firstSuggestion);
@@ -836,8 +835,8 @@ test("onboarding accessibility options apply live and persist", async ({ browser
   expect(saveBox).not.toBeNull();
   expect(importBox).not.toBeNull();
   expect(accessibilityBox).not.toBeNull();
-  expect(importBox!.y).toBeGreaterThan(saveBox!.y);
   expect(importBox!.y).toBeLessThan(accessibilityBox!.y);
+  expect(accessibilityBox!.y).toBeLessThan(saveBox!.y);
 
   await openScaleDialog(page);
   const dialogBox = await page.getByRole("dialog", { name: "Interface scale" }).boundingBox();

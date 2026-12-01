@@ -58,6 +58,7 @@ export function OnboardingScreen({
       )}
 
       <form
+        id="onboarding-name-form"
         className="name-form"
         onSubmit={(event) => {
           event.preventDefault();
@@ -81,19 +82,6 @@ export function OnboardingScreen({
           {announcement}
         </p>
         <div className="name-form-actions">
-          <button type="submit" disabled={busy || !name.trim()}>
-            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">
-              <path
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.25"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="m4.5 12.75 6 6 9-13.5"
-              />
-            </svg>
-            Save
-          </button>
           <button type="button" className="secondary" onClick={regenerate} disabled={busy}>
             <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">
               <path
@@ -180,6 +168,22 @@ export function OnboardingScreen({
         </p>
         <DisplaySettingsControls settings={settings} onChange={onSettingsChange} />
       </section>
+
+      <div className="onboarding-actions">
+        <button type="submit" form="onboarding-name-form" disabled={busy || !name.trim()}>
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">
+            <path
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.25"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              d="m4.5 12.75 6 6 9-13.5"
+            />
+          </svg>
+          Save
+        </button>
+      </div>
 
       {busy && <Throbber label="Setting up your identity…" />}
     </section>

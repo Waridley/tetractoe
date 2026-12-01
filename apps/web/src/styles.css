@@ -976,7 +976,8 @@ p {
   gap: 0.75rem;
 }
 
-.name-form button {
+.name-form button,
+.onboarding-actions button {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
@@ -987,7 +988,8 @@ p {
   overflow-wrap: anywhere;
 }
 
-.name-form button svg {
+.name-form button svg,
+.onboarding-actions button svg {
   flex: none;
   width: 1.2em;
   height: 1.2em;
@@ -1019,6 +1021,13 @@ p {
 
 .onboarding-import .invite-box {
   width: 100%;
+}
+
+.onboarding-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin-top: 1.25rem;
 }
 
 .onboarding-card button {
