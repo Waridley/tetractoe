@@ -32,6 +32,7 @@ import { LocalGameScreen } from "./components/LocalGameScreen";
 import { RemoteGameScreen } from "./components/RemoteGameScreen";
 import { JoinScreen } from "./components/JoinScreen";
 import { OnboardingScreen } from "./components/OnboardingScreen";
+import { TutorialScreen } from "./components/TutorialScreen";
 import { DisplaySettingsControls } from "./components/DisplaySettingsControls";
 import { NotificationSettings } from "./components/NotificationSettings";
 import { Throbber } from "./components/Throbber";
@@ -40,6 +41,7 @@ import type { DisplaySettings } from "./types";
 type Screen =
   | { type: "home" }
   | { type: "practice" }
+  | { type: "tutorial" }
   | { type: "game"; gameId: string; peerName: string }
   | { type: "join"; invite: VerifiedInvite; raw: Invite };
 
@@ -53,7 +55,11 @@ function isScreen(value: unknown): value is Screen {
   }
 
   const candidate = value as { type?: unknown };
-  if (candidate.type === "home" || candidate.type === "practice") {
+  if (
+    candidate.type === "home" ||
+    candidate.type === "practice" ||
+    candidate.type === "tutorial"
+  ) {
     return true;
   }
 
@@ -837,6 +843,7 @@ export default function App() {
             onOpenGame={(gameId, peerName) => navigate({ type: "game", gameId, peerName })}
             onCreateGame={(contact) => void createGameWith(contact)}
             onPractice={() => navigate({ type: "practice" })}
+            onTutorial={() => navigate({ type: "tutorial" })}
             onRetryConnection={() => void retryConnection()}
             onRelayUnavailable={markRelayUnavailable}
           />
@@ -850,6 +857,8 @@ export default function App() {
           onBack={goHome}
         />
       )}
+
+      {screen.type === "tutorial" && <TutorialScreen onBack={goHome} />}
 
       {screen.type === "game" && (
         <RemoteGameScreen

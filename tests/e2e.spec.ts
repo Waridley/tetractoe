@@ -159,6 +159,21 @@ test("home loads and scaling works", async ({ page }) => {
   expect(pageErrors).toEqual([]);
 });
 
+test("tutorial is reachable from the main menu and has no WCAG violations", async ({ page }) => {
+  await openPage(page, "/");
+  await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Open tutorial" }).click();
+  await expect(page.getByRole("heading", { name: "How to play" })).toBeVisible();
+  await expect(page.getByText("There are ten winning lines")).toBeVisible();
+  await expect(page.getByText("all four pieces are big")).toBeVisible();
+
+  expect(await runAxe(page)).toEqual([]);
+
+  await page.getByRole("button", { name: "Back" }).click();
+  await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
+});
+
 test("interface scale dialog stays fixed while the page rescales", async ({ page }) => {
   await openPage(page, "/");
   await page.locator("summary").filter({ hasText: "Settings" }).click();

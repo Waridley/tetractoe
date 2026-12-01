@@ -34,6 +34,7 @@ interface HomeScreenProps {
   onOpenGame: (gameId: string, peerName: string) => void;
   onCreateGame: (contact: Contact) => void;
   onPractice: () => void;
+  onTutorial: () => void;
   onRetryConnection: () => void;
   onRelayUnavailable: () => void;
 }
@@ -105,6 +106,7 @@ export function HomeScreen({
   onOpenGame,
   onCreateGame,
   onPractice,
+  onTutorial,
   onRetryConnection,
   onRelayUnavailable,
 }: HomeScreenProps) {
@@ -670,6 +672,16 @@ export function HomeScreen({
             )}
           </div>
         )}
+      </section>
+
+      <section aria-labelledby="tutorial-heading">
+        <h2 id="tutorial-heading">How to play</h2>
+        <p className="muted">
+          A short walkthrough explains the pieces, turns, and winning lines.
+        </p>
+        <button type="button" onClick={onTutorial}>
+          Open tutorial
+        </button>
       </section>
 
       <section aria-labelledby="practice-heading">
