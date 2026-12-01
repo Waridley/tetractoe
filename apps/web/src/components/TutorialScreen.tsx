@@ -101,6 +101,7 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
   const highlightSend = started && stage === "handoff" && selectedPiece !== null;
   const trayDisabled = !started || stage !== "handoff" || state.status !== "active";
   const sendDisabled = trayDisabled || selectedPiece === null;
+  const highlightStart = !started && state.status === "active";
 
   function restart() {
     lastAutoScrollRef.current = null;
@@ -520,7 +521,11 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
       </p>
       {!started && (
         <div className="toolbar">
-          <button type="button" onClick={() => setStarted(true)}>
+          <button
+            type="button"
+            className={highlightStart ? "tutorial-target" : undefined}
+            onClick={() => setStarted(true)}
+          >
             Start
           </button>
         </div>

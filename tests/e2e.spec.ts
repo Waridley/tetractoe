@@ -181,11 +181,13 @@ test("interactive tutorial completes a scripted win", async ({ page }) => {
   await openPage(page, "/");
   await page.getByRole("button", { name: "Start tutorial" }).click();
   await expect(page.getByRole("heading", { name: "Scripted tutorial" })).toBeVisible();
-  await expect(page.locator(".tutorial-target")).toHaveCount(0);
+  const startButton = page.getByRole("button", { name: "Start", exact: true });
+  await expect(startButton).toHaveClass(/tutorial-target/);
+  await expect(page.locator(".tutorial-target")).toHaveCount(1);
   await expect(page.locator(".tutorial-tooltip")).toHaveCount(0);
   expect(await runAxe(page)).toEqual([]);
 
-  await page.getByRole("button", { name: "Start", exact: true }).click();
+  await startButton.click();
   await expect(page.getByRole("button", { name: "Start", exact: true })).toHaveCount(0);
   expect(await runAxe(page)).toEqual([]);
 
@@ -306,12 +308,14 @@ test("tutorial opens at the top when move 1 fits and shows first-move cues at hi
 
   await startButton.click();
   await expect(normalPage.getByRole("heading", { name: "Scripted tutorial" })).toBeVisible();
-  await expect(normalPage.getByRole("button", { name: "Start", exact: true })).toBeVisible();
-  await expect(normalPage.locator(".tutorial-target")).toHaveCount(0);
+  const tutorialStart = normalPage.getByRole("button", { name: "Start", exact: true });
+  await expect(tutorialStart).toBeVisible();
+  await expect(tutorialStart).toHaveClass(/tutorial-target/);
+  await expect(normalPage.locator(".tutorial-target")).toHaveCount(1);
   await expect(normalPage.locator(".tutorial-tooltip")).toHaveCount(0);
   expect(await normalPage.evaluate(() => window.scrollY)).toBe(0);
 
-  await normalPage.getByRole("button", { name: "Start", exact: true }).click();
+  await tutorialStart.click();
   await expect(normalPage.locator(".tutorial-tooltip-action")).toBeVisible();
   await normalPage.waitForTimeout(400);
   expect(await normalPage.evaluate(() => window.scrollY)).toBe(0);
@@ -331,10 +335,11 @@ test("tutorial opens at the top when move 1 fits and shows first-move cues at hi
   await scaledStart.click();
   await expect(scaledPage.getByRole("heading", { name: "Scripted tutorial" })).toBeVisible();
   expect(await scaledPage.evaluate(() => window.scrollY)).toBe(0);
-  await expect(scaledPage.locator(".tutorial-target")).toHaveCount(0);
+  const scaledTutorialStart = scaledPage.getByRole("button", { name: "Start", exact: true });
+  await expect(scaledTutorialStart).toHaveClass(/tutorial-target/);
   await expect(scaledPage.locator(".tutorial-tooltip")).toHaveCount(0);
 
-  await scaledPage.getByRole("button", { name: "Start", exact: true }).click();
+  await scaledTutorialStart.click();
 
   const target = scaledPage.locator(".tutorial-target").first();
   const actionTooltip = scaledPage.locator(".tutorial-tooltip-action");
