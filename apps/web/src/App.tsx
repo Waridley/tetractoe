@@ -47,40 +47,15 @@ type Screen =
   | { type: "game"; gameId: string; peerName: string }
   | { type: "join"; invite: VerifiedInvite; raw: Invite };
 
-interface HistoryState {
-  tetractoeScreen?: Screen;
-}
+const HISTORY_HOME = { tetractoeScreen: "home" } as const;
+const HISTORY_OVERLAY = { tetractoeScreen: "overlay" } as const;
 
-function isScreen(value: unknown): value is Screen {
-  if (!value || typeof value !== "object") {
-    return false;
-  }
-
-  const candidate = value as { type?: unknown };
-  if (
-    candidate.type === "home" ||
-    candidate.type === "practice" ||
-    candidate.type === "rules" ||
-    candidate.type === "tutorial"
-  ) {
-    return true;
-  }
-
-  if (candidate.type === "game") {
-    const game = value as { gameId?: unknown; peerName?: unknown };
-    return typeof game.gameId === "string" && typeof game.peerName === "string";
-  }
-
-  return false;
-}
-
-function screenFromHistory(state: unknown): Screen | null {
-  if (!state || typeof state !== "object") {
-    return null;
-  }
-
-  const candidate = (state as HistoryState).tetractoeScreen;
-  return isScreen(candidate) ? candidate : null;
+function isOverlayHistory(state: unknown): boolean {
+  return Boolean(
+    state &&
+      typeof state === "object" &&
+      (state as { tetractoeScreen?: unknown }).tetractoeScreen === "overlay",
+  );
 }
 
 const SETTINGS_KEY = "tetractoe-settings";
@@ -121,21 +96,20 @@ function loadSettings(): DisplaySettings {
   };
 }
 
-function clearJoinParam(): void {
-  const url = new URL(window.location.href);
-  url.searchParams.delete("join");
-  window.history.replaceState(window.history.state, "", url);
-}
+function takeLocationRoute(): { invite: Invite | null; gameId: string | null } {
+  const params = new URLSearchParams(window.location.search);
+  const invite = parseInviteFromLocation();
+  const gameId = params.get("game");
 
-function takeGameParam(): string | null {
+  // The main menu is the base history entry. Remove routing parameters so the
+  // URL stays clean after navigating back to it.
+  params.delete("join");
+  params.delete("game");
   const url = new URL(window.location.href);
-  const gameId = url.searchParams.get("game");
-  if (!gameId) {
-    return null;
-  }
-  url.searchParams.delete("game");
-  window.history.replaceState(window.history.state, "", url);
-  return gameId;
+  url.search = params.toString();
+  window.history.replaceState(HISTORY_HOME, "", url);
+
+  return { invite, gameId };
 }
 
 interface RestoreOutcome {
@@ -221,39 +195,37 @@ export default function App() {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
   }, [settings]);
 
-  const navigate = useCallback((next: Screen, replace = false) => {
-    const state: HistoryState = { tetractoeScreen: next };
-    if (replace) {
-      window.history.replaceState(state, "");
+  const navigate = useCallback((next: Screen) => {
+    // Keep exactly one history entry above the main menu. Moving between
+    // sub-screens replaces that entry so Back always lands on the menu.
+    if (isOverlayHistory(window.history.state)) {
+      window.history.replaceState(HISTORY_OVERLAY, "");
     } else {
-      window.history.pushState(state, "");
+      window.history.pushState(HISTORY_OVERLAY, "");
     }
     setScreen(next);
     window.scrollTo({ top: 0, left: 0, behavior: "auto" });
   }, []);
 
   const goHome = useCallback(() => {
-    if (screenFromHistory(window.history.state)) {
-      window.history.back();
-    } else {
-      setScreen({ type: "home" });
-    }
+    // From a sub-screen this walks the single overlay entry back to the menu.
+    // From the menu it leaves the app.
+    window.history.back();
   }, []);
 
   const routeFromLocation = useCallback(async (owner: string) => {
-    const raw = parseInviteFromLocation();
+    const { invite: raw, gameId } = takeLocationRoute();
+
     if (raw) {
       try {
         const verified = await verifyInvite(raw);
-        setScreen({ type: "join", invite: verified, raw });
+        navigate({ type: "join", invite: verified, raw });
       } catch (caught) {
         setJoinError(caught instanceof Error ? caught.message : "Invalid invite link.");
-        clearJoinParam();
       }
       return;
     }
 
-    const gameId = takeGameParam();
     if (gameId) {
       let peerName = "your opponent";
       try {
@@ -264,13 +236,17 @@ export default function App() {
       } catch {
         // The game screen will resolve the name from the relay profile.
       }
-      setScreen({ type: "game", gameId, peerName });
+      navigate({ type: "game", gameId, peerName });
     }
-  }, []);
+  }, [navigate]);
 
   useEffect(() => {
-    function handlePopState(event: PopStateEvent) {
-      setScreen(screenFromHistory(event.state) ?? { type: "home" });
+    function handlePopState() {
+      // Any back navigation returns to the main menu. Normalizing the current
+      // entry means a further Back from the menu leaves the app.
+      window.history.replaceState(HISTORY_HOME, "");
+      setScreen({ type: "home" });
+      window.scrollTo({ top: 0, left: 0, behavior: "auto" });
     }
 
     window.addEventListener("popstate", handlePopState);
@@ -600,7 +576,7 @@ export default function App() {
       } catch {
         // Profile publication is best-effort; the game is still playable.
       }
-      navigate({ type: "game", gameId, peerName }, true);
+      navigate({ type: "game", gameId, peerName });
     } catch (caught) {
       if (isRelayUnavailable(caught)) {
         markRelayUnavailable();
@@ -699,7 +675,6 @@ export default function App() {
         fingerprint: screen.invite.fingerprint,
       };
       await updateContacts([...contacts.filter((item) => item.pubkey !== contact.pubkey), contact]);
-      clearJoinParam();
       navigate({ type: "game", gameId: game.id, peerName: contact.name });
     } catch (caught) {
       if (isRelayUnavailable(caught)) {
@@ -900,10 +875,7 @@ export default function App() {
           busy={busy}
           error={joinError}
           onAccept={() => void acceptInvite()}
-          onCancel={() => {
-            clearJoinParam();
-            setScreen({ type: "home" });
-          }}
+          onCancel={goHome}
         />
       )}
       </main>

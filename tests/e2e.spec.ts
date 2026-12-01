@@ -1624,6 +1624,33 @@ test("browser back from a match returns to the main menu", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
 });
 
+test("back from join and accepted-invite screens returns to the main menu", async ({
+  browser,
+  page: pageA,
+}) => {
+  await openPage(pageA, "/");
+  await pageA.getByRole("button", { name: "Create invite link" }).click();
+  const inviteLink = await pageA.locator("#invite-link").inputValue();
+
+  const contextB = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const pageB = await contextB.newPage();
+
+  await openPage(pageB, inviteLink);
+  await expect(pageB.getByRole("heading", { name: /^Join / })).toBeVisible();
+  await pageB.getByRole("button", { name: "Cancel" }).click();
+  await expect(pageB.getByRole("heading", { name: "Your games" })).toBeVisible();
+  expect(await pageB.evaluate(() => window.location.search)).toBe("");
+
+  await openPage(pageB, inviteLink);
+  await pageB.getByRole("button", { name: "Accept invite and start game" }).click();
+  await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
+
+  await pageB.goBack();
+  await expect(pageB.getByRole("heading", { name: "Your games" })).toBeVisible();
+
+  await contextB.close();
+});
+
 test("local practice detects a winning line", async ({ page }) => {
   await openPage(page, "/");
   await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
@@ -1941,6 +1968,9 @@ test("notification game deep link opens the matching game", async ({ browser, pa
   await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
   await expect(pageB.getByRole("button", { name: "A1, empty" })).toBeVisible();
   expect(await pageB.evaluate(() => window.location.search)).toBe("");
+
+  await pageB.goBack();
+  await expect(pageB.getByRole("heading", { name: "Your games" })).toBeVisible();
 
   await contextB.close();
 });
