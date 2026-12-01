@@ -164,11 +164,19 @@ export function generateTutorialGame(random: () => number = Math.random): Tutori
     }
 
     const finalCell = pick(random, line);
-    const placements = shuffled(
+    const opponentWinningCell = pick(
       random,
-      [...line, ...extraCells].filter((cell) => cell !== finalCell),
+      line.filter((cell) => cell !== finalCell),
     );
-    placements.push(finalCell);
+    const earlierCells = shuffled(
+      random,
+      [...line, ...extraCells].filter(
+        (cell) => cell !== finalCell && cell !== opponentWinningCell,
+      ),
+    );
+    // The opponent places a winning-line piece immediately before the player's
+    // final move, so the last winning piece is not held in the pool for turns.
+    const placements = [...earlierCells, opponentWinningCell, finalCell];
 
     const placedPieces = placements.map((cell) => board[cell] as number);
     const opening: Move = { place: null, handoff: placedPieces[0] };

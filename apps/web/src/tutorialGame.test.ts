@@ -66,7 +66,14 @@ describe("tutorial game generator", () => {
       expect(game.playerMoves).toHaveLength(4);
       expect(game.opponentMoves).toHaveLength(3);
       expect(game.opening.place).toBeNull();
-      expect(game.playerMoves[game.playerMoves.length - 1].handoff).toBeNull();
+
+      const finalPlayerMove = game.playerMoves[game.playerMoves.length - 1];
+      const finalOpponentMove = game.opponentMoves[game.opponentMoves.length - 1];
+      expect(finalPlayerMove.handoff).toBeNull();
+      expect(game.winningLine).toContain(finalPlayerMove.place);
+      expect(game.winningLine).toContain(finalOpponentMove.place);
+      expect(finalOpponentMove.place).not.toBe(finalPlayerMove.place);
+      expect(finalOpponentMove.handoff).toBe(game.finalBoard[finalPlayerMove.place]);
 
       const finalState = replay(game);
       expect(finalState.status).toBe("won");
