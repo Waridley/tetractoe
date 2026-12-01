@@ -134,7 +134,7 @@ test("home loads and scaling works", async ({ page }) => {
   await openPage(page, "/");
   await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
 
-  await page.locator("summary").filter({ hasText: "Accessibility" }).click();
+  await page.locator("summary").filter({ hasText: "Settings" }).click();
   await expect(page.locator(".setting-row > span").filter({ hasText: "Interface scale: 100%" })).toBeVisible();
 
   await openScaleDialog(page);
@@ -161,7 +161,7 @@ test("home loads and scaling works", async ({ page }) => {
 
 test("interface scale dialog stays fixed while the page rescales", async ({ page }) => {
   await openPage(page, "/");
-  await page.locator("summary").filter({ hasText: "Accessibility" }).click();
+  await page.locator("summary").filter({ hasText: "Settings" }).click();
   const dialog = await openScaleDialog(page);
 
   const slider = page.locator("#ui-scale");
@@ -195,7 +195,7 @@ test("interface scale dialog stays fixed while the page rescales", async ({ page
 
 test("interface scale accepts a typed percentage", async ({ page }) => {
   await openPage(page, "/");
-  await page.locator("summary").filter({ hasText: "Accessibility" }).click();
+  await page.locator("summary").filter({ hasText: "Settings" }).click();
   await openScaleDialog(page);
 
   const valueInput = page.locator("#ui-scale-value");
@@ -224,7 +224,7 @@ test("interface scale accepts a typed percentage", async ({ page }) => {
 
 test("interface scale dialog marks the 100% anchor", async ({ page }) => {
   await openPage(page, "/");
-  await page.locator("summary").filter({ hasText: "Accessibility" }).click();
+  await page.locator("summary").filter({ hasText: "Settings" }).click();
   await openScaleDialog(page);
 
   const slider = page.locator("#ui-scale");
@@ -256,7 +256,7 @@ test("stored interface scale is clamped to the supported range", async ({ browse
 
   const page = await context.newPage();
   await openPage(page, "/");
-  await page.locator("summary").filter({ hasText: "Accessibility" }).click();
+  await page.locator("summary").filter({ hasText: "Settings" }).click();
   await expect(page.locator(".setting-row > span").filter({ hasText: "Interface scale: 25%" })).toBeVisible();
   await openScaleDialog(page);
   await expect(page.locator("#ui-scale")).toHaveValue("0.25");
@@ -327,7 +327,7 @@ test("3D renderer loads only after switching to 3D view", async ({ page }) => {
 
   expect(requested.some((url) => url.includes("Board3D"))).toBe(false);
 
-  await page.locator("summary").filter({ hasText: "Accessibility" }).click();
+  await page.locator("summary").filter({ hasText: "Settings" }).click();
   await page.locator("#view-mode").selectOption("3d");
   await expect(page.locator(".board-3d canvas")).toBeVisible();
 
@@ -344,7 +344,7 @@ test("3D board renders solid and hollow tetrahedra and cylinder crosses without 
   await openPage(page, "/");
   await page.getByRole("button", { name: "Start practice game" }).click();
 
-  await page.locator("summary").filter({ hasText: "Accessibility" }).click();
+  await page.locator("summary").filter({ hasText: "Settings" }).click();
   await page.locator("#view-mode").selectOption("3d");
   await expect(page.locator(".board-3d canvas")).toBeVisible();
 
@@ -385,7 +385,7 @@ test("3D board rotates, pans and zooms without placing on drag", async ({ page }
   await page.getByRole("button", { name: "Start practice game" }).click();
   await selectAndHand(page, "light big round hollow");
 
-  await page.locator("summary").filter({ hasText: "Accessibility" }).click();
+  await page.locator("summary").filter({ hasText: "Settings" }).click();
   await page.locator("#view-mode").selectOption("3d");
   await expect(page.locator(".board-3d canvas")).toBeVisible();
 
@@ -467,7 +467,7 @@ test("3D board rotates, pans and zooms without placing on drag", async ({ page }
 test("3D board supports touch rotate, two-finger pan and pinch zoom", async ({ page }) => {
   await openPage(page, "/");
   await page.getByRole("button", { name: "Start practice game" }).click();
-  await page.locator("summary").filter({ hasText: "Accessibility" }).click();
+  await page.locator("summary").filter({ hasText: "Settings" }).click();
   await page.locator("#view-mode").selectOption("3d");
   await expect(page.locator(".board-3d canvas")).toBeVisible();
 
@@ -868,7 +868,7 @@ test("onboarding accessibility options apply live and persist", async ({ browser
   await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "contrast");
 
-  await page.locator("summary").filter({ hasText: "Accessibility" }).click();
+  await page.locator("summary").filter({ hasText: "Settings" }).click();
   await expect(page.locator(".setting-row > span").filter({ hasText: "Interface scale: 300%" })).toBeVisible();
   await expect(page.locator("#theme")).toHaveValue("contrast");
   await expect(page.locator("#view-mode")).toHaveValue("3d");
@@ -885,7 +885,7 @@ test("onboarding imports an existing identity", async ({ browser, page: pageA })
   await pageA.locator("#display-name").press("Enter");
   await expect(pageA.locator(".identity-name strong")).toHaveText("Alice");
 
-  await pageA.locator("summary").filter({ hasText: "Accessibility" }).click();
+  await pageA.locator("summary").filter({ hasText: "Settings" }).click();
   await pageA.getByRole("button", { name: "Export identity backup" }).click();
   const backup = await pageA.locator("#backup-text").inputValue();
 
@@ -1014,7 +1014,7 @@ test("identity backup restores the same player on another device", async ({ brow
   await pageA.getByRole("button", { name: "Back" }).click();
   await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
 
-  await pageA.locator("summary").filter({ hasText: "Accessibility" }).click();
+  await pageA.locator("summary").filter({ hasText: "Settings" }).click();
   await pageA.getByRole("button", { name: "Export identity backup" }).click();
   const backup = await pageA.locator("#backup-text").inputValue();
   expect(backup).toContain('"version": 2');
@@ -1026,13 +1026,13 @@ test("identity backup restores the same player on another device", async ({ brow
   await openPage(pageC, "/");
   await expect(pageC.getByRole("heading", { name: "Your games" })).toBeVisible();
 
-  await pageC.locator("summary").filter({ hasText: "Accessibility" }).click();
+  await pageC.locator("summary").filter({ hasText: "Settings" }).click();
   await pageC.locator("#backup-input").fill(backup);
   pageC.once("dialog", (dialog) => void dialog.accept());
   await pageC.getByRole("button", { name: "Restore identity" }).click();
   await expect(pageC.locator(".identity-name strong")).toHaveText("Alice");
   await expect(
-    pageC.locator(".app-header p").filter({ hasText: "Identity restored and saved" }),
+    pageC.locator(".settings p").filter({ hasText: "Identity restored and saved" }),
   ).toContainText("Imported 1 device-only archived game");
 
   await expect(pageC.locator('section[aria-labelledby="games-heading"] .card')).toHaveCount(1);
@@ -1158,7 +1158,7 @@ test("relay status recovers after a successful reconnection", async ({ page }) =
 test("interface scale dialog fits and stays usable on mobile", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openPage(page, "/");
-  await page.locator("summary").filter({ hasText: "Accessibility" }).click();
+  await page.locator("summary").filter({ hasText: "Settings" }).click();
   await openScaleDialog(page);
 
   const slider = page.locator("#ui-scale");
@@ -1453,7 +1453,7 @@ test("first remote move offers move notifications and enables them", async ({
     await pageB.evaluate(() => localStorage.getItem("tetralattice-notification-prompt-handled")),
   ).toBe("1");
 
-  await pageB.locator("summary").filter({ hasText: "Accessibility" }).click();
+  await pageB.locator("summary").filter({ hasText: "Settings" }).click();
   await expect(pageB.getByRole("button", { name: "Disable move notifications" })).toBeVisible();
 
   await contextB.close();
@@ -1485,7 +1485,7 @@ test("declining move notifications leaves the setting off", async ({ browser, pa
   );
   expect(requests).toBe(0);
 
-  await pageB.locator("summary").filter({ hasText: "Accessibility" }).click();
+  await pageB.locator("summary").filter({ hasText: "Settings" }).click();
   await expect(pageB.getByRole("button", { name: "Enable move notifications" })).toBeVisible();
   expect(
     await pageB.evaluate(() => localStorage.getItem("tetralattice-notification-prompt-handled")),
@@ -1526,7 +1526,7 @@ test("no document-level horizontal overflow at 320px and extreme scales", async 
   await openPage(page, "/");
   await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
 
-  await page.locator("summary").filter({ hasText: "Accessibility" }).click();
+  await page.locator("summary").filter({ hasText: "Settings" }).click();
 
   async function assertNoOverflow() {
     const metrics = await page.evaluate(() => ({
@@ -2161,7 +2161,7 @@ test("settings, join, and game screens have no WCAG violations", async ({ browse
   await openPage(page, "/");
   await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
 
-  await page.locator("summary").filter({ hasText: "Accessibility" }).click();
+  await page.locator("summary").filter({ hasText: "Settings" }).click();
   expect(await runAxe(page)).toEqual([]);
 
   await page.locator("#theme").selectOption("dark");

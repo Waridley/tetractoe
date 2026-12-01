@@ -269,6 +269,7 @@ p {
   border-radius: 0.75rem;
   padding: 0.75rem;
   background: var(--surface);
+  margin-top: 1.5rem;
 }
 
 .settings summary {

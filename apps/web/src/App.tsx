@@ -818,52 +818,6 @@ export default function App() {
           </p>
         )}
 
-        <details className="settings">
-          <summary>Accessibility and display settings</summary>
-          <DisplaySettingsControls settings={settings} onChange={setSettings} />
-
-          <NotificationSettings relayReady={sessionReady && !offline} />
-
-          <div className="setting-row">
-            <button type="button" onClick={() => void exportBackup()}>
-              Export identity backup
-            </button>
-          </div>
-
-          {backupText && (
-            <div className="invite-box">
-              <label htmlFor="backup-text">Identity backup (contains your private key)</label>
-              <textarea id="backup-text" readOnly value={backupText} rows={8} />
-              <p className="hint">Store this securely. Anyone with this backup can act as your identity.</p>
-              <button type="button" onClick={() => void copyBackup()}>
-                Copy backup
-              </button>
-            </div>
-          )}
-
-          <div className="invite-box">
-            <label htmlFor="backup-input">Restore identity from a backup</label>
-            <textarea
-              id="backup-input"
-              value={backupInput}
-              onChange={(event) => setBackupInput(event.target.value)}
-              rows={4}
-            />
-            <button
-              type="button"
-              onClick={() => void restoreBackup()}
-              disabled={!backupInput.trim()}
-            >
-              Restore identity
-            </button>
-          </div>
-
-          {backupStatus && (
-            <p role="status" aria-live="polite">
-              {backupStatus}
-            </p>
-          )}
-        </details>
       </header>
 
       <main id="main-content" tabIndex={-1}>
@@ -930,6 +884,53 @@ export default function App() {
         />
       )}
       </main>
+
+      <details className="settings">
+        <summary>Settings</summary>
+        <DisplaySettingsControls settings={settings} onChange={setSettings} />
+
+        <NotificationSettings relayReady={sessionReady && !offline} />
+
+        <div className="setting-row">
+          <button type="button" onClick={() => void exportBackup()}>
+            Export identity backup
+          </button>
+        </div>
+
+        {backupText && (
+          <div className="invite-box">
+            <label htmlFor="backup-text">Identity backup (contains your private key)</label>
+            <textarea id="backup-text" readOnly value={backupText} rows={8} />
+            <p className="hint">Store this securely. Anyone with this backup can act as your identity.</p>
+            <button type="button" onClick={() => void copyBackup()}>
+              Copy backup
+            </button>
+          </div>
+        )}
+
+        <div className="invite-box">
+          <label htmlFor="backup-input">Restore identity from a backup</label>
+          <textarea
+            id="backup-input"
+            value={backupInput}
+            onChange={(event) => setBackupInput(event.target.value)}
+            rows={4}
+          />
+          <button
+            type="button"
+            onClick={() => void restoreBackup()}
+            disabled={!backupInput.trim()}
+          >
+            Restore identity
+          </button>
+        </div>
+
+        {backupStatus && (
+          <p role="status" aria-live="polite">
+            {backupStatus}
+          </p>
+        )}
+      </details>
     </div>
   );
 }
