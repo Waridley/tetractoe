@@ -11,6 +11,11 @@ import {
   type GameState,
 } from "@tetralattice/rules";
 import { generateTutorialGame, type TutorialGame } from "../tutorialGame";
+import {
+  SCROLL_ARROWS,
+  scrollHintText,
+  type ScrollDirection,
+} from "../tutorialHints";
 import { Board } from "./Board";
 import { Tray } from "./Tray";
 import { PieceIcon } from "./PieceIcon";
@@ -26,14 +31,6 @@ interface TutorialScreenProps {
 }
 
 type Stage = "place" | "handoff" | "won";
-type ScrollDirection = "up" | "down" | "left" | "right";
-
-const SCROLL_ARROWS: Record<ScrollDirection, string> = {
-  up: "↑",
-  down: "↓",
-  left: "←",
-  right: "→",
-};
 
 interface TooltipPosition {
   top: number;
@@ -873,8 +870,8 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
           aria-hidden="true"
         >
           <span className="tutorial-tooltip-scroll-text">
-            <span aria-hidden="true">{SCROLL_ARROWS[scrollDirection]}</span> Scroll{" "}
-            {scrollDirection} to see the next action
+            <span aria-hidden="true">{SCROLL_ARROWS[scrollDirection]}</span>{" "}
+            {scrollHintText(scrollDirection, viewMode)}
           </span>
         </div>
       )}
