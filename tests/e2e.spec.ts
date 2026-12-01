@@ -252,6 +252,16 @@ test("tutorial action ring uses a bright color for each theme", async ({ page })
   await expect(targetCell).toHaveClass(/tutorial-target/);
   expect(await ringColor()).toBe("rgb(224, 0, 140)");
 
+  const animation = await targetCell.evaluate((element) => {
+    const style = getComputedStyle(element, "::after");
+    return {
+      duration: style.animationDuration,
+      iterations: style.animationIterationCount,
+    };
+  });
+  expect(animation.duration).toContain("1.5s");
+  expect(animation.iterations).toContain("infinite");
+
   await page.locator("summary").filter({ hasText: "Settings" }).click();
   await page.locator("#theme").selectOption("dark");
   await expect.poll(ringColor).toBe("rgb(0, 255, 0)");

@@ -1086,7 +1086,9 @@ p {
   transform: rotate(-6deg);
   pointer-events: none;
   filter: drop-shadow(0 0 0.18rem var(--tutorial-ring));
-  animation: tutorial-circle-in 450ms ease-out;
+  animation:
+    tutorial-circle-in 450ms ease-out,
+    tutorial-bob 1.5s cubic-bezier(0.37, 0, 0.63, 1) 450ms infinite;
 }
 
 .cell.tutorial-target::after {
@@ -1111,6 +1113,16 @@ p {
   to {
     opacity: 1;
     transform: rotate(-6deg) scale(1);
+  }
+}
+
+@keyframes tutorial-bob {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+  50% {
+    translate: 0 -0.14rem;
   }
 }
 
