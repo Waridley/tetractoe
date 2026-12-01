@@ -18,6 +18,8 @@ export interface OrbitCameraOptions {
   bounds?: OrbitCameraBounds;
 }
 
+const EPSILON = 1e-6;
+
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
@@ -45,6 +47,9 @@ export class OrbitCameraController {
   private radius: number;
   private polar: number;
   private azimuth: number;
+  private readonly initialRadius: number;
+  private readonly initialPolar: number;
+  private readonly initialAzimuth: number;
 
   constructor(camera: THREE.PerspectiveCamera, options: OrbitCameraOptions = {}) {
     this.camera = camera;
@@ -66,6 +71,9 @@ export class OrbitCameraController {
     this.radius = clamp(spherical.radius, this.minRadius, this.maxRadius);
     this.polar = clamp(spherical.phi, this.minPolarAngle, this.maxPolarAngle);
     this.azimuth = spherical.theta;
+    this.initialRadius = this.radius;
+    this.initialPolar = this.polar;
+    this.initialAzimuth = this.azimuth;
 
     this.apply();
   }
@@ -147,6 +155,43 @@ export class OrbitCameraController {
     }
 
     this.radius = nextRadius;
+    this.apply();
+    return true;
+  }
+
+  /**
+   * Whether the camera still sits at the transform it was constructed with.
+   */
+  isAtDefault(): boolean {
+    const azimuthDelta = Math.abs(
+      THREE.MathUtils.euclideanModulo(
+        this.azimuth - this.initialAzimuth,
+        Math.PI * 2,
+      ),
+    );
+
+    return (
+      Math.abs(this.target.x) <= EPSILON &&
+      Math.abs(this.target.z) <= EPSILON &&
+      Math.abs(this.radius - this.initialRadius) <= EPSILON &&
+      Math.abs(this.polar - this.initialPolar) <= EPSILON &&
+      Math.min(azimuthDelta, Math.PI * 2 - azimuthDelta) <= EPSILON
+    );
+  }
+
+  /**
+   * Restores the transform the camera was constructed with. Returns whether
+   * anything changed.
+   */
+  reset(): boolean {
+    if (this.isAtDefault()) {
+      return false;
+    }
+
+    this.target.set(0, this.targetHeight, 0);
+    this.radius = this.initialRadius;
+    this.polar = this.initialPolar;
+    this.azimuth = this.initialAzimuth;
     this.apply();
     return true;
   }

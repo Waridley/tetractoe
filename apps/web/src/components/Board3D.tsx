@@ -311,11 +311,13 @@ export default function Board3D({
   const hoveredRef = useRef<number | null>(null);
   const focusedRef = useRef<number | null>(null);
   const suppressClickUntilRef = useRef(0);
+  const cameraResetRef = useRef<(() => void) | null>(null);
 
   const [hovered, setHovered] = useState<number | null>(null);
   const [focused, setFocused] = useState<number | null>(null);
   const [rects, setRects] = useState<CellRect[]>([]);
   const [renderError, setRenderError] = useState<string | null>(null);
+  const [cameraMoved, setCameraMoved] = useState(false);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -402,6 +404,7 @@ export default function Board3D({
       if (rectsDirty) {
         rectsDirty = false;
         updateRects();
+        setCameraMoved(!controller.isAtDefault());
       }
     });
 
@@ -662,6 +665,12 @@ export default function Board3D({
     rendererRef.current = renderer;
     sceneRef.current = scene;
     cameraRef.current = camera;
+    cameraResetRef.current = () => {
+      if (controller.reset()) {
+        rectsDirty = true;
+        setCameraMoved(false);
+      }
+    };
 
     return () => {
       resizeObserver.disconnect();
@@ -681,6 +690,7 @@ export default function Board3D({
       rendererRef.current = null;
       sceneRef.current = null;
       cameraRef.current = null;
+      cameraResetRef.current = null;
     };
   }, []);
 
@@ -780,7 +790,8 @@ export default function Board3D({
       <p id="board-3d-camera-hint" className="sr-only">
         Drag with one finger or the left mouse button to rotate. Drag with two fingers or the
         right mouse button to pan. Pinch or scroll to zoom. On touch, continue dragging past
-        the vertical rotation limits to scroll the page.
+        the vertical rotation limits to scroll the page. A reset camera button appears in the
+        bottom right corner whenever the view has been moved.
       </p>
       <div
         className="board-3d-overlay"
@@ -887,6 +898,34 @@ export default function Board3D({
           </div>
         ))}
       </div>
+      {cameraMoved && (
+        <button
+          type="button"
+          className="board-3d-camera-reset"
+          aria-label="Reset camera view"
+          title="Reset camera view"
+          onClick={() => cameraResetRef.current?.()}
+        >
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">
+            <path
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.25"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"
+            />
+            <path
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.25"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              d="M3 3v5h5"
+            />
+          </svg>
+        </button>
+      )}
     </div>
   );
 }

@@ -775,6 +775,34 @@ p {
   bottom: 0.1rem;
 }
 
+.board-3d-camera-reset {
+  position: absolute;
+  right: 0.5rem;
+  bottom: 0.5rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 3rem;
+  min-height: 3rem;
+  padding: 0.35rem;
+  border-color: transparent;
+  border-radius: 0.6rem;
+  background: var(--label-bg);
+  color: var(--label-fg);
+  opacity: 0.8;
+  touch-action: none;
+}
+
+.board-3d-camera-reset:hover {
+  border-color: var(--border);
+  opacity: 1;
+}
+
+.board-3d-camera-reset svg {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
 .board-launch {
   padding: 1rem;
   text-align: center;

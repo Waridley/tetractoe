@@ -157,4 +157,62 @@ describe("OrbitCameraController", () => {
 
     expect(controller.zoom(1)).toBe(false);
   });
+
+  it("reports whether the camera sits at its starting transform", () => {
+    const camera = createCamera();
+    const controller = new OrbitCameraController(camera, {
+      minRadius: 1,
+      maxRadius: 50,
+      minPolarAngle: 0.1,
+      maxPolarAngle: Math.PI / 2,
+    });
+
+    expect(controller.isAtDefault()).toBe(true);
+
+    controller.rotate(120, 40, 500);
+    expect(controller.isAtDefault()).toBe(false);
+
+    controller.rotate(-120, -40, 500);
+    expect(controller.isAtDefault()).toBe(true);
+  });
+
+  it("restores the starting transform on reset", () => {
+    const camera = createCamera();
+    const controller = new OrbitCameraController(camera, {
+      targetHeight: 0.39,
+      bounds: { minX: -2.47, maxX: 2.47, minZ: -2.47, maxZ: 2.47 },
+      minRadius: 1,
+      maxRadius: 50,
+      minPolarAngle: 0.1,
+      maxPolarAngle: Math.PI / 2,
+    });
+    const initialTarget = controller.getTarget();
+    const initialPosition = camera.position.clone();
+
+    controller.rotate(-620, 95, 500);
+    controller.pan(140, -70, 500);
+    controller.zoom(0.6);
+    expect(controller.isAtDefault()).toBe(false);
+
+    expect(controller.reset()).toBe(true);
+
+    expect(controller.isAtDefault()).toBe(true);
+    expect(controller.getTarget().distanceTo(initialTarget)).toBeLessThan(1e-6);
+    expect(camera.position.distanceTo(initialPosition)).toBeLessThan(1e-6);
+    expect(controller.reset()).toBe(false);
+  });
+
+  it("treats a full rotation back to the start as unchanged", () => {
+    const camera = createCamera();
+    const controller = new OrbitCameraController(camera, {
+      minRadius: 1,
+      maxRadius: 50,
+      minPolarAngle: 0.1,
+      maxPolarAngle: Math.PI / 2,
+    });
+
+    // Rotating a full lap wraps the azimuth back onto the starting angle.
+    controller.rotate(500, 0, 500);
+    expect(controller.isAtDefault()).toBe(true);
+  });
 });
