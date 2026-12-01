@@ -6,6 +6,7 @@ import {
   squareName,
   validateTransition,
   winningAttributeValue,
+  winningLineLocation,
   type GameState,
 } from "@tetralattice/rules";
 import {
@@ -211,9 +212,9 @@ export function statusText(
   if (state.status === "won") {
     const winner = state.turn === myIndex ? "You" : peerName;
     const verb = state.turn === myIndex ? "win" : "wins";
-    const line = state.winnerLine?.map(squareName).join(", ") ?? "";
     const attribute = winningAttributeValue(state) ?? state.winnerAttribute;
-    return `Game over. ${winner} ${verb} with a ${attribute} line at ${line}.`;
+    const location = winningLineLocation(state.winnerLine);
+    return `Game over. ${winner} ${verb} with a ${attribute} line${location ? ` ${location}` : ""}.`;
   }
 
   if (state.status === "draw") {

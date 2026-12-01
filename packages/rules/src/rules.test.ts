@@ -9,6 +9,7 @@ import {
   rematchFirstPlayerIndex,
   validateTransition,
   winningAttributeValue,
+  winningLineLocation,
   type GameState,
 } from "./index";
 
@@ -56,6 +57,15 @@ describe("win detection", () => {
     expect(state.winnerLine).toEqual([0, 1, 2, 3]);
     expect(state.winnerAttribute).toBe("size");
     expect(winningAttributeValue(state)).toBe("big");
+    expect(winningLineLocation(state.winnerLine)).toBe("in row A");
+  });
+
+  it("describes rows, columns, and diagonals", () => {
+    expect(winningLineLocation([0, 1, 2, 3])).toBe("in row A");
+    expect(winningLineLocation([0, 4, 8, 12])).toBe("in column 1");
+    expect(winningLineLocation([0, 5, 10, 15])).toBe("on the main diagonal");
+    expect(winningLineLocation([3, 6, 9, 12])).toBe("on the other diagonal");
+    expect(winningLineLocation(null)).toBeNull();
   });
 
   it("returns null for an incomplete line", () => {

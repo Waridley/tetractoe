@@ -123,6 +123,30 @@ export function findWinningLine(board: Array<number | null>): { line: number[]; 
 }
 
 /**
+ * Where the winning line sits on the board, phrased for a sentence, such as
+ * "in row A", "in column 1", or "on the main diagonal".
+ */
+export function winningLineLocation(line: number[] | null): string | null {
+  if (!line || line.length !== 4) {
+    return null;
+  }
+
+  const rows = new Set(line.map((index) => Math.floor(index / 4)));
+  if (rows.size === 1) {
+    return `in row ${String.fromCharCode(65 + [...rows][0])}`;
+  }
+
+  const columns = new Set(line.map((index) => index % 4));
+  if (columns.size === 1) {
+    return `in column ${[...columns][0] + 1}`;
+  }
+
+  return line.includes(0) && line.includes(15)
+    ? "on the main diagonal"
+    : "on the other diagonal";
+}
+
+/**
  * The shared value of the winning line's attribute, such as "big" for a size
  * line or "dark" for a color line.
  */

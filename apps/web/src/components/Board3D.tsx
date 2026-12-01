@@ -808,9 +808,10 @@ export default function Board3D({
                 piece ?? (pendingPlacement === index ? state.currentPiece : null);
               const occupied = piece !== null;
               const canPlace = !occupied && state.currentPiece !== null && !disabled;
+              const winning = state.winnerLine?.includes(index) ?? false;
               const label = `${squareName(index)}, ${
                 displayedPiece !== null ? pieceDescription(displayedPiece) : "empty"
-              }`;
+              }${winning ? ", winning line" : ""}`;
               const rect = rects[index];
               const clipPath = rect
                 ? `polygon(${rect.points
@@ -831,7 +832,7 @@ export default function Board3D({
                 >
                   <button
                     type="button"
-                    className={`cell ${pendingPlacement === index ? "pending" : ""}`}
+                    className={`cell ${pendingPlacement === index ? "pending" : ""} ${winning ? "winning" : ""}`}
                     style={clipPath ? { clipPath } : undefined}
                     aria-label={label}
                     aria-disabled={!canPlace}

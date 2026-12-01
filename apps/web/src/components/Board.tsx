@@ -85,7 +85,8 @@ export function Board({
             const displayedPiece = piece ?? (pendingPlacement === index ? state.currentPiece : null);
             const occupied = piece !== null;
             const canPlace = !occupied && state.currentPiece !== null && !disabled;
-            const label = `${squareName(index)}, ${displayedPiece !== null ? pieceDescription(displayedPiece) : "empty"}`;
+            const winning = state.winnerLine?.includes(index) ?? false;
+            const label = `${squareName(index)}, ${displayedPiece !== null ? pieceDescription(displayedPiece) : "empty"}${winning ? ", winning line" : ""}`;
 
             return (
               <div role="gridcell" key={index} className="board-cell">
@@ -94,7 +95,7 @@ export function Board({
                     cellRefs.current[index] = element;
                   }}
                   type="button"
-                  className={`cell ${pendingPlacement === index ? "pending" : ""}`}
+                  className={`cell ${pendingPlacement === index ? "pending" : ""} ${winning ? "winning" : ""}`}
                   aria-label={label}
                   aria-disabled={!canPlace}
                   data-index={index}

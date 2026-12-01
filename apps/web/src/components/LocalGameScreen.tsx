@@ -6,6 +6,7 @@ import {
   pieceDescription,
   squareName,
   winningAttributeValue,
+  winningLineLocation,
 } from "@tetralattice/rules";
 import type { GameState } from "@tetralattice/rules";
 import { GameView } from "./GameView";
@@ -21,9 +22,9 @@ interface LocalGameScreenProps {
 function localStatus(state: GameState, pendingPlacement: number | null, selectedPiece: number | null): string {
   if (state.status === "won") {
     const winner = state.turn + 1;
-    const line = state.winnerLine?.map(squareName).join(", ") ?? "";
     const attribute = winningAttributeValue(state) ?? state.winnerAttribute;
-    return `Game over. Player ${winner} wins with a ${attribute} line at ${line}.`;
+    const location = winningLineLocation(state.winnerLine);
+    return `Game over. Player ${winner} wins with a ${attribute} line${location ? ` ${location}` : ""}.`;
   }
   if (state.status === "draw") {
     return "Game over. The board is full and no winning line exists — a draw.";
