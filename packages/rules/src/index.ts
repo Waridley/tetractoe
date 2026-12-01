@@ -124,7 +124,7 @@ export function findWinningLine(board: Array<number | null>): { line: number[]; 
 
 /**
  * Where the winning line sits on the board, phrased for a sentence, such as
- * "in row A", "in column 1", or "on the main diagonal".
+ * "in row A", "in column 1", or "on a diagonal".
  */
 export function winningLineLocation(line: number[] | null): string | null {
   if (!line || line.length !== 4) {
@@ -141,9 +141,7 @@ export function winningLineLocation(line: number[] | null): string | null {
     return `in column ${[...columns][0] + 1}`;
   }
 
-  return line.includes(0) && line.includes(15)
-    ? "on the main diagonal"
-    : "on the other diagonal";
+  return "on a diagonal";
 }
 
 /**

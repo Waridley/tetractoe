@@ -63,8 +63,8 @@ describe("win detection", () => {
   it("describes rows, columns, and diagonals", () => {
     expect(winningLineLocation([0, 1, 2, 3])).toBe("in row A");
     expect(winningLineLocation([0, 4, 8, 12])).toBe("in column 1");
-    expect(winningLineLocation([0, 5, 10, 15])).toBe("on the main diagonal");
-    expect(winningLineLocation([3, 6, 9, 12])).toBe("on the other diagonal");
+    expect(winningLineLocation([0, 5, 10, 15])).toBe("on a diagonal");
+    expect(winningLineLocation([3, 6, 9, 12])).toBe("on a diagonal");
     expect(winningLineLocation(null)).toBeNull();
   });
 
