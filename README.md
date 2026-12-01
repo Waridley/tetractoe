@@ -9,7 +9,7 @@ The repository directory is named `quarto`, but the product name is **Tetractoe*
 - 4×4 board and 16 unique pieces with four binary attributes.
 - Opening handoff, placement, handoff, win/draw detection, and forfeit.
 - One open game per player pair; fresh matches and rematches are offered before play.
-- Finished games stay in a review list until the player presses Done or Rematch. Done files the result in the game log without answering a rematch request; Rematch requests a rematch and opens the rematch game. The other player accepts by making a move in that game. The loser of the finished game opens the rematch. Game log entries can be deleted from this device after a confirmation dialog; the relay may retain the encrypted game until its retention window ends.
+- Finished games stay in a review list until the player presses Done or Rematch. Done files the result in the game log without answering a rematch request; Rematch requests a rematch and opens the rematch game. The other player accepts by making a move in that game. The loser of the finished game opens the rematch. A game log entry can be deleted from the game screen using the red Delete button in the toolbar and confirmation dialog; the relay may retain the encrypted game until its retention window ends.
 - Fresh matches can be declined like rematches. Declining opens a dialog with preset pauses from one hour to 30 days, custom durations, a no-pause polite decline, and an indefinite option. The dialog remembers the chosen duration. An indefinite pause blocks the player and moves them to a blocked list with an explicit confirmation and an Unblock action.
 - Local hotseat practice mode.
 - Rules overview and a randomly generated, scripted tutorial reachable from the main menu.

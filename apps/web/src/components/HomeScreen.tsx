@@ -17,13 +17,11 @@ import {
   loadCachedGames,
   loadDeletedGameIds,
   saveCachedGames,
-  saveDeletedGameIds,
   type CachedGame,
   type Contact,
   type StoredIdentity,
 } from "../storage";
 import { StatusIndicator, type StatusIndicatorState } from "./StatusIndicator";
-import { DeleteGameDialog } from "./DeleteGameDialog";
 import { useDelayedFlag } from "../useDelayedFlag";
 import { useInstallPrompt } from "../installPrompt";
 import { resolvePeerNames, type GameWithRemoteName } from "../peerNames";
@@ -130,7 +128,6 @@ export function HomeScreen({
   const [inviteLink, setInviteLink] = useState<string | null>(null);
   const [copyStatus, setCopyStatus] = useState<string | null>(null);
   const [installStatus, setInstallStatus] = useState<string | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<CachedGame | null>(null);
   const { canInstall, installed, promptInstall } = useInstallPrompt();
 
   const refresh = useCallback(async () => {
@@ -415,25 +412,6 @@ export function HomeScreen({
     }
   }
 
-  async function deleteLogGame(summary: CachedGame) {
-    setError(null);
-    const ids = [...deletedGameIdsRef.current, summary.meta.id];
-    const nextGames = gamesRef.current.filter((game) => game.meta.id !== summary.meta.id);
-
-    try {
-      await saveDeletedGameIds(identity.publicKeyId, ids);
-      await saveCachedGames(identity.publicKeyId, nextGames);
-    } catch {
-      setError("Could not save the deletion. The game was not removed.");
-      throw new Error("Could not save the deletion.");
-    }
-
-    deletedGameIdsRef.current = new Set(ids);
-    gamesRef.current = nextGames;
-    setGames(nextGames);
-    setDeleteTarget(null);
-  }
-
   function restrictionNote(pubkey: string): string | null {
     const outgoing = outgoingRestrictions.get(pubkey);
     const incoming = incomingRestrictions.get(pubkey);
@@ -601,7 +579,7 @@ export function HomeScreen({
         ) : (
           <ul className="card-list">
             {logGames.map((summary) => (
-              <li key={summary.meta.id} className="log-card">
+              <li key={summary.meta.id}>
                 <button
                   type="button"
                   className="card"
@@ -613,27 +591,11 @@ export function HomeScreen({
                     Ended {new Date(summary.meta.closedAt ?? summary.meta.updatedAt).toLocaleString()}
                   </span>
                 </button>
-                <button
-                  type="button"
-                  className="danger-button"
-                  aria-label={`Delete game with ${summary.peerName}`}
-                  onClick={() => setDeleteTarget(summary)}
-                >
-                  Delete
-                </button>
               </li>
             ))}
           </ul>
         )}
       </details>
-
-      {deleteTarget && (
-        <DeleteGameDialog
-          peerName={deleteTarget.peerName}
-          onCancel={() => setDeleteTarget(null)}
-          onConfirm={() => void deleteLogGame(deleteTarget)}
-        />
-      )}
 
       <section aria-labelledby="contacts-heading">
         <h2 id="contacts-heading">Contacts</h2>

@@ -2105,7 +2105,10 @@ test("forfeit at any time ends the game and Done files it in the log", async ({ 
   await contextB.close();
 });
 
-test("game log entries can be deleted after confirmation", async ({ browser, page: pageA }) => {
+test("game log entries can be deleted from the game screen after confirmation", async ({
+  browser,
+  page: pageA,
+}) => {
   await openPage(pageA, "/");
   await pageA.getByRole("button", { name: "Create invite link" }).click();
   const inviteLink = await pageA.locator("#invite-link").inputValue();
@@ -2125,9 +2128,15 @@ test("game log entries can be deleted after confirmation", async ({ browser, pag
 
   await pageA.locator(".game-log summary").click();
   await expect(pageA.locator(".game-log .card")).toHaveCount(1);
-  const deleteButton = pageA.getByRole("button", { name: /^Delete game with / });
+  await pageA.locator(".game-log .card").click();
+  await expect(pageA.getByRole("heading", { name: /^Game with / })).toBeVisible();
+
+  const deleteButton = pageA.getByRole("button", { name: "Delete", exact: true });
   await expect(deleteButton).toBeVisible();
   await expect(deleteButton).toHaveClass(/danger-button/);
+  await expect(pageA.getByRole("button", { name: "Done" })).toBeVisible();
+  await expect(pageA.getByRole("button", { name: "Back" })).toBeVisible();
+  await expect(pageA.getByRole("button", { name: "Rematch" })).toBeVisible();
 
   await deleteButton.click();
   const dialog = pageA.getByRole("dialog", { name: /^Delete game with / });
@@ -2136,12 +2145,13 @@ test("game log entries can be deleted after confirmation", async ({ browser, pag
 
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(pageA.locator(".game-log .card")).toHaveCount(1);
+  await expect(pageA.getByRole("heading", { name: /^Game with / })).toBeVisible();
 
   await deleteButton.click();
   await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: "Delete game" }).click();
   await expect(dialog).toHaveCount(0);
+  await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
   await expect(pageA.locator(".game-log .card")).toHaveCount(0);
   await expect(pageA.locator(".game-log summary")).toContainText("Game log (0)");
   await expect(pageA.locator(".game-log")).toContainText("No completed games yet.");

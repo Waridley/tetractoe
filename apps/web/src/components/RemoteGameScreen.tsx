@@ -25,13 +25,18 @@ import {
 import type { GameMeta, MatchStatus, RematchStatus } from "../api";
 import {
   loadCachedGame,
+  loadCachedGames,
+  loadDeletedGameIds,
   saveCachedGame,
+  saveCachedGames,
+  saveDeletedGameIds,
   type CachedGame,
   type Contact,
   type StoredIdentity,
 } from "../storage";
 import { GameView } from "./GameView";
 import { DeclineMatchDialog } from "./DeclineMatchDialog";
+import { DeleteGameDialog } from "./DeleteGameDialog";
 import { NotificationPrompt } from "./NotificationPrompt";
 import type { StatusIndicatorState } from "./StatusIndicator";
 import { Throbber } from "./Throbber";
@@ -93,6 +98,7 @@ export function RemoteGameScreen({
   const [rematch, setRematch] = useState<RematchStatus | null>(null);
   const [match, setMatch] = useState<MatchStatus | null>(null);
   const [declineDialog, setDeclineDialog] = useState<"match" | "rematch" | null>(null);
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const rematchNavigationRef = useRef(false);
 
   const connecting = !relayReady && !offline;
@@ -464,6 +470,35 @@ export function RemoteGameScreen({
     }
   }
 
+  async function deleteGame() {
+    if (!game || busy) {
+      return;
+    }
+
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+
+    try {
+      const [deletedIds, cachedGames] = await Promise.all([
+        loadDeletedGameIds(identity.publicKeyId),
+        loadCachedGames(identity.publicKeyId),
+      ]);
+      const nextIds = deletedIds.includes(game.id) ? deletedIds : [...deletedIds, game.id];
+      await saveDeletedGameIds(identity.publicKeyId, nextIds);
+      await saveCachedGames(
+        identity.publicKeyId,
+        cachedGames.filter((item) => item.meta.id !== game.id),
+      );
+      onBack();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Could not delete the game.");
+      throw caught;
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function openRematchGame(newGameId: string) {
     if (!peerPubkey || !game || !state || !peerDisplayName || rematchNavigationRef.current) {
       return;
@@ -753,6 +788,7 @@ export function RemoteGameScreen({
   const myIndex = playerIndexFor(game, identity.publicKeyId);
   const archived = Boolean(game.closedAt && state.status === "active");
   const activeGame = state.status === "active" && !archived;
+  const inGameLog = Boolean(cachedGameRef.current?.resultAcknowledgedAt) || archived;
   const pendingMatchGame =
     match?.status === "requested" && match.gameId === gameId && activeGame;
   const pendingRematchGame =
@@ -871,6 +907,16 @@ export function RemoteGameScreen({
             Done
           </button>
         )}
+        {inGameLog && (
+          <button
+            type="button"
+            className="danger-button"
+            disabled={busy}
+            onClick={() => setDeleteDialogOpen(true)}
+          >
+            Delete
+          </button>
+        )}
 
         {pendingOfferKind && offerRequestedByPeer && (
           <button
@@ -959,6 +1005,14 @@ export function RemoteGameScreen({
           kind={declineDialog}
           onCancel={() => setDeclineDialog(null)}
           onConfirm={confirmDecline}
+        />
+      )}
+
+      {deleteDialogOpen && (
+        <DeleteGameDialog
+          peerName={peerDisplayName}
+          onCancel={() => setDeleteDialogOpen(false)}
+          onConfirm={deleteGame}
         />
       )}
 
