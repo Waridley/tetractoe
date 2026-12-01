@@ -374,6 +374,43 @@ test("tutorial starts at the top, keeps both move-1 cues in view, and shows firs
   await scaledContext.close();
 });
 
+test("tutorial shows a faded scroll-direction hint after the first two moves", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 420 });
+  await openPage(page, "/");
+  await page.getByRole("button", { name: "Start tutorial" }).click();
+  await page.getByRole("button", { name: "Start", exact: true }).click();
+
+  for (let move = 0; move < 2; move += 1) {
+    const status = (await page.locator(".tutorial-status").textContent()) ?? "";
+    const placeMatch = status.match(/Place (.+?) at ([A-D][1-4])\./);
+    if (!placeMatch) {
+      throw new Error(`No tutorial placement prompt: ${status}`);
+    }
+    await page.getByRole("button", { name: `${placeMatch[2]}, empty` }).click();
+
+    const handoffStatus = (await page.locator(".tutorial-status").textContent()) ?? "";
+    const selectMatch = handoffStatus.match(/Select (.+?) and press/);
+    if (!selectMatch) {
+      throw new Error(`No handoff prompt after placing: ${handoffStatus}`);
+    }
+    await page.getByRole("button", { name: `Select ${selectMatch[1]}` }).click();
+    await page.getByRole("button", { name: `↑Send: ${selectMatch[1]}` }).click();
+  }
+
+  await expect(page.locator(".tutorial-target").first()).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+
+  const hint = page.locator(".tutorial-tooltip-scroll");
+  await expect(hint).toBeVisible();
+  await expect(hint).toContainText("Scroll up");
+  expect(await hint.evaluate((element) => getComputedStyle(element).opacity)).toBe("0.5");
+
+  await page.locator(".tutorial-target").first().scrollIntoViewIfNeeded();
+  await expect(hint).toHaveCount(0);
+});
+
 test("tutorial action ring uses a bright color for each theme", async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem("tetralattice-settings", JSON.stringify({ theme: "light" }));

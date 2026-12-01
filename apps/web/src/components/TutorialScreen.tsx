@@ -26,6 +26,14 @@ interface TutorialScreenProps {
 }
 
 type Stage = "place" | "handoff" | "won";
+type ScrollDirection = "up" | "down" | "left" | "right";
+
+const SCROLL_ARROWS: Record<ScrollDirection, string> = {
+  up: "↑",
+  down: "↓",
+  left: "←",
+  right: "→",
+};
 
 interface TooltipPosition {
   top: number;
@@ -91,6 +99,7 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
   const currentPieceRef = useRef<HTMLDivElement | null>(null);
   const [tooltipPosition, setTooltipPosition] = useState<TooltipPosition | null>(null);
   const [pieceTooltipPosition, setPieceTooltipPosition] = useState<TooltipPosition | null>(null);
+  const [scrollDirection, setScrollDirection] = useState<ScrollDirection | null>(null);
   const lastAutoScrollRef = useRef<string | null>(null);
   const startingRef = useRef(false);
   startingRef.current = starting;
@@ -120,6 +129,7 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
     setSelectedPiece(null);
     setHint(null);
     setOpponentMessage(null);
+    setScrollDirection(null);
   }
 
   function handleStart() {
@@ -344,6 +354,23 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
       );
     };
 
+    const scrollDirectionFor = (
+      element: HTMLElement,
+      rect: DOMRect,
+    ): ScrollDirection | null => {
+      const bounds = visibleBounds(element, 0);
+      const candidates: Array<{ direction: ScrollDirection; amount: number }> = [
+        { direction: "up", amount: bounds.top - rect.top },
+        { direction: "down", amount: rect.bottom - bounds.bottom },
+        { direction: "left", amount: bounds.left - rect.left },
+        { direction: "right", amount: rect.right - bounds.right },
+      ];
+      const best = candidates
+        .filter((candidate) => candidate.amount > 0)
+        .sort((a, b) => b.amount - a.amount)[0];
+      return best?.direction ?? null;
+    };
+
     const overlaps = (
       a: { top: number; left: number; width: number; height: number },
       b: { top: number; left: number; width: number; height: number },
@@ -499,6 +526,7 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
       const target = section.querySelector<HTMLElement>(".tutorial-target");
       let targetRect: DOMRect | null = null;
       let actionBox: { top: number; left: number; width: number; height: number } | null = null;
+      let actionTooltipVisible = false;
 
       if (target) {
         const rect = target.getBoundingClientRect();
@@ -534,6 +562,7 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
         const tipRect = tooltip.getBoundingClientRect();
         if (tipRect.width > 0 && tipRect.height > 0) {
           const next = placeTooltip(targetRect, tipRect, "above");
+          actionTooltipVisible = true;
           actionBox = {
             top: next.top,
             left: next.left,
@@ -577,6 +606,16 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
         }
       } else {
         setPieceTooltipPosition((current) => (current === null ? current : null));
+      }
+
+      if (!started || userMoveIndex < 2 || state.status !== "active") {
+        setScrollDirection((current) => (current === null ? current : null));
+      } else if (!actionTooltipVisible) {
+        const direction =
+          target && targetRect ? scrollDirectionFor(target, targetRect) : null;
+        setScrollDirection((current) => (current === direction ? current : direction));
+      } else {
+        setScrollDirection((current) => (current === null ? current : null));
       }
     };
 
@@ -798,6 +837,16 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
           aria-hidden="true"
         >
           The opponent handed you this piece.
+        </div>
+      )}
+
+      {scrollDirection && (
+        <div
+          className={`tutorial-tooltip tutorial-tooltip-scroll tutorial-tooltip-scroll-${scrollDirection}`}
+          aria-hidden="true"
+        >
+          <span aria-hidden="true">{SCROLL_ARROWS[scrollDirection]}</span> Scroll{" "}
+          {scrollDirection} to see the next action
         </div>
       )}
 
