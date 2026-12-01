@@ -226,6 +226,7 @@ test("interactive tutorial completes a scripted win", async ({ page }) => {
   }
 
   await expect(page.locator(".tutorial-status")).toContainText("Tutorial complete");
+  await expect(page.locator(".tutorial-game > .status")).toContainText("Game over. You won.");
   expect(await runAxe(page)).toEqual([]);
   expect(pageErrors).toEqual([]);
 });
@@ -256,7 +257,8 @@ test("tutorial action ring uses a bright color for each theme", async ({ page })
   await expect(tooltip).toBeVisible();
   expect(await ringColor()).toBe("rgb(224, 0, 140)");
   expect(await tooltipColor()).toBe("rgb(224, 0, 140)");
-  await expect(page.locator(".tutorial-game > .status")).toHaveCount(0);
+  await expect(page.locator(".tutorial-game > .status")).toContainText("Your turn");
+  await expect(page.locator(".tutorial-game > .status")).toContainText("move 1 of 4");
 
   const targetBox = await targetCell.boundingBox();
   const tooltipBox = await tooltip.boundingBox();

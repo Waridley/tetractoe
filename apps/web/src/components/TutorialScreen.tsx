@@ -15,6 +15,7 @@ import { Board } from "./Board";
 import { Tray } from "./Tray";
 import { PieceIcon } from "./PieceIcon";
 import { PieceAttributes } from "./PieceAttributes";
+import { StatusIndicator } from "./StatusIndicator";
 import type { Theme, ViewMode } from "../types";
 
 interface TutorialScreenProps {
@@ -322,10 +323,13 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
         Follow the instructions. You are the second player, so the opponent opens by handing
         you a piece. This tutorial ends with a winning line.
       </p>
-      <p className="muted">
-        {state.status === "won"
-          ? "Tutorial complete."
-          : `Your move ${userMoveIndex + 1} of ${game.playerMoves.length}.`}
+      <p className="status status-text" role="status" aria-live="polite">
+        <StatusIndicator state="none" />
+        <span className="status-copy">
+          {state.status === "won"
+            ? "Game over. You won."
+            : `Your turn · move ${userMoveIndex + 1} of ${game.playerMoves.length}.`}
+        </span>
       </p>
 
       {hint && (
