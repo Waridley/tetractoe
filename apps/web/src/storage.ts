@@ -1,6 +1,7 @@
 import type { Identity } from "@tetractoe/crypto";
 import type { GameState } from "@tetractoe/rules";
 import type { GameMeta } from "./api";
+import { migrateLegacyDatabase } from "./legacy";
 import { saveNotificationGames } from "./notificationStore";
 
 export interface StoredIdentity extends Identity {
@@ -31,6 +32,7 @@ interface GameCache {
 }
 
 const DB_NAME = "tetractoe";
+const LEGACY_DB_NAME = "tetralattice";
 const STORE_NAME = "kv";
 const IDENTITY_KEY = "identity";
 const CONTACTS_KEY = "contacts";
@@ -38,12 +40,8 @@ const GAMES_KEY = "games";
 
 let databasePromise: Promise<IDBDatabase> | null = null;
 
-function openDatabase(): Promise<IDBDatabase> {
-  if (databasePromise) {
-    return databasePromise;
-  }
-
-  databasePromise = new Promise((resolve, reject) => {
+function openCurrentDatabase(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
     const request = indexedDB.open(DB_NAME, 1);
     request.onupgradeneeded = () => {
       const database = request.result;
@@ -54,18 +52,51 @@ function openDatabase(): Promise<IDBDatabase> {
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
   });
-
-  return databasePromise;
 }
 
-async function getValue<T>(key: string): Promise<T | undefined> {
-  const database = await openDatabase();
+function readValueFrom<T>(database: IDBDatabase, key: string): Promise<T | undefined> {
   return new Promise((resolve, reject) => {
     const transaction = database.transaction(STORE_NAME, "readonly");
     const request = transaction.objectStore(STORE_NAME).get(key);
     request.onsuccess = () => resolve(request.result as T | undefined);
     request.onerror = () => reject(request.error);
   });
+}
+
+function openDatabase(): Promise<IDBDatabase> {
+  if (!databasePromise) {
+    databasePromise = (async () => {
+      const database = await openCurrentDatabase();
+      try {
+        const currentIdentity = await readValueFrom<StoredIdentity>(database, IDENTITY_KEY);
+        const cachedGames = await readValueFrom<GameCache>(database, GAMES_KEY);
+        const currentHasGames = Boolean(
+          currentIdentity &&
+            cachedGames?.owner === currentIdentity.publicKeyId &&
+            cachedGames.games.length > 0,
+        );
+        await migrateLegacyDatabase(database, {
+          legacyName: LEGACY_DB_NAME,
+          storeName: STORE_NAME,
+          // A fresh identity created by the renamed build should not hide the
+          // player's real identity. If the new identity already has games,
+          // leave it alone and keep the legacy database for recovery.
+          preferLegacyKeys:
+            currentIdentity && !currentHasGames ? new Set([IDENTITY_KEY]) : undefined,
+        });
+      } catch {
+        // Keep the current data usable even if the legacy copy fails.
+      }
+      return database;
+    })();
+  }
+
+  return databasePromise;
+}
+
+async function getValue<T>(key: string): Promise<T | undefined> {
+  const database = await openDatabase();
+  return readValueFrom<T>(database, key);
 }
 
 async function setValue(key: string, value: unknown): Promise<void> {

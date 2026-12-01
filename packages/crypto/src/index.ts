@@ -18,6 +18,13 @@ export interface MoveEnvelope {
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
+const GAME_KEY_CONTEXT = "tetractoe:v1";
+const GENESIS_CONTEXT = "tetractoe:genesis";
+// Games created before the Tetractoe rename are encrypted with these contexts.
+// Keep them so existing games and invites stay readable.
+const LEGACY_GAME_KEY_CONTEXT = "tetralattice:v1";
+const LEGACY_GENESIS_CONTEXT = "tetralattice:genesis";
+
 function toBase64(bytes: Uint8Array): string {
   let binary = "";
   for (const byte of bytes) {
@@ -131,15 +138,17 @@ export async function deriveGameKey(
   peerPublicJwk: JsonWebKey,
   gameSaltBase64: string,
   gameId: string,
+  legacy = false,
 ): Promise<CryptoKey> {
   const shared = await deriveSharedSecret(privateJwk, peerPublicJwk);
   const hkdfKey = await crypto.subtle.importKey("raw", shared, { name: "HKDF" }, false, ["deriveBits"]);
+  const context = legacy ? LEGACY_GAME_KEY_CONTEXT : GAME_KEY_CONTEXT;
   const bits = await crypto.subtle.deriveBits(
     {
       name: "HKDF",
       hash: "SHA-256",
       salt: fromBase64(gameSaltBase64),
-      info: encoder.encode(`tetractoe:v1:${gameId}`),
+      info: encoder.encode(`${context}:${gameId}`),
     },
     hkdfKey,
     256,
@@ -197,8 +206,9 @@ export async function hashEnvelope(envelope: MoveEnvelope): Promise<string> {
   return sha256Base64(canonicalJson(envelope));
 }
 
-export async function genesisHash(gameId: string): Promise<string> {
-  return sha256Base64(`tetractoe:genesis:${gameId}`);
+export async function genesisHash(gameId: string, legacy = false): Promise<string> {
+  const context = legacy ? LEGACY_GENESIS_CONTEXT : GENESIS_CONTEXT;
+  return sha256Base64(`${context}:${gameId}`);
 }
 
 export async function sha256Base64(text: string): Promise<string> {
