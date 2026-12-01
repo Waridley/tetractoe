@@ -359,16 +359,43 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
       rect: DOMRect,
     ): ScrollDirection | null => {
       const bounds = visibleBounds(element, 0);
-      const candidates: Array<{ direction: ScrollDirection; amount: number }> = [
-        { direction: "up", amount: bounds.top - rect.top },
-        { direction: "down", amount: rect.bottom - bounds.bottom },
+      const verticalCenter = rect.top + rect.height / 2;
+      const middleTop = window.innerHeight / 3;
+      const middleBottom = (window.innerHeight * 2) / 3;
+
+      const allHorizontal: Array<{ direction: ScrollDirection; amount: number }> = [
         { direction: "left", amount: bounds.left - rect.left },
         { direction: "right", amount: rect.right - bounds.right },
       ];
-      const best = candidates
-        .filter((candidate) => candidate.amount > 0)
-        .sort((a, b) => b.amount - a.amount)[0];
-      return best?.direction ?? null;
+      const horizontalCandidates = allHorizontal.filter(
+        (candidate) => candidate.amount > 0,
+      );
+      horizontalCandidates.sort((a, b) => b.amount - a.amount);
+
+      const allVertical: Array<{ direction: ScrollDirection; amount: number }> = [
+        { direction: "up", amount: bounds.top - rect.top },
+        { direction: "down", amount: rect.bottom - bounds.bottom },
+      ];
+      const verticalCandidates = allVertical.filter((candidate) => candidate.amount > 0);
+      verticalCandidates.sort((a, b) => b.amount - a.amount);
+
+      if (verticalCandidates.length === 0) {
+        return horizontalCandidates[0]?.direction ?? null;
+      }
+
+      // Prefer vertical travel until the action is in the middle third of the
+      // viewport. Only then switch to a horizontal hint if the board still
+      // needs to scroll sideways.
+      if (verticalCenter < middleTop) {
+        return "up";
+      }
+      if (verticalCenter > middleBottom) {
+        return "down";
+      }
+      if (horizontalCandidates.length > 0) {
+        return horizontalCandidates[0].direction;
+      }
+      return verticalCandidates[0]?.direction ?? null;
     };
 
     const overlaps = (
@@ -845,8 +872,10 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
           className={`tutorial-tooltip tutorial-tooltip-scroll tutorial-tooltip-scroll-${scrollDirection}`}
           aria-hidden="true"
         >
-          <span aria-hidden="true">{SCROLL_ARROWS[scrollDirection]}</span> Scroll{" "}
-          {scrollDirection} to see the next action
+          <span className="tutorial-tooltip-scroll-text">
+            <span aria-hidden="true">{SCROLL_ARROWS[scrollDirection]}</span> Scroll{" "}
+            {scrollDirection} to see the next action
+          </span>
         </div>
       )}
 

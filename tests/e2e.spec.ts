@@ -405,7 +405,11 @@ test("tutorial shows a faded scroll-direction hint after the first two moves", a
   const hint = page.locator(".tutorial-tooltip-scroll");
   await expect(hint).toBeVisible();
   await expect(hint).toContainText("Scroll up");
-  expect(await hint.evaluate((element) => getComputedStyle(element).opacity)).toBe("0.5");
+  expect(
+    await hint
+      .locator(".tutorial-tooltip-scroll-text")
+      .evaluate((element) => getComputedStyle(element).opacity),
+  ).toBe("0.75");
 
   await page.locator(".tutorial-target").first().scrollIntoViewIfNeeded();
   await expect(hint).toHaveCount(0);
