@@ -31,12 +31,19 @@ interface GameCache {
   savedAt: string;
 }
 
+interface DeletedGameCache {
+  owner: string;
+  ids: string[];
+  savedAt: string;
+}
+
 const DB_NAME = "tetractoe";
 const LEGACY_DB_NAME = "tetralattice";
 const STORE_NAME = "kv";
 const IDENTITY_KEY = "identity";
 const CONTACTS_KEY = "contacts";
 const GAMES_KEY = "games";
+const DELETED_GAMES_KEY = "deletedGames";
 
 let databasePromise: Promise<IDBDatabase> | null = null;
 
@@ -157,6 +164,22 @@ export async function saveCachedGame(owner: string, game: CachedGame): Promise<v
 export async function loadCachedGame(owner: string, gameId: string): Promise<CachedGame | null> {
   const games = await loadCachedGames(owner);
   return games.find((item) => item.meta.id === gameId) ?? null;
+}
+
+export async function loadDeletedGameIds(owner: string): Promise<string[]> {
+  const cache = await getValue<DeletedGameCache>(DELETED_GAMES_KEY);
+  if (!cache || cache.owner !== owner) {
+    return [];
+  }
+  return cache.ids ?? [];
+}
+
+export async function saveDeletedGameIds(owner: string, ids: string[]): Promise<void> {
+  await setValue(DELETED_GAMES_KEY, {
+    owner,
+    ids,
+    savedAt: new Date().toISOString(),
+  });
 }
 
 export async function requestPersistentStorage(): Promise<void> {

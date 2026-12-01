@@ -2105,6 +2105,56 @@ test("forfeit at any time ends the game and Done files it in the log", async ({ 
   await contextB.close();
 });
 
+test("game log entries can be deleted after confirmation", async ({ browser, page: pageA }) => {
+  await openPage(pageA, "/");
+  await pageA.getByRole("button", { name: "Create invite link" }).click();
+  const inviteLink = await pageA.locator("#invite-link").inputValue();
+
+  const contextB = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const pageB = await contextB.newPage();
+  await openPage(pageB, inviteLink);
+  await pageB.getByRole("button", { name: "Accept invite and start game" }).click();
+  await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
+
+  await pageA.reload();
+  await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
+  await pageA.getByRole("button", { name: /^Game with / }).first().click();
+  await pageA.getByRole("button", { name: "Forfeit" }).click();
+  await pageA.getByRole("button", { name: "Done" }).click();
+  await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
+
+  await pageA.locator(".game-log summary").click();
+  await expect(pageA.locator(".game-log .card")).toHaveCount(1);
+  const deleteButton = pageA.getByRole("button", { name: /^Delete game with / });
+  await expect(deleteButton).toBeVisible();
+  await expect(deleteButton).toHaveClass(/danger-button/);
+
+  await deleteButton.click();
+  const dialog = pageA.getByRole("dialog", { name: /^Delete game with / });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText("cannot be undone here");
+
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(pageA.locator(".game-log .card")).toHaveCount(1);
+
+  await deleteButton.click();
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Delete game" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(pageA.locator(".game-log .card")).toHaveCount(0);
+  await expect(pageA.locator(".game-log summary")).toContainText("Game log (0)");
+  await expect(pageA.locator(".game-log")).toContainText("No completed games yet.");
+
+  await pageA.reload();
+  await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
+  await expect(pageA.locator(".game-log summary")).toContainText("Game log (0)");
+  await expect(pageA.locator(".game-log .card")).toHaveCount(0);
+
+  expect(await runAxe(pageA)).toEqual([]);
+  await contextB.close();
+});
+
 test("a move in a rematch game accepts it and the loser opens", async ({ browser, page: pageA }) => {
   await openPage(pageA, "/");
   await pageA.getByRole("button", { name: "Create invite link" }).click();

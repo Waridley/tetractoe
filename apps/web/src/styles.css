@@ -305,7 +305,8 @@ p {
    without moving the slider under the pointer. */
 .scale-dialog,
 .notification-prompt,
-.decline-dialog {
+.decline-dialog,
+.delete-dialog {
   width: min(420px, calc(100vw - 32px));
   max-width: calc(100vw - 32px);
   max-height: calc(100vh - 32px);
@@ -321,20 +322,23 @@ p {
 
 .scale-dialog::backdrop,
 .notification-prompt::backdrop,
-.decline-dialog::backdrop {
+.decline-dialog::backdrop,
+.delete-dialog::backdrop {
   background: rgba(15, 23, 42, 0.6);
 }
 
 .scale-dialog h2,
 .notification-prompt h2,
-.decline-dialog h2 {
+.decline-dialog h2,
+.delete-dialog h2 {
   margin: 0 0 8px;
   font-size: 20px;
 }
 
 .scale-dialog p,
 .notification-prompt p:not(.alert),
-.decline-dialog p {
+.decline-dialog p,
+.delete-dialog p {
   margin: 0 0 16px;
   font-size: 14px;
   color: var(--muted);
@@ -492,6 +496,21 @@ p {
 
 .game-log .card-list {
   margin-top: 0.75rem;
+}
+
+.log-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 0.75rem;
+}
+
+.log-card .card {
+  flex: 1 1 16rem;
+}
+
+.log-card .danger-button {
+  flex: none;
 }
 
 .contact-card {
@@ -1391,7 +1410,8 @@ p {
   margin-bottom: 12px;
 }
 
-.decline-dialog-actions {
+.decline-dialog-actions,
+.delete-dialog-actions {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
@@ -1400,7 +1420,8 @@ p {
 }
 
 .decline-dialog-actions button,
-.decline-dialog-warning button {
+.decline-dialog-warning button,
+.delete-dialog-actions button {
   min-width: 44px;
   min-height: 44px;
   padding: 8px 18px;

@@ -15,12 +15,15 @@ import { loadGameState, loadPeerDisplayName, peerPubkeyFor, playerIndexFor } fro
 import { createInvite, inviteUrl } from "../invite";
 import {
   loadCachedGames,
+  loadDeletedGameIds,
   saveCachedGames,
+  saveDeletedGameIds,
   type CachedGame,
   type Contact,
   type StoredIdentity,
 } from "../storage";
 import { StatusIndicator, type StatusIndicatorState } from "./StatusIndicator";
+import { DeleteGameDialog } from "./DeleteGameDialog";
 import { useDelayedFlag } from "../useDelayedFlag";
 import { useInstallPrompt } from "../installPrompt";
 import { resolvePeerNames, type GameWithRemoteName } from "../peerNames";
@@ -116,6 +119,7 @@ export function HomeScreen({
   const [offers, setOffers] = useState<Record<string, GameOffers>>({});
   const [restrictions, setRestrictions] = useState<MatchRestriction[]>([]);
   const gamesRef = useRef<CachedGame[]>([]);
+  const deletedGameIdsRef = useRef<Set<string>>(new Set());
   const refreshRequestRef = useRef(0);
   const initialRefreshDoneRef = useRef(false);
   const ownerRef = useRef(identity.publicKeyId);
@@ -126,6 +130,7 @@ export function HomeScreen({
   const [inviteLink, setInviteLink] = useState<string | null>(null);
   const [copyStatus, setCopyStatus] = useState<string | null>(null);
   const [installStatus, setInstallStatus] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<CachedGame | null>(null);
   const { canInstall, installed, promptInstall } = useInstallPrompt();
 
   const refresh = useCallback(async () => {
@@ -147,7 +152,9 @@ export function HomeScreen({
         // Restrictions are advisory; game loading should continue without them.
       }
 
-      const metas = await getGames();
+      const metas = (await getGames()).filter(
+        (meta) => !deletedGameIdsRef.current.has(meta.id),
+      );
       const cachedById = new Map(gamesRef.current.map((game) => [game.meta.id, game]));
       const results = await Promise.all(
         metas.map(async (meta) => {
@@ -197,7 +204,7 @@ export function HomeScreen({
       const serverIds = new Set(metas.map((game) => game.id));
       const merged: LoadedGame[] = [...summaries];
       for (const cached of gamesRef.current) {
-        if (summaryIds.has(cached.meta.id)) {
+        if (summaryIds.has(cached.meta.id) || deletedGameIdsRef.current.has(cached.meta.id)) {
           continue;
         }
         const archived = cached.state.status !== "active" || Boolean(cached.meta.closedAt);
@@ -288,13 +295,20 @@ export function HomeScreen({
 
     async function start() {
       try {
-        const cached = await loadCachedGames(identity.publicKeyId);
+        const [cached, deletedIds] = await Promise.all([
+          loadCachedGames(identity.publicKeyId),
+          loadDeletedGameIds(identity.publicKeyId),
+        ]);
         if (cancelled) {
           return;
         }
-        gamesRef.current = cached;
-        setGames(cached);
-        if (cached.length > 0) {
+        deletedGameIdsRef.current = new Set(deletedIds);
+        const visibleCached = cached.filter(
+          (game) => !deletedGameIdsRef.current.has(game.meta.id),
+        );
+        gamesRef.current = visibleCached;
+        setGames(visibleCached);
+        if (visibleCached.length > 0) {
           setLoading(false);
         }
       } catch {
@@ -370,6 +384,7 @@ export function HomeScreen({
   }
   const visibleGames = games.filter(
     (summary) =>
+      !deletedGameIdsRef.current.has(summary.meta.id) &&
       !(canceledOfferGames.has(summary.meta.id) && summary.meta.lastSeq === 0),
   );
 
@@ -398,6 +413,25 @@ export function HomeScreen({
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not unblock this player.");
     }
+  }
+
+  async function deleteLogGame(summary: CachedGame) {
+    setError(null);
+    const ids = [...deletedGameIdsRef.current, summary.meta.id];
+    const nextGames = gamesRef.current.filter((game) => game.meta.id !== summary.meta.id);
+
+    try {
+      await saveDeletedGameIds(identity.publicKeyId, ids);
+      await saveCachedGames(identity.publicKeyId, nextGames);
+    } catch {
+      setError("Could not save the deletion. The game was not removed.");
+      throw new Error("Could not save the deletion.");
+    }
+
+    deletedGameIdsRef.current = new Set(ids);
+    gamesRef.current = nextGames;
+    setGames(nextGames);
+    setDeleteTarget(null);
   }
 
   function restrictionNote(pubkey: string): string | null {
@@ -567,7 +601,7 @@ export function HomeScreen({
         ) : (
           <ul className="card-list">
             {logGames.map((summary) => (
-              <li key={summary.meta.id}>
+              <li key={summary.meta.id} className="log-card">
                 <button
                   type="button"
                   className="card"
@@ -579,11 +613,27 @@ export function HomeScreen({
                     Ended {new Date(summary.meta.closedAt ?? summary.meta.updatedAt).toLocaleString()}
                   </span>
                 </button>
+                <button
+                  type="button"
+                  className="danger-button"
+                  aria-label={`Delete game with ${summary.peerName}`}
+                  onClick={() => setDeleteTarget(summary)}
+                >
+                  Delete
+                </button>
               </li>
             ))}
           </ul>
         )}
       </details>
+
+      {deleteTarget && (
+        <DeleteGameDialog
+          peerName={deleteTarget.peerName}
+          onCancel={() => setDeleteTarget(null)}
+          onConfirm={() => void deleteLogGame(deleteTarget)}
+        />
+      )}
 
       <section aria-labelledby="contacts-heading">
         <h2 id="contacts-heading">Contacts</h2>
