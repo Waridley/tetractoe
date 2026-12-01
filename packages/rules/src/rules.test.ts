@@ -8,6 +8,7 @@ import {
   pieceDescription,
   rematchFirstPlayerIndex,
   validateTransition,
+  winningAttributeValue,
   type GameState,
 } from "./index";
 
@@ -54,6 +55,7 @@ describe("win detection", () => {
     expect(state.status).toBe("won");
     expect(state.winnerLine).toEqual([0, 1, 2, 3]);
     expect(state.winnerAttribute).toBe("size");
+    expect(winningAttributeValue(state)).toBe("big");
   });
 
   it("returns null for an incomplete line", () => {

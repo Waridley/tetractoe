@@ -62,9 +62,13 @@ export function pieceAttribute(id: number, attribute: Attribute): boolean {
   return ((id >> ATTRIBUTE_BITS[attribute]) & 1) === 1;
 }
 
+export function pieceAttributeValue(id: number, attribute: Attribute): string {
+  return ATTRIBUTE_VALUES[attribute][pieceAttribute(id, attribute) ? 1 : 0];
+}
+
 export function pieceDescription(id: number): string {
   validatePiece(id);
-  return ATTRIBUTES.map((attribute) => ATTRIBUTE_VALUES[attribute][pieceAttribute(id, attribute) ? 1 : 0]).join(" ");
+  return ATTRIBUTES.map((attribute) => pieceAttributeValue(id, attribute)).join(" ");
 }
 
 export function createInitialState(seq = 0): GameState {
@@ -116,6 +120,23 @@ export function findWinningLine(board: Array<number | null>): { line: number[]; 
     }
   }
   return null;
+}
+
+/**
+ * The shared value of the winning line's attribute, such as "big" for a size
+ * line or "dark" for a color line.
+ */
+export function winningAttributeValue(state: GameState): string | null {
+  const line = state.winnerLine;
+  const attribute = state.winnerAttribute;
+  if (!line || !attribute) {
+    return null;
+  }
+  const piece = state.board[line[0]];
+  if (piece === null || piece === undefined) {
+    return null;
+  }
+  return pieceAttributeValue(piece, attribute);
 }
 
 /**

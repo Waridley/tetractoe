@@ -1231,7 +1231,7 @@ test("local practice detects a winning line", async ({ page }) => {
   await selectAndHand(page, "dark big triangle hollow");
   await page.getByRole("button", { name: "D1, empty" }).click();
 
-  await expect(page.locator(".status")).toContainText("Player 1 wins with a size line");
+  await expect(page.locator(".status")).toContainText("Player 1 wins with a big line");
 });
 
 test("piece pool is a board-sized 4x4 grid with used pieces disabled", async ({ page }) => {
@@ -2250,11 +2250,11 @@ test("full asynchronous game reaches a winning line", async ({ browser, page: pa
   await expect(pageB.locator(".status")).toContainText("Your turn");
   await pageB.getByRole("button", { name: "D1, empty" }).click();
 
-  await expect(pageB.locator(".status")).toContainText("You win with a color line at A1, B1, C1, D1");
+  await expect(pageB.locator(".status")).toContainText("You win with a dark line at A1, B1, C1, D1");
   await expect(pageB.getByRole("button", { name: "Rematch" })).toBeVisible();
 
   await pageA.getByRole("button", { name: "Refresh" }).click();
-  await expect(pageA.locator(".status")).toContainText("wins with a color line at A1, B1, C1, D1");
+  await expect(pageA.locator(".status")).toContainText("wins with a dark line at A1, B1, C1, D1");
   await expect(pageA.getByRole("button", { name: "Done" })).toBeVisible();
 
   await pageA.getByRole("button", { name: "Done" }).click();

@@ -1,5 +1,12 @@
 import { useState } from "react";
-import { applyMove, createInitialState, findWinningLine, pieceDescription, squareName } from "@tetralattice/rules";
+import {
+  applyMove,
+  createInitialState,
+  findWinningLine,
+  pieceDescription,
+  squareName,
+  winningAttributeValue,
+} from "@tetralattice/rules";
 import type { GameState } from "@tetralattice/rules";
 import { GameView } from "./GameView";
 import type { Theme, ViewMode } from "../types";
@@ -15,7 +22,8 @@ function localStatus(state: GameState, pendingPlacement: number | null, selected
   if (state.status === "won") {
     const winner = state.turn + 1;
     const line = state.winnerLine?.map(squareName).join(", ") ?? "";
-    return `Game over. Player ${winner} wins with a ${state.winnerAttribute} line at ${line}.`;
+    const attribute = winningAttributeValue(state) ?? state.winnerAttribute;
+    return `Game over. Player ${winner} wins with a ${attribute} line at ${line}.`;
   }
   if (state.status === "draw") {
     return "Game over. The board is full and no winning line exists — a draw.";

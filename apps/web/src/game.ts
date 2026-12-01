@@ -5,6 +5,7 @@ import {
   rematchFirstPlayerIndex,
   squareName,
   validateTransition,
+  winningAttributeValue,
   type GameState,
 } from "@tetralattice/rules";
 import {
@@ -211,7 +212,8 @@ export function statusText(
     const winner = state.turn === myIndex ? "You" : peerName;
     const verb = state.turn === myIndex ? "win" : "wins";
     const line = state.winnerLine?.map(squareName).join(", ") ?? "";
-    return `Game over. ${winner} ${verb} with a ${state.winnerAttribute} line at ${line}.`;
+    const attribute = winningAttributeValue(state) ?? state.winnerAttribute;
+    return `Game over. ${winner} ${verb} with a ${attribute} line at ${line}.`;
   }
 
   if (state.status === "draw") {
