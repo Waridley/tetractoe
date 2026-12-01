@@ -32,6 +32,7 @@ import { LocalGameScreen } from "./components/LocalGameScreen";
 import { RemoteGameScreen } from "./components/RemoteGameScreen";
 import { JoinScreen } from "./components/JoinScreen";
 import { OnboardingScreen } from "./components/OnboardingScreen";
+import { RulesOverviewScreen } from "./components/RulesOverviewScreen";
 import { TutorialScreen } from "./components/TutorialScreen";
 import { DisplaySettingsControls } from "./components/DisplaySettingsControls";
 import { NotificationSettings } from "./components/NotificationSettings";
@@ -41,6 +42,7 @@ import type { DisplaySettings } from "./types";
 type Screen =
   | { type: "home" }
   | { type: "practice" }
+  | { type: "rules" }
   | { type: "tutorial" }
   | { type: "game"; gameId: string; peerName: string }
   | { type: "join"; invite: VerifiedInvite; raw: Invite };
@@ -58,6 +60,7 @@ function isScreen(value: unknown): value is Screen {
   if (
     candidate.type === "home" ||
     candidate.type === "practice" ||
+    candidate.type === "rules" ||
     candidate.type === "tutorial"
   ) {
     return true;
@@ -843,6 +846,7 @@ export default function App() {
             onOpenGame={(gameId, peerName) => navigate({ type: "game", gameId, peerName })}
             onCreateGame={(contact) => void createGameWith(contact)}
             onPractice={() => navigate({ type: "practice" })}
+            onRulesOverview={() => navigate({ type: "rules" })}
             onTutorial={() => navigate({ type: "tutorial" })}
             onRetryConnection={() => void retryConnection()}
             onRelayUnavailable={markRelayUnavailable}
@@ -858,7 +862,16 @@ export default function App() {
         />
       )}
 
-      {screen.type === "tutorial" && <TutorialScreen onBack={goHome} />}
+      {screen.type === "rules" && <RulesOverviewScreen onBack={goHome} />}
+
+      {screen.type === "tutorial" && (
+        <TutorialScreen
+          viewMode={settings.viewMode}
+          theme={settings.theme}
+          showLabels={settings.showLabels}
+          onBack={goHome}
+        />
+      )}
 
       {screen.type === "game" && (
         <RemoteGameScreen

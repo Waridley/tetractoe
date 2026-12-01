@@ -1,105 +1,327 @@
-import { pieceDescription } from "@tetralattice/rules";
+import { useState } from "react";
+import {
+  applyMove,
+  createInitialState,
+  describeBoard,
+  findWinningLine,
+  pieceDescription,
+  squareName,
+  winningAttributeValue,
+  winningLineLocation,
+  type GameState,
+} from "@tetralattice/rules";
+import { generateTutorialGame, type TutorialGame } from "../tutorialGame";
+import { Board } from "./Board";
+import { Tray } from "./Tray";
 import { PieceIcon } from "./PieceIcon";
+import { PieceAttributes } from "./PieceAttributes";
+import type { Theme, ViewMode } from "../types";
 
 interface TutorialScreenProps {
+  viewMode: ViewMode;
+  theme: Theme;
+  showLabels: boolean;
   onBack: () => void;
 }
 
-const EXAMPLE_PIECES = [0, 3, 4, 8];
-const WINNING_LINE = [2, 11, 6, 15];
+type Stage = "place" | "handoff" | "won";
 
-export function TutorialScreen({ onBack }: TutorialScreenProps) {
+function tutorialStatus(
+  game: TutorialGame,
+  state: GameState,
+  stage: Stage,
+  userMoveIndex: number,
+  pendingPlacement: number | null,
+  opponentMessage: string | null,
+): string {
+  if (state.status === "won") {
+    const location = winningLineLocation(state.winnerLine) ?? "on the board";
+    return `Tutorial complete. You win with a shared ${state.winnerAttribute} line (${winningAttributeValue(state)}) ${location}.`;
+  }
+
+  const expected = game.playerMoves[userMoveIndex];
+  if (!expected) {
+    return "";
+  }
+
+  if (stage === "handoff") {
+    if (expected.handoff === null || state.currentPiece === null || pendingPlacement === null) {
+      return "";
+    }
+    return `Placed ${pieceDescription(state.currentPiece)} at ${squareName(pendingPlacement)}. Select ${pieceDescription(expected.handoff)} and press the ↑Send button to hand it to the opponent.`;
+  }
+
+  const current = state.currentPiece;
+  const instruction =
+    current !== null ? `Place ${pieceDescription(current)} at ${squareName(expected.place)}.` : "";
+
+  if (opponentMessage) {
+    return `${opponentMessage} ${instruction}`;
+  }
+
+  return current !== null
+    ? `Opponent opened by handing you ${pieceDescription(current)}. ${instruction}`
+    : instruction;
+}
+
+export function TutorialScreen({ viewMode, theme, showLabels, onBack }: TutorialScreenProps) {
+  const [game, setGame] = useState<TutorialGame>(() => generateTutorialGame());
+  const [state, setState] = useState<GameState>(() =>
+    applyMove(createInitialState(), game.opening),
+  );
+  const [userMoveIndex, setUserMoveIndex] = useState(0);
+  const [stage, setStage] = useState<Stage>("place");
+  const [pendingPlacement, setPendingPlacement] = useState<number | null>(null);
+  const [selectedPiece, setSelectedPiece] = useState<number | null>(null);
+  const [hint, setHint] = useState<string | null>(null);
+  const [opponentMessage, setOpponentMessage] = useState<string | null>(null);
+
+  const expectedMove = game.playerMoves[userMoveIndex];
+  const expectedHandoff = stage === "handoff" ? expectedMove?.handoff ?? null : null;
+  const trayDisabled = stage !== "handoff" || state.status !== "active";
+  const sendDisabled = trayDisabled || selectedPiece === null;
+
+  function restart() {
+    const nextGame = generateTutorialGame();
+    setGame(nextGame);
+    setState(applyMove(createInitialState(), nextGame.opening));
+    setUserMoveIndex(0);
+    setStage("place");
+    setPendingPlacement(null);
+    setSelectedPiece(null);
+    setHint(null);
+    setOpponentMessage(null);
+  }
+
+  function handlePlace(index: number) {
+    if (stage !== "place" || state.status !== "active" || state.currentPiece === null) {
+      return;
+    }
+
+    if (!expectedMove || index !== expectedMove.place) {
+      setHint(
+        expectedMove
+          ? `This tutorial places the piece at ${squareName(expectedMove.place)}.`
+          : "This tutorial has no placement for this turn.",
+      );
+      return;
+    }
+
+    const afterPlacement = [...state.board];
+    afterPlacement[index] = state.currentPiece;
+    const winner = findWinningLine(afterPlacement);
+
+    if (winner) {
+      const next = applyMove(state, { place: index, handoff: null });
+      setState(next);
+      setStage("won");
+      setPendingPlacement(null);
+      setSelectedPiece(null);
+      setHint(null);
+      return;
+    }
+
+    setPendingPlacement(index);
+    setStage("handoff");
+    setSelectedPiece(null);
+    setHint(null);
+  }
+
+  function handleSelect(piece: number) {
+    if (stage !== "handoff" || state.status !== "active") {
+      return;
+    }
+
+    if (!expectedMove || expectedMove.handoff === null) {
+      return;
+    }
+
+    if (piece !== expectedMove.handoff) {
+      setHint(`Select ${pieceDescription(expectedMove.handoff)} to hand to the opponent.`);
+      return;
+    }
+
+    setSelectedPiece(piece);
+    setHint(null);
+  }
+
+  function handleSubmit() {
+    if (
+      stage !== "handoff" ||
+      state.status !== "active" ||
+      pendingPlacement === null ||
+      selectedPiece === null ||
+      !expectedMove ||
+      expectedMove.handoff === null
+    ) {
+      return;
+    }
+
+    if (selectedPiece !== expectedMove.handoff) {
+      setHint(`Select ${pieceDescription(expectedMove.handoff)} to hand to the opponent.`);
+      return;
+    }
+
+    try {
+      const afterUser = applyMove(state, {
+        place: pendingPlacement,
+        handoff: selectedPiece,
+      });
+      const placedPiece = afterUser.currentPiece;
+      const opponentMove = game.opponentMoves[userMoveIndex];
+
+      if (!opponentMove) {
+        setState(afterUser);
+        setStage("won");
+        return;
+      }
+
+      const opponentHandoff = opponentMove.handoff;
+      if (opponentHandoff === null) {
+        throw new Error("Tutorial opponent move is missing a handoff.");
+      }
+
+      const afterOpponent = applyMove(afterUser, {
+        place: opponentMove.place,
+        handoff: opponentHandoff,
+      });
+
+      setState(afterOpponent);
+      setUserMoveIndex((current) => current + 1);
+      setStage("place");
+      setPendingPlacement(null);
+      setSelectedPiece(null);
+      setHint(null);
+      setOpponentMessage(
+        placedPiece !== null
+          ? `Opponent placed ${pieceDescription(placedPiece)} at ${squareName(opponentMove.place)} and handed you ${pieceDescription(opponentHandoff)}.`
+          : `Opponent handed you ${pieceDescription(opponentHandoff)}.`,
+      );
+    } catch (error) {
+      setHint(error instanceof Error ? error.message : "That move is not legal.");
+    }
+  }
+
+  const status = tutorialStatus(
+    game,
+    state,
+    stage,
+    userMoveIndex,
+    pendingPlacement,
+    opponentMessage,
+  );
+
   return (
-    <section className="join-card tutorial-card" aria-labelledby="tutorial-heading">
-      <h2 id="tutorial-heading">How to play</h2>
-      <p>
-        Tetralattice is a four-in-a-line strategy game for two players. The board is a 4×4
-        grid, and each of the 16 pieces is unique. You place the piece your opponent handed
-        you, then choose the next piece to hand back.
+    <section className="game tutorial-game" aria-labelledby="tutorial-heading">
+      <h2 id="tutorial-heading">Scripted tutorial</h2>
+      <p className="muted">
+        Follow the instructions. You are the second player, so the opponent opens by handing
+        you a piece. This tutorial ends with a winning line.
+      </p>
+      <p className="muted">
+        {state.status === "won"
+          ? "Tutorial complete."
+          : `Your move ${userMoveIndex + 1} of ${game.playerMoves.length}.`}
       </p>
 
-      <ol className="tutorial-steps">
-        <li>
-          <h3>The pieces</h3>
-          <p>
-            Every piece has four binary attributes: color (light or dark), size (small or
-            big), shape (round or triangle), and fill (hollow or solid). All 16 possible
-            combinations appear exactly once.
-          </p>
-          <ul className="tutorial-piece-list">
-            {EXAMPLE_PIECES.map((piece) => (
-              <li key={piece}>
-                <PieceIcon piece={piece} size="1.75rem" />
-                <span>{pieceDescription(piece)}</span>
-              </li>
-            ))}
-          </ul>
-        </li>
+      {hint && (
+        <p className="alert" role="alert">
+          {hint}
+        </p>
+      )}
 
-        <li>
-          <h3>The opening move</h3>
-          <p>
-            The first player does not place a piece. They choose one of the 16 pieces and
-            hand it to the second player. The second player then places that piece on any
-            empty square.
-          </p>
-        </li>
+      <p className="status status-text tutorial-status" role="status" aria-live="polite">
+        <span className="status-copy">{status}</span>
+      </p>
 
-        <li>
-          <h3>Every turn after that</h3>
-          <p>
-            On your turn, place the piece you were handed on an empty square, then select one
-            of the remaining pieces and hand it to your opponent. Placement and handoff happen
-            together when you press the send button. You cannot take back a move once it is sent.
-          </p>
-        </li>
+      <div className="game-layout">
+        <div className="board-wrap">
+          <Board
+            state={state}
+            viewMode={viewMode}
+            theme={theme}
+            onPlace={handlePlace}
+            disabled={stage !== "place" || state.status !== "active"}
+            pendingPlacement={pendingPlacement}
+            showLabels={showLabels}
+          />
+        </div>
 
-        <li>
-          <h3>Winning</h3>
-          <p>
-            You win when four pieces in a row, column, or diagonal share at least one attribute.
-            There are ten winning lines: four rows, four columns, and two diagonals. A line can
-            share more than one attribute, but only one shared attribute is needed.
-          </p>
-          <p>
-            In the example below, all four pieces are big, so this row is a winning line on size
-            even though the pieces differ in color, shape, and fill.
-          </p>
-          <div className="tutorial-line" aria-hidden="true">
-            {WINNING_LINE.map((piece) => (
-              <div className="tutorial-line-piece" key={piece}>
-                <PieceIcon piece={piece} size="2rem" />
-                <span className="tutorial-line-label">{pieceDescription(piece)}</span>
+        <div className="side-panel">
+          <h3>
+            {state.status === "won"
+              ? "Tutorial complete"
+              : stage === "handoff"
+                ? "Placed piece"
+                : "Current piece to place"}
+          </h3>
+          {state.currentPiece !== null ? (
+            <div className="current-piece">
+              <PieceIcon piece={state.currentPiece} size="3rem" />
+              <PieceAttributes piece={state.currentPiece} />
+            </div>
+          ) : (
+            <p>{state.status === "won" ? "You completed the winning line." : "No piece on the table yet."}</p>
+          )}
+
+          <h3>{stage === "handoff" ? "Select a piece to hand over" : "Piece pool"}</h3>
+          <div className="handoff-row">
+            <button
+              type="button"
+              className="handoff-button"
+              disabled={sendDisabled}
+              aria-label={
+                selectedPiece !== null
+                  ? `↑Send: ${pieceDescription(selectedPiece)}`
+                  : "↑Send: selected piece"
+              }
+              onClick={handleSubmit}
+            >
+              ↑Send:
+            </button>
+            {selectedPiece !== null && (
+              <div className="piece-tooltip" role="status" aria-live="polite">
+                <PieceAttributes piece={selectedPiece} />
               </div>
-            ))}
+            )}
           </div>
-        </li>
 
-        <li>
-          <h3>Draws and forfeits</h3>
-          <p>
-            If all 16 squares are filled and no winning line exists, the game is a draw. Either
-            player can also forfeit while the game is active. A forfeit ends the game and counts
-            as a loss for the player who forfeits.
-          </p>
-        </li>
+          <Tray
+            remaining={state.remaining}
+            selected={selectedPiece}
+            onSelect={handleSelect}
+            disabled={trayDisabled}
+            label={
+              expectedHandoff !== null
+                ? `Piece pool; select ${pieceDescription(expectedHandoff)} to hand over`
+                : "Piece pool"
+            }
+          />
 
-        <li>
-          <h3>Play asynchronously</h3>
-          <p>
-            You do not need to be online at the same time as your opponent. Games are stored and
-            synced when you return. The main menu shows whose turn it is, and optional move
-            notifications can alert you when your opponent plays. After a game ends, the loser
-            opens the rematch so the winner does not keep the first-move advantage.
-          </p>
-        </li>
-      </ol>
+          {stage === "handoff" && pendingPlacement !== null && expectedHandoff !== null && (
+            <p className="hint">
+              Select {pieceDescription(expectedHandoff)} in the pool, then press ↑Send.
+            </p>
+          )}
+          {stage === "place" && state.status === "active" && (
+            <p className="hint">Place the piece on the square named in the instructions.</p>
+          )}
+        </div>
+      </div>
 
       <div className="toolbar tutorial-actions">
         <button type="button" className="secondary" onClick={onBack}>
           Back
         </button>
+        <button type="button" className="secondary" onClick={restart}>
+          New tutorial game
+        </button>
       </div>
+
+      <details className="board-description">
+        <summary>Describe board as text</summary>
+        <pre>{describeBoard(state)}</pre>
+      </details>
     </section>
   );
 }

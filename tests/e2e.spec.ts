@@ -159,12 +159,12 @@ test("home loads and scaling works", async ({ page }) => {
   expect(pageErrors).toEqual([]);
 });
 
-test("tutorial is reachable from the main menu and has no WCAG violations", async ({ page }) => {
+test("rules overview is reachable from the main menu and has no WCAG violations", async ({ page }) => {
   await openPage(page, "/");
   await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
 
-  await page.getByRole("button", { name: "Open tutorial" }).click();
-  await expect(page.getByRole("heading", { name: "How to play" })).toBeVisible();
+  await page.getByRole("button", { name: "Open rules overview" }).click();
+  await expect(page.getByRole("heading", { name: "Rules overview" })).toBeVisible();
   await expect(page.getByText("There are ten winning lines")).toBeVisible();
   await expect(page.getByText("all four pieces are big")).toBeVisible();
 
@@ -172,6 +172,51 @@ test("tutorial is reachable from the main menu and has no WCAG violations", asyn
 
   await page.getByRole("button", { name: "Back" }).click();
   await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
+});
+
+test("interactive tutorial completes a scripted win", async ({ page }) => {
+  const pageErrors: string[] = [];
+  page.on("pageerror", (error) => pageErrors.push(error.message));
+
+  await openPage(page, "/");
+  await page.getByRole("button", { name: "Start tutorial" }).click();
+  await expect(page.getByRole("heading", { name: "Scripted tutorial" })).toBeVisible();
+  expect(await runAxe(page)).toEqual([]);
+
+  for (let step = 0; step < 8; step += 1) {
+    const status = await page.locator(".tutorial-status").innerText();
+    if (status.includes("Tutorial complete")) {
+      break;
+    }
+
+    const placeMatch = status.match(/Place (.+?) at ([A-D][1-4])\./);
+    if (placeMatch) {
+      const [, , square] = placeMatch;
+      await page.getByRole("button", { name: `${square}, empty` }).click();
+
+      const handoffStatus = await page.locator(".tutorial-status").innerText();
+      if (handoffStatus.includes("Tutorial complete")) {
+        break;
+      }
+
+      await expect(page.locator(".tutorial-status")).toContainText("Select");
+      const selectMatch = handoffStatus.match(/Select (.+?) and press/);
+      if (!selectMatch) {
+        throw new Error(`No handoff prompt after placing: ${handoffStatus}`);
+      }
+
+      const handoffDescription = selectMatch[1];
+      await page.getByRole("button", { name: `Select ${handoffDescription}` }).click();
+      await page.getByRole("button", { name: `↑Send: ${handoffDescription}` }).click();
+      continue;
+    }
+
+    throw new Error(`Unrecognized tutorial status: ${status}`);
+  }
+
+  await expect(page.locator(".tutorial-status")).toContainText("Tutorial complete");
+  expect(await runAxe(page)).toEqual([]);
+  expect(pageErrors).toEqual([]);
 });
 
 test("interface scale dialog stays fixed while the page rescales", async ({ page }) => {

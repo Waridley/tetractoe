@@ -12,7 +12,7 @@ The repository directory is named `quarto`, but the product name is **Tetralatti
 - Finished games stay in a review list until the player presses Done or Rematch. Done files the result in the game log without answering a rematch request; Rematch requests a rematch and opens the rematch game. The other player accepts by making a move in that game. The loser of the finished game opens the rematch.
 - Fresh matches can be declined like rematches. Declining opens a dialog with preset pauses from one hour to 30 days, custom durations, a no-pause polite decline, and an indefinite option. The dialog remembers the chosen duration. An indefinite pause blocks the player and moves them to a blocked list with an explicit confirmation and an Unblock action.
 - Local hotseat practice mode.
-- Rules tutorial reachable from the main menu.
+- Rules overview and a randomly generated, scripted tutorial reachable from the main menu.
 - Accessible top-down board and optional lazy-loaded WebGL 3D view.
 - Client-held P-256 identity; signed auth; signed invite links.
 - End-to-end encrypted game state; the relay cannot read the board.
