@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import {
   applyMove,
   createInitialState,
@@ -97,6 +97,9 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
   const [tooltipPosition, setTooltipPosition] = useState<TooltipPosition | null>(null);
   const [pieceTooltipPosition, setPieceTooltipPosition] = useState<TooltipPosition | null>(null);
   const [scrollDirection, setScrollDirection] = useState<ScrollDirection | null>(null);
+  const [finePointer, setFinePointer] = useState(() =>
+    window.matchMedia("(hover: hover) and (pointer: fine)").matches,
+  );
   const lastAutoScrollRef = useRef<string | null>(null);
   const startingRef = useRef(false);
   startingRef.current = starting;
@@ -111,6 +114,19 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
   const trayDisabled = !started || stage !== "handoff" || state.status !== "active";
   const sendDisabled = trayDisabled || selectedPiece === null;
   const highlightStart = !started && state.status === "active";
+
+  useEffect(() => {
+    const handlePointerDown = (event: PointerEvent) => {
+      if (event.pointerType === "mouse") {
+        setFinePointer(true);
+      } else if (event.pointerType === "touch" || event.pointerType === "pen") {
+        setFinePointer(false);
+      }
+    };
+
+    window.addEventListener("pointerdown", handlePointerDown, { passive: true });
+    return () => window.removeEventListener("pointerdown", handlePointerDown);
+  }, []);
 
   function restart() {
     lastAutoScrollRef.current = null;
@@ -871,7 +887,10 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
         >
           <span className="tutorial-tooltip-scroll-text">
             <span aria-hidden="true">{SCROLL_ARROWS[scrollDirection]}</span>{" "}
-            {scrollHintText(scrollDirection, viewMode)}
+            {scrollHintText(scrollDirection, viewMode, {
+              placing,
+              finePointer,
+            })}
           </span>
         </div>
       )}

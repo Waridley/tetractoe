@@ -9,9 +9,20 @@ export const SCROLL_ARROWS: Record<ScrollDirection, string> = {
   right: "→",
 };
 
-export function scrollHintText(direction: ScrollDirection, viewMode: ViewMode): string {
-  if (viewMode === "3d" && (direction === "left" || direction === "right")) {
-    return "Use 2 fingers to pan or 1 finger to rotate";
+interface ScrollHintOptions {
+  placing: boolean;
+  finePointer: boolean;
+}
+
+export function scrollHintText(
+  direction: ScrollDirection,
+  viewMode: ViewMode,
+  { placing, finePointer }: ScrollHintOptions,
+): string {
+  if (viewMode === "3d" && placing && (direction === "left" || direction === "right")) {
+    return finePointer
+      ? "Right-click drag to pan or left-click drag to rotate"
+      : "Use 2 fingers to pan or 1 finger to rotate";
   }
   return `Scroll ${direction} to see the next action`;
 }
