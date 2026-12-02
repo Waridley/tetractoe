@@ -202,20 +202,6 @@ export function ContactScreen({
   return (
     <div>
       <section className="join-card" aria-labelledby="contact-heading">
-        <h2 id="contact-heading">Contact: {contact.name}</h2>
-        <p className="fingerprint">Key fingerprint: {contact.fingerprint || "unknown"}</p>
-        <p className="muted">
-          Contact details are stored on this device. Games are end-to-end encrypted and relayed
-          without exposing the game state to the relay.
-        </p>
-
-        {offline && (
-          <p className="notice" role="status">
-            The relay is unreachable. This screen is showing saved game information from this
-            device.
-          </p>
-        )}
-
         <div className="toolbar">
           <button type="button" className="secondary" onClick={onBack}>
             Back
@@ -230,6 +216,20 @@ export function ContactScreen({
             Delete contact
           </button>
         </div>
+
+        <h2 id="contact-heading">Contact: {contact.name}</h2>
+        <p className="fingerprint">Key fingerprint: {contact.fingerprint || "unknown"}</p>
+        <p className="muted">
+          Contact details are stored on this device. Games are end-to-end encrypted and relayed
+          without exposing the game state to the relay.
+        </p>
+
+        {offline && (
+          <p className="notice" role="status">
+            The relay is unreachable. This screen is showing saved game information from this
+            device.
+          </p>
+        )}
       </section>
 
       {error && (

@@ -730,6 +730,15 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
       className="game tutorial-game"
       aria-labelledby="tutorial-heading"
     >
+      <div className="toolbar">
+        <button type="button" className="secondary" onClick={onBack}>
+          Back
+        </button>
+        <button type="button" className="secondary" onClick={restart}>
+          New tutorial game
+        </button>
+      </div>
+
       <h2 id="tutorial-heading">Scripted tutorial</h2>
       <p className="muted">
         Follow the instructions. You are the second player, so the opponent opens by handing
@@ -894,15 +903,6 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
           </span>
         </div>
       )}
-
-      <div className="toolbar tutorial-actions">
-        <button type="button" className="secondary" onClick={onBack}>
-          Back
-        </button>
-        <button type="button" className="secondary" onClick={restart}>
-          New tutorial game
-        </button>
-      </div>
 
       <details className="board-description">
         <summary>Describe board as text</summary>

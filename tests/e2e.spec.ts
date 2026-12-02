@@ -35,6 +35,17 @@ async function runAxe(page: import("@playwright/test").Page) {
   });
 }
 
+async function expectAbove(
+  upper: import("@playwright/test").Locator,
+  lower: import("@playwright/test").Locator,
+) {
+  const upperBox = await upper.boundingBox();
+  const lowerBox = await lower.boundingBox();
+  expect(upperBox).not.toBeNull();
+  expect(lowerBox).not.toBeNull();
+  expect(upperBox!.y).toBeLessThan(lowerBox!.y);
+}
+
 async function openPage(
   page: import("@playwright/test").Page,
   url: string,
@@ -171,7 +182,9 @@ test("rules overview is reachable from the main menu and has no WCAG violations"
   await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
 
   await page.getByRole("button", { name: "Open rules overview" }).click();
-  await expect(page.getByRole("heading", { name: "Rules overview" })).toBeVisible();
+  const rulesHeading = page.getByRole("heading", { name: "Rules overview" });
+  await expect(rulesHeading).toBeVisible();
+  await expectAbove(page.getByRole("button", { name: "Back" }), rulesHeading);
   await expect(page.getByRole("button", { name: "Play tutorial" })).toBeVisible();
   await expect(page.getByText("There are ten winning lines")).toBeVisible();
   await expect(page.getByText("all four pieces are big")).toBeVisible();
@@ -188,7 +201,13 @@ test("interactive tutorial completes a scripted win", async ({ page }) => {
 
   await openPage(page, "/");
   await page.getByRole("button", { name: "Start tutorial" }).click();
-  await expect(page.getByRole("heading", { name: "Scripted tutorial" })).toBeVisible();
+  const tutorialHeading = page.getByRole("heading", { name: "Scripted tutorial" });
+  await expect(tutorialHeading).toBeVisible();
+  await expectAbove(page.getByRole("button", { name: "Back" }), tutorialHeading);
+  await expectAbove(
+    page.getByRole("button", { name: "New tutorial game" }),
+    tutorialHeading,
+  );
   const startButton = page.getByRole("button", { name: "Start", exact: true });
   await expect(startButton).toHaveClass(/tutorial-target/);
   await expect(page.locator(".tutorial-target")).toHaveCount(1);
@@ -197,6 +216,8 @@ test("interactive tutorial completes a scripted win", async ({ page }) => {
 
   await startButton.click();
   await expect(page.getByRole("button", { name: "Start", exact: true })).toHaveCount(0);
+  // Let the tutorial tooltip fade-in finish so axe measures its final contrast.
+  await page.waitForTimeout(300);
   expect(await runAxe(page)).toEqual([]);
 
   for (let step = 0; step < 8; step += 1) {
@@ -1645,6 +1666,9 @@ test("home and practice have no WCAG violations", async ({ page }) => {
   expect(await runAxe(page)).toEqual([]);
 
   await page.getByRole("button", { name: "Start practice game" }).click();
+  const practiceHeading = page.getByRole("heading", { name: "Local practice" });
+  await expect(practiceHeading).toBeVisible();
+  await expectAbove(page.getByRole("button", { name: "Back" }), practiceHeading);
   expect(await runAxe(page)).toEqual([]);
 
   await page.getByRole("button", { name: "Select light big round hollow" }).click();
@@ -1693,7 +1717,9 @@ test("back from join and accepted-invite screens returns to the main menu", asyn
   const pageB = await contextB.newPage();
 
   await openPage(pageB, inviteLink);
-  await expect(pageB.getByRole("heading", { name: /^Join / })).toBeVisible();
+  const joinHeading = pageB.getByRole("heading", { name: /^Join / });
+  await expect(joinHeading).toBeVisible();
+  await expectAbove(pageB.getByRole("button", { name: "Cancel" }), joinHeading);
   expect(await pageB.evaluate(() => window.location.search)).toContain("?join=");
 
   await pageB.getByRole("button", { name: "Cancel" }).click();
@@ -2288,7 +2314,9 @@ test("an archived game opened from contact details stacks above the contact scre
   await expect(pageA.locator(".game-log .card")).toHaveCount(1);
 
   await pageA.locator(".contact-card .contact-open").first().click();
-  await expect(pageA.getByRole("heading", { name: /^Contact: / })).toBeVisible();
+  const contactHeading = pageA.getByRole("heading", { name: /^Contact: / });
+  await expect(contactHeading).toBeVisible();
+  await expectAbove(pageA.getByRole("button", { name: "Back" }), contactHeading);
   expect(await pageA.evaluate(() => window.location.search)).toContain("screen=contact");
 
   await pageA.locator('section[aria-labelledby="contact-log-heading"] .card').first().click();

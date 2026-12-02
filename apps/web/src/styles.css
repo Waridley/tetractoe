@@ -1116,10 +1116,6 @@ p {
   overflow-wrap: anywhere;
 }
 
-.tutorial-actions {
-  margin-top: 1.25rem;
-}
-
 .tutorial-start-button {
   display: inline-flex;
   align-items: center;

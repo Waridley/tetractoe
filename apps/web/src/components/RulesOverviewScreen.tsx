@@ -12,6 +12,12 @@ const WINNING_LINE = [2, 11, 6, 15];
 export function RulesOverviewScreen({ onBack, onTutorial }: RulesOverviewScreenProps) {
   return (
     <section className="join-card tutorial-card" aria-labelledby="rules-heading">
+      <div className="toolbar">
+        <button type="button" className="secondary" onClick={onBack}>
+          Back
+        </button>
+      </div>
+
       <h2 id="rules-heading">Rules overview</h2>
 
       <div className="rules-tutorial-offer">
@@ -103,12 +109,6 @@ export function RulesOverviewScreen({ onBack, onTutorial }: RulesOverviewScreenP
           </p>
         </li>
       </ol>
-
-      <div className="toolbar tutorial-actions">
-        <button type="button" className="secondary" onClick={onBack}>
-          Back
-        </button>
-      </div>
     </section>
   );
 }

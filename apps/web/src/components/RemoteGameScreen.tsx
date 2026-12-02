@@ -754,9 +754,6 @@ export function RemoteGameScreen({
   if (error && (!game || !state)) {
     return (
       <section className="game">
-        <p className="alert" role="alert">
-          {error}
-        </p>
         <div className="toolbar">
           <button type="button" className="secondary" onClick={onBack}>
             Back
@@ -765,6 +762,9 @@ export function RemoteGameScreen({
             Retry
           </button>
         </div>
+        <p className="alert" role="alert">
+          {error}
+        </p>
       </section>
     );
   }
@@ -772,15 +772,17 @@ export function RemoteGameScreen({
   if (!game || !state) {
     return (
       <section className="game">
+        <div className="toolbar">
+          <button type="button" className="secondary" onClick={onBack}>
+            Back
+          </button>
+        </div>
         <Throbber label="Loading game…" />
         {offline && (
           <p className="refresh-status">
             The relay is unreachable and this game is not cached on this device.
           </p>
         )}
-        <button type="button" className="secondary" onClick={onBack}>
-          Back
-        </button>
       </section>
     );
   }

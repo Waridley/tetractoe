@@ -13,6 +13,15 @@ export function JoinScreen({ invite, busy, error, onAccept, onCancel }: JoinScre
   return (
     <div>
       <section className="join-card" aria-labelledby="join-heading">
+        <div className="toolbar">
+          <button type="button" onClick={onAccept} disabled={busy}>
+            Accept invite and start game
+          </button>
+          <button type="button" className="secondary" onClick={onCancel} disabled={busy}>
+            Cancel
+          </button>
+        </div>
+
         <h2 id="join-heading">Join {invite.name}</h2>
         <p>
           This invite is signed by <strong>{invite.name}</strong>.
@@ -28,14 +37,6 @@ export function JoinScreen({ invite, busy, error, onAccept, onCancel }: JoinScre
           </p>
         )}
 
-        <div className="toolbar">
-          <button type="button" onClick={onAccept} disabled={busy}>
-            Accept invite and start game
-          </button>
-          <button type="button" className="secondary" onClick={onCancel} disabled={busy}>
-            Cancel
-          </button>
-        </div>
         {busy && <Throbber label="Creating game…" />}
       </section>
     </div>
