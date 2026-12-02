@@ -55,8 +55,8 @@ const POLAR_LIMIT_EPSILON = 1e-6;
 
 const PALETTES: Record<Theme, Palette> = {
   light: {
-    board: "#d7e0ea",
-    cell: "#eef2f7",
+    board: "#cdd7e2",
+    cell: "#e3e9ef",
     cellEdge: "#64748b",
     base: "#94a3b8",
     lightPiece: "#f4e8d5",
