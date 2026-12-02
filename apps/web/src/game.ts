@@ -15,7 +15,6 @@ import {
   deriveGameKey,
   encryptState,
   envelopeAad,
-  genesisHash,
   hashEnvelope,
   signEnvelope,
   signText,
@@ -25,46 +24,6 @@ import {
 } from "@tetractoe/crypto";
 import type { GameDetail, GameMeta, ProfileEnvelope } from "./api";
 import type { StoredIdentity } from "./storage";
-
-interface GameKeys {
-  primary: CryptoKey;
-  fallback: CryptoKey;
-}
-
-/**
- * Games created before the rename use the legacy key context. Detect that from
- * the genesis hash the relay stored when the game was created, then derive
- * both keys so reads can also handle moves written across the rename boundary.
- */
-async function gameKeysFor(
-  game: GameMeta,
-  identity: StoredIdentity,
-  peerJwk: JsonWebKey,
-): Promise<GameKeys> {
-  const legacy = game.genesisHash === (await genesisHash(game.id, true));
-  const [primary, fallback] = await Promise.all([
-    deriveGameKey(identity.privateJwk, peerJwk, game.gameSalt, game.id, legacy),
-    deriveGameKey(identity.privateJwk, peerJwk, game.gameSalt, game.id, !legacy),
-  ]);
-  return { primary, fallback };
-}
-
-async function decryptWithFallback(
-  ciphertext: string,
-  iv: string,
-  keys: GameKeys,
-  aad: string,
-): Promise<unknown> {
-  try {
-    return await decryptState(ciphertext, iv, keys.primary, aad);
-  } catch (primaryError) {
-    try {
-      return await decryptState(ciphertext, iv, keys.fallback, aad);
-    } catch {
-      throw primaryError;
-    }
-  }
-}
 
 export function peerPubkeyFor(game: GameMeta, myPubkey: string): string {
   if (game.playerA === myPubkey) {
@@ -98,7 +57,7 @@ export async function loadGameState(
   }
 
   const peerJwk = JSON.parse(peerPubkey) as JsonWebKey;
-  const gameKeys = await gameKeysFor(game, identity, peerJwk);
+  const gameKey = await deriveGameKey(identity.privateJwk, peerJwk, game.gameSalt, game.id);
 
   let previous = createInitialState();
   let previousHash = game.genesisHash;
@@ -119,10 +78,10 @@ export async function loadGameState(
       throw new Error("Move signature is invalid");
     }
 
-    const decryptedRaw = (await decryptWithFallback(
+    const decryptedRaw = (await decryptState(
       move.ciphertext,
       move.iv,
-      gameKeys,
+      gameKey,
       envelopeAad(move),
     )) as GameState;
     const decrypted: GameState = { ...decryptedRaw, forfeitBy: decryptedRaw.forfeitBy ?? null };
@@ -149,7 +108,7 @@ export async function createMoveEnvelope(
   previousHash: string,
 ): Promise<MoveEnvelope> {
   const peerJwk = JSON.parse(peerPubkey) as JsonWebKey;
-  const { primary: gameKey } = await gameKeysFor(game, identity, peerJwk);
+  const gameKey = await deriveGameKey(identity.privateJwk, peerJwk, game.gameSalt, game.id);
 
   const actorPubkey = identity.publicKeyId;
   const aad = envelopeAad({
@@ -183,7 +142,7 @@ export async function createProfileEnvelope(
   peerPubkey: string,
 ): Promise<ProfileEnvelope> {
   const peerJwk = JSON.parse(peerPubkey) as JsonWebKey;
-  const { primary: gameKey } = await gameKeysFor(game, identity, peerJwk);
+  const gameKey = await deriveGameKey(identity.privateJwk, peerJwk, game.gameSalt, game.id);
 
   const actorPubkey = identity.publicKeyId;
   const { ciphertext, iv } = await encryptState(
@@ -221,11 +180,11 @@ export async function loadPeerDisplayName(
     throw new Error("Display name profile signature is invalid");
   }
 
-  const gameKeys = await gameKeysFor(detail.game, identity, peerJwk);
-  const decrypted = (await decryptWithFallback(
+  const gameKey = await deriveGameKey(identity.privateJwk, peerJwk, detail.game.gameSalt, detail.game.id);
+  const decrypted = (await decryptState(
     profile.ciphertext,
     profile.iv,
-    gameKeys,
+    gameKey,
     profileAad(profile.gameId, profile.actorPubkey),
   )) as { displayName?: unknown };
 

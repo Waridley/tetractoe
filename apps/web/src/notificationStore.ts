@@ -1,5 +1,4 @@
 import type { CachedGame } from "./storage";
-import { migrateLegacyDatabase } from "./legacy";
 
 interface NotificationGameRecord {
   gameId: string;
@@ -8,14 +7,17 @@ interface NotificationGameRecord {
 }
 
 const DB_NAME = "tetractoe-notifications";
-const LEGACY_DB_NAME = "tetralattice-notifications";
 const DB_VERSION = 1;
 const STORE_NAME = "games";
 
 let databasePromise: Promise<IDBDatabase> | null = null;
 
-function openCurrentDatabase(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
+function openDatabase(): Promise<IDBDatabase> {
+  if (databasePromise) {
+    return databasePromise;
+  }
+
+  databasePromise = new Promise((resolve, reject) => {
     const request = indexedDB.open(DB_NAME, DB_VERSION);
     request.onupgradeneeded = () => {
       const database = request.result;
@@ -26,23 +28,6 @@ function openCurrentDatabase(): Promise<IDBDatabase> {
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
   });
-}
-
-function openDatabase(): Promise<IDBDatabase> {
-  if (!databasePromise) {
-    databasePromise = (async () => {
-      const database = await openCurrentDatabase();
-      try {
-        await migrateLegacyDatabase(database, {
-          legacyName: LEGACY_DB_NAME,
-          storeName: STORE_NAME,
-        });
-      } catch {
-        // Notification labels are a convenience; never block game storage.
-      }
-      return database;
-    })();
-  }
 
   return databasePromise;
 }

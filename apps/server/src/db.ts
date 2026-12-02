@@ -1,22 +1,9 @@
 import { DatabaseSync } from "node:sqlite";
-import { existsSync, mkdirSync, renameSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
 const databasePath = resolve(process.env.DB_PATH ?? "data/tetractoe.db");
 mkdirSync(dirname(databasePath), { recursive: true });
-
-// Deployments that still have the pre-rename database keep their data.
-if (!process.env.DB_PATH && !existsSync(databasePath)) {
-  const legacyDatabasePath = resolve("data/tetralattice.db");
-  if (existsSync(legacyDatabasePath)) {
-    for (const suffix of ["", "-wal", "-shm"]) {
-      const legacyFile = `${legacyDatabasePath}${suffix}`;
-      if (existsSync(legacyFile)) {
-        renameSync(legacyFile, `${databasePath}${suffix}`);
-      }
-    }
-  }
-}
 
 export const db = new DatabaseSync(databasePath);
 
