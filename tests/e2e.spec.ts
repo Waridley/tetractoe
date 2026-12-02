@@ -507,6 +507,11 @@ test("tutorial action ring uses a bright color for each theme", async ({ page })
   await expect.poll(tooltipColor).toBe("rgb(0, 255, 0)");
   await expect.poll(pieceTooltipColor).toBe("rgb(0, 255, 0)");
 
+  await page.locator("#theme").selectOption("sanctuary");
+  await expect.poll(ringColor).toBe("rgb(245, 197, 66)");
+  await expect.poll(tooltipColor).toBe("rgb(245, 197, 66)");
+  await expect.poll(pieceTooltipColor).toBe("rgb(245, 197, 66)");
+
   await page.locator("#theme").selectOption("contrast");
   await expect.poll(ringColor).toBe("rgb(255, 0, 255)");
   await expect.poll(tooltipColor).toBe("rgb(255, 0, 255)");
@@ -2917,6 +2922,8 @@ test("settings, join, and game screens have no WCAG violations", async ({ browse
   expect(await runAxe(page)).toEqual([]);
 
   await page.locator("#theme").selectOption("dark");
+  expect(await runAxe(page)).toEqual([]);
+  await page.locator("#theme").selectOption("sanctuary");
   expect(await runAxe(page)).toEqual([]);
   await page.locator("#theme").selectOption("contrast");
   expect(await runAxe(page)).toEqual([]);

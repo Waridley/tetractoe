@@ -373,7 +373,7 @@ Accessibility is a primary requirement, not a polish step.
 ### Contrast and redundant encoding
 
 - WCAG 2.2 AA: 4.5:1 text, 3:1 non-text, visible focus indicators.
-- Light, dark, and high-contrast themes.
+- Light, dark, sanctuary, and high-contrast themes.
 - Honor `prefers-color-scheme`, `prefers-contrast`, and `prefers-reduced-motion`.
 - Never rely on color alone:
   - color: strong outlines and optional text badges,
@@ -459,7 +459,7 @@ Accessibility is a primary requirement, not a polish step.
 - Viewports: 320 px, 360 px, 768 px, 1280 px.
 - UI scale: 25%, 50%, 100%, 150%, 200%, 300%.
 - Browser zoom: 100%, 200%, 400%.
-- Themes: light, dark, high contrast.
+- Themes: light, dark, sanctuary, high contrast.
 - Input: touch, keyboard, screen reader, switch access where possible.
 - Manual screen-reader checks on Android TalkBack and desktop NVDA (VoiceOver if available).
 

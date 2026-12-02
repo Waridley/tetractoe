@@ -1,4 +1,4 @@
-export type Theme = "light" | "dark" | "contrast";
+export type Theme = "light" | "dark" | "sanctuary" | "contrast";
 
 export type ViewMode = "top-down" | "3d";
 

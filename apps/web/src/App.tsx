@@ -107,7 +107,12 @@ function loadSettings(): DisplaySettings {
       const parsed = JSON.parse(raw) as Partial<DisplaySettings>;
       return {
         uiScale: normalizeScale(parsed.uiScale),
-        theme: parsed.theme === "dark" || parsed.theme === "contrast" ? parsed.theme : "light",
+        theme:
+          parsed.theme === "dark" ||
+          parsed.theme === "sanctuary" ||
+          parsed.theme === "contrast"
+            ? parsed.theme
+            : "light",
         viewMode: parsed.viewMode === "3d" ? "3d" : "top-down",
         showLabels: Boolean(parsed.showLabels),
       };

@@ -53,6 +53,34 @@ html[data-theme="dark"] {
   --tutorial-ring: #00ff00;
 }
 
+html[data-theme="sanctuary"] {
+  --bg: #1b1411;
+  --fg: #f4e7d3;
+  --muted: #c8b59e;
+  --surface: #2a1f1a;
+  --surface-2: #3a2b22;
+  --border: #8c735d;
+  --accent: #5bae7a;
+  --accent-fg: #0f1a14;
+  --danger: #e08a76;
+  --focus: #f0c987;
+  --board-bg: #4a3225;
+  --cell-bg: #a07a58;
+  --cell-border: #4a3225;
+  --piece-light: #f7ead5;
+  --piece-light-body: #d6bd97;
+  --piece-dark: #123326;
+  --piece-dark-body: #0b2419;
+  --piece-dark-outline: #f0dcc0;
+  --piece-light-outline: #2b1a12;
+  --piece-light-hole: #b08a62;
+  --piece-dark-hole: #7c9d83;
+  --piece-shadow: rgba(0, 0, 0, 0.35);
+  --label-bg: rgba(27, 20, 17, 0.9);
+  --label-fg: #f4e7d3;
+  --tutorial-ring: #f5c542;
+}
+
 html[data-theme="contrast"] {
   --bg: #000000;
   --fg: #ffffff;

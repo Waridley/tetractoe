@@ -165,7 +165,7 @@ Web Push requires an installed PWA with an active service worker. On iOS this re
 - Browser zoom and Android display scaling supported; zoom is not disabled.
 - Reflowing layout and internal board scrolling at large scales.
 - 48 px touch targets at 100% interface scale.
-- Light, dark, and high-contrast themes.
+- Light, dark, sanctuary, and high-contrast themes.
 - Redundant attribute cues: piece diameter for size, shape, hollow/solid, outlines, and optional text labels.
 - Screen-reader labels on every board cell and every piece.
 - Keyboard navigation with arrow keys, focus rings, and live status announcements.

@@ -86,6 +86,7 @@ export function DisplaySettingsControls({ settings, onChange }: DisplaySettingsC
         >
           <option value="light">Light</option>
           <option value="dark">Dark</option>
+          <option value="sanctuary">Sanctuary</option>
           <option value="contrast">High contrast</option>
         </select>
       </div>
