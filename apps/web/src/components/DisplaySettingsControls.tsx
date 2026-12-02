@@ -92,20 +92,20 @@ export function DisplaySettingsControls({ settings, onChange }: DisplaySettingsC
       </div>
 
       <div className="setting-row">
-        <label htmlFor="view-mode">Board view</label>
-        <select
-          id="view-mode"
-          value={settings.viewMode}
-          onChange={(event) =>
-            onChange((current) => ({
-              ...current,
-              viewMode: event.target.value === "3d" ? "3d" : "top-down",
-            }))
-          }
-        >
-          <option value="top-down">Top-down</option>
-          <option value="3d">3D view</option>
-        </select>
+        <label>
+          <input
+            id="view-mode"
+            type="checkbox"
+            checked={settings.viewMode === "3d"}
+            onChange={(event) =>
+              onChange((current) => ({
+                ...current,
+                viewMode: event.target.checked ? "3d" : "top-down",
+              }))
+            }
+          />
+          3D view
+        </label>
       </div>
 
       <div className="setting-row">

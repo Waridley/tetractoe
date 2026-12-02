@@ -690,7 +690,7 @@ test("3D renderer loads only after switching to 3D view", async ({ page }) => {
   expect(requested.some((url) => url.includes("Board3D"))).toBe(false);
 
   await page.locator("summary").filter({ hasText: "Settings" }).click();
-  await page.locator("#view-mode").selectOption("3d");
+  await page.getByLabel("3D view").check();
   await expect(page.locator(".board-3d canvas")).toBeVisible();
 
   expect(requested.some((url) => url.includes("Board3D"))).toBe(true);
@@ -707,7 +707,7 @@ test("3D board renders solid and hollow tetrahedra and cylinder crosses without 
   await page.getByRole("button", { name: "Start practice game" }).click();
 
   await page.locator("summary").filter({ hasText: "Settings" }).click();
-  await page.locator("#view-mode").selectOption("3d");
+  await page.getByLabel("3D view").check();
   await expect(page.locator(".board-3d canvas")).toBeVisible();
 
   await selectAndHand(page, "light big triangle hollow");
@@ -748,7 +748,7 @@ test("3D board rotates, pans and zooms without placing on drag", async ({ page }
   await selectAndHand(page, "light big round hollow");
 
   await page.locator("summary").filter({ hasText: "Settings" }).click();
-  await page.locator("#view-mode").selectOption("3d");
+  await page.getByLabel("3D view").check();
   await expect(page.locator(".board-3d canvas")).toBeVisible();
 
   const cell = page.locator('.board-3d button[data-index="0"]');
@@ -830,7 +830,7 @@ test("3D board supports touch rotate, two-finger pan and pinch zoom", async ({ p
   await openPage(page, "/");
   await page.getByRole("button", { name: "Start practice game" }).click();
   await page.locator("summary").filter({ hasText: "Settings" }).click();
-  await page.locator("#view-mode").selectOption("3d");
+  await page.getByLabel("3D view").check();
   await expect(page.locator(".board-3d canvas")).toBeVisible();
 
   const cell = page.locator('.board-3d button[data-index="0"]');
@@ -1240,7 +1240,7 @@ test("onboarding accessibility options apply live and persist", async ({ browser
   await page.getByRole("button", { name: "Done" }).click();
   await page.locator("#theme").selectOption("contrast");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "contrast");
-  await page.locator("#view-mode").selectOption("3d");
+  await page.getByLabel("3D view").check();
   await page.getByLabel("Show piece attribute text on the board").check();
 
   expect(await runAxe(page)).toEqual([]);
@@ -1263,7 +1263,7 @@ test("onboarding accessibility options apply live and persist", async ({ browser
   await page.locator("summary").filter({ hasText: "Settings" }).click();
   await expect(page.locator(".setting-row > span").filter({ hasText: "Interface scale: 300%" })).toBeVisible();
   await expect(page.locator("#theme")).toHaveValue("contrast");
-  await expect(page.locator("#view-mode")).toHaveValue("3d");
+  await expect(page.locator("#view-mode")).toBeChecked();
   await expect(page.getByLabel("Show piece attribute text on the board")).toBeChecked();
 
   await context.close();
@@ -2011,7 +2011,7 @@ test("no document-level horizontal overflow at 320px and extreme scales", async 
   await page.getByRole("button", { name: "Select light big round hollow" }).click();
   await assertNoOverflow();
 
-  await page.locator("#view-mode").selectOption("3d");
+  await page.getByLabel("3D view").check();
   await assertNoOverflow();
   await expect(page.locator(".board")).toHaveClass(/board-3d/);
 
