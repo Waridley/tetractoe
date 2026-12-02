@@ -43,20 +43,20 @@ async function openPage(
   await page.goto(url, options);
 
   const onboardingHeading = page.getByRole("heading", { name: "Set up your player" });
-  const learnHeading = page.getByRole("heading", { name: "Learn the interface" });
+  const rulesHeading = page.getByRole("heading", { name: "Rules overview" });
   const appHeading = page.getByRole("heading", {
     name: /^(Your games|Join |Game with )/,
   });
 
-  await expect(onboardingHeading.or(learnHeading).or(appHeading)).toBeVisible();
+  await expect(onboardingHeading.or(rulesHeading).or(appHeading)).toBeVisible();
 
   if (await onboardingHeading.isVisible()) {
     await page.getByRole("button", { name: "Save" }).click();
-    await expect(learnHeading).toBeVisible();
+    await expect(rulesHeading.or(appHeading)).toBeVisible();
   }
 
-  if (await learnHeading.isVisible()) {
-    await page.getByRole("button", { name: "Go to main menu" }).click();
+  if (await rulesHeading.isVisible()) {
+    await page.getByRole("button", { name: "Back" }).click();
   }
 
   await expect(appHeading).toBeVisible();
@@ -172,6 +172,7 @@ test("rules overview is reachable from the main menu and has no WCAG violations"
 
   await page.getByRole("button", { name: "Open rules overview" }).click();
   await expect(page.getByRole("heading", { name: "Rules overview" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Play tutorial" })).toBeVisible();
   await expect(page.getByText("There are ten winning lines")).toBeVisible();
   await expect(page.getByText("all four pieces are big")).toBeVisible();
 
@@ -1130,13 +1131,11 @@ test("first launch offers a generated word name and saves it", async ({ page }) 
 
   const acceptedName = await suggestion.inputValue();
   await page.getByRole("button", { name: "Save" }).click();
-  await expect(page.getByRole("heading", { name: "Learn the interface" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "View rules" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Rules overview" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Play tutorial" })).toBeVisible();
   await expect(page.getByText("based on Quarto")).toBeVisible();
-  await expect(page.getByText("from the main menu at any time")).toBeVisible();
   expect(await runAxe(page)).toEqual([]);
-  await page.getByRole("button", { name: "Go to main menu" }).click();
+  await page.getByRole("button", { name: "Back" }).click();
   await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
   await expect(page.locator(".identity-name strong")).toHaveText(acceptedName);
 
@@ -1146,28 +1145,26 @@ test("first launch offers a generated word name and saves it", async ({ page }) 
   await expect(page.locator(".identity-name strong")).toHaveText(acceptedName);
 });
 
-test("onboarding learn prompt opens the rules and returns to the main menu", async ({ page }) => {
+test("onboarding redirects to rules and the tutorial offer sits above the rules", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Set up your player" })).toBeVisible();
 
   await page.getByRole("button", { name: "Save" }).click();
-  await expect(page.getByRole("heading", { name: "Learn the interface" })).toBeVisible();
-  await page.getByRole("button", { name: "View rules" }).click();
   await expect(page.getByRole("heading", { name: "Rules overview" })).toBeVisible();
-  await expect(page.getByText("based on Quarto")).toBeVisible();
+
+  const tutorialButton = page.getByRole("button", { name: "Play tutorial" });
+  await expect(tutorialButton).toBeVisible();
+  const tutorialBox = await tutorialButton.boundingBox();
+  const rulesIntroBox = await page.getByText("Tetractoe is a four-in-a-line").boundingBox();
+  expect(tutorialBox).not.toBeNull();
+  expect(rulesIntroBox).not.toBeNull();
+  expect(tutorialBox!.y).toBeLessThan(rulesIntroBox!.y);
+
+  await tutorialButton.click();
+  await expect(page.getByRole("heading", { name: "Scripted tutorial" })).toBeVisible();
 
   await page.getByRole("button", { name: "Back" }).click();
   await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
-});
-
-test("onboarding learn prompt starts the tutorial", async ({ page }) => {
-  await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Set up your player" })).toBeVisible();
-
-  await page.getByRole("button", { name: "Save" }).click();
-  await expect(page.getByRole("heading", { name: "Learn the interface" })).toBeVisible();
-  await page.getByRole("button", { name: "Play tutorial" }).click();
-  await expect(page.getByRole("heading", { name: "Scripted tutorial" })).toBeVisible();
 });
 
 test("onboarding accepts a custom display name", async ({ page }) => {
@@ -1176,8 +1173,8 @@ test("onboarding accepts a custom display name", async ({ page }) => {
 
   await page.locator("#onboarding-name").fill("Alice");
   await page.getByRole("button", { name: "Save" }).click();
-  await expect(page.getByRole("heading", { name: "Learn the interface" })).toBeVisible();
-  await page.getByRole("button", { name: "Go to main menu" }).click();
+  await expect(page.getByRole("heading", { name: "Rules overview" })).toBeVisible();
+  await page.getByRole("button", { name: "Back" }).click();
   await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
   await expect(page.locator(".identity-name strong")).toHaveText("Alice");
 });
@@ -1229,8 +1226,8 @@ test("onboarding accessibility options apply live and persist", async ({ browser
   ).toBeLessThanOrEqual(metrics.clientWidth + 1);
 
   await page.getByRole("button", { name: "Save" }).click();
-  await expect(page.getByRole("heading", { name: "Learn the interface" })).toBeVisible();
-  await page.getByRole("button", { name: "Go to main menu" }).click();
+  await expect(page.getByRole("heading", { name: "Rules overview" })).toBeVisible();
+  await page.getByRole("button", { name: "Back" }).click();
   await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "contrast");
 
@@ -1264,8 +1261,8 @@ test("onboarding imports an existing identity", async ({ browser, page: pageA })
   await pageB.locator("#onboarding-backup").fill(backup);
   await pageB.getByRole("button", { name: "Import identity" }).click();
 
-  await expect(pageB.getByRole("heading", { name: "Learn the interface" })).toBeVisible();
-  await pageB.getByRole("button", { name: "Go to main menu" }).click();
+  await expect(pageB.getByRole("heading", { name: "Rules overview" })).toBeVisible();
+  await pageB.getByRole("button", { name: "Back" }).click();
   await expect(pageB.getByRole("heading", { name: "Your games" })).toBeVisible();
   await expect(pageB.locator(".identity-name strong")).toHaveText("Alice");
 
