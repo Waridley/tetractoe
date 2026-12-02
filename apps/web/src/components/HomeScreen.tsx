@@ -554,7 +554,7 @@ export function HomeScreen({
       <section aria-labelledby="contacts-heading">
         <h2 id="contacts-heading">Contacts</h2>
         <p className="muted">
-          Contacts are stored on this device. A contact can be used for rematches without a new invite.
+          Contacts are stored on this device. A contact can be used for rematches without a new invite. Tap on a contact for details.
         </p>
         {visibleContacts.length === 0 ? (
           <p>{blockedRestrictions.length > 0 ? "All contacts are blocked." : "No contacts yet."}</p>
