@@ -84,7 +84,7 @@ const PALETTES: Record<Theme, Palette> = {
     board: "#e2cfae",
     cell: "#6f7377",
     cellEdge: "#e2cfae",
-    base: "#4b4e51",
+    base: "#3a2418",
     lightPiece: "#f7ead5",
     lightBody: "#d6bd97",
     lightOutline: "#2b1a12",
