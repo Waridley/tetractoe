@@ -41,7 +41,7 @@ import { TutorialScreen } from "./components/TutorialScreen";
 import { DisplaySettingsControls } from "./components/DisplaySettingsControls";
 import { NotificationSettings } from "./components/NotificationSettings";
 import { Throbber } from "./components/Throbber";
-import type { DisplaySettings } from "./types";
+import type { DisplaySettings, Theme } from "./types";
 
 type Screen =
   | { type: "home" }
@@ -100,6 +100,21 @@ function normalizeScale(value: unknown): number {
   return Math.min(MAX_UI_SCALE, Math.max(MIN_UI_SCALE, value));
 }
 
+function normalizeTheme(value: unknown): Theme {
+  // "contrast" was the name of the dark high-contrast theme before the light variant existed.
+  if (value === "contrast") {
+    return "contrast-dark";
+  }
+
+  return value === "light" ||
+    value === "dark" ||
+    value === "sanctuary" ||
+    value === "contrast-dark" ||
+    value === "contrast-light"
+    ? value
+    : "sanctuary";
+}
+
 function loadSettings(): DisplaySettings {
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
@@ -107,13 +122,7 @@ function loadSettings(): DisplaySettings {
       const parsed = JSON.parse(raw) as Partial<DisplaySettings>;
       return {
         uiScale: normalizeScale(parsed.uiScale),
-        theme:
-          parsed.theme === "light" ||
-          parsed.theme === "dark" ||
-          parsed.theme === "sanctuary" ||
-          parsed.theme === "contrast"
-            ? parsed.theme
-            : "sanctuary",
+        theme: normalizeTheme(parsed.theme),
         viewMode: parsed.viewMode === "3d" ? "3d" : "top-down",
         showLabels: Boolean(parsed.showLabels),
       };
@@ -123,9 +132,10 @@ function loadSettings(): DisplaySettings {
   }
 
   const prefersContrast = window.matchMedia("(prefers-contrast: more)").matches;
+  const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
   return {
     uiScale: 1,
-    theme: prefersContrast ? "contrast" : "sanctuary",
+    theme: prefersContrast ? (prefersDark ? "contrast-dark" : "contrast-light") : "sanctuary",
     viewMode: "top-down",
     showLabels: false,
   };

@@ -84,10 +84,11 @@ export function DisplaySettingsControls({ settings, onChange }: DisplaySettingsC
             onChange((current) => ({ ...current, theme: event.target.value as Theme }))
           }
         >
-          <option value="light">Light</option>
-          <option value="dark">Dark</option>
           <option value="sanctuary">Sanctuary</option>
-          <option value="contrast">High contrast</option>
+          <option value="dark">Dark</option>
+          <option value="light">Light</option>
+          <option value="contrast-dark">High-contrast Dark</option>
+          <option value="contrast-light">High-contrast Light</option>
         </select>
       </div>
 

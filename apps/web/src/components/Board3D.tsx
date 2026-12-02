@@ -93,7 +93,7 @@ const PALETTES: Record<Theme, Palette> = {
     darkOutline: "#fbf5eb",
     accent: "#66c188",
   },
-  contrast: {
+  "contrast-dark": {
     board: "#000000",
     cell: "#111111",
     cellEdge: "#ffffff",
@@ -105,6 +105,19 @@ const PALETTES: Record<Theme, Palette> = {
     darkBody: "#333333",
     darkOutline: "#ffffff",
     accent: "#ffdd00",
+  },
+  "contrast-light": {
+    board: "#ffffff",
+    cell: "#f2f2f2",
+    cellEdge: "#000000",
+    base: "#b3b3b3",
+    lightPiece: "#ffffff",
+    lightBody: "#e0e0e0",
+    lightOutline: "#000000",
+    darkPiece: "#000000",
+    darkBody: "#333333",
+    darkOutline: "#ffffff",
+    accent: "#0033cc",
   },
 };
 

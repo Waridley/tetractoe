@@ -156,6 +156,13 @@ test("home loads and scaling works", async ({ page }) => {
 
   await page.locator("summary").filter({ hasText: "Settings" }).click();
   await expect(page.locator("#theme")).toHaveValue("sanctuary");
+  expect(await page.locator("#theme option").allTextContents()).toEqual([
+    "Sanctuary",
+    "Dark",
+    "Light",
+    "High-contrast Dark",
+    "High-contrast Light",
+  ]);
   await expect(page.locator(".setting-row > span").filter({ hasText: "Interface scale: 100%" })).toBeVisible();
 
   await openScaleDialog(page);
@@ -178,6 +185,18 @@ test("home loads and scaling works", async ({ page }) => {
   await expect(page.getByRole("dialog")).toHaveCount(0);
 
   expect(pageErrors).toEqual([]);
+});
+
+test("legacy contrast setting migrates to the dark high-contrast theme", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("tetractoe-settings", JSON.stringify({ theme: "contrast" }));
+  });
+
+  await openPage(page, "/");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "contrast-dark");
+
+  await page.locator("summary").filter({ hasText: "Settings" }).click();
+  await expect(page.locator("#theme")).toHaveValue("contrast-dark");
 });
 
 test("rules overview is reachable from the main menu and has no WCAG violations", async ({ page }) => {
@@ -515,10 +534,15 @@ test("tutorial action ring uses a bright color for each theme", async ({ page })
   await expect.poll(tooltipColor).toBe("rgb(255, 235, 59)");
   await expect.poll(pieceTooltipColor).toBe("rgb(255, 235, 59)");
 
-  await page.locator("#theme").selectOption("contrast");
+  await page.locator("#theme").selectOption("contrast-dark");
   await expect.poll(ringColor).toBe("rgb(255, 0, 255)");
   await expect.poll(tooltipColor).toBe("rgb(255, 0, 255)");
   await expect.poll(pieceTooltipColor).toBe("rgb(255, 0, 255)");
+
+  await page.locator("#theme").selectOption("contrast-light");
+  await expect.poll(ringColor).toBe("rgb(179, 0, 179)");
+  await expect.poll(tooltipColor).toBe("rgb(179, 0, 179)");
+  await expect.poll(pieceTooltipColor).toBe("rgb(179, 0, 179)");
 });
 
 test("interface scale dialog stays fixed while the page rescales", async ({ page }) => {
@@ -1238,8 +1262,8 @@ test("onboarding accessibility options apply live and persist", async ({ browser
   await page.locator("#ui-scale").fill("3");
   await expect(page.locator('label[for="ui-scale"]')).toContainText("300%");
   await page.getByRole("button", { name: "Done" }).click();
-  await page.locator("#theme").selectOption("contrast");
-  await expect(page.locator("html")).toHaveAttribute("data-theme", "contrast");
+  await page.locator("#theme").selectOption("contrast-dark");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "contrast-dark");
   await page.getByLabel("3D view").check();
   await page.getByLabel("Show piece attribute text on the board").check();
 
@@ -1258,11 +1282,11 @@ test("onboarding accessibility options apply live and persist", async ({ browser
   await expect(page.getByRole("heading", { name: "Rules overview" })).toBeVisible();
   await page.getByRole("button", { name: "Back" }).click();
   await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
-  await expect(page.locator("html")).toHaveAttribute("data-theme", "contrast");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "contrast-dark");
 
   await page.locator("summary").filter({ hasText: "Settings" }).click();
   await expect(page.locator(".setting-row > span").filter({ hasText: "Interface scale: 300%" })).toBeVisible();
-  await expect(page.locator("#theme")).toHaveValue("contrast");
+  await expect(page.locator("#theme")).toHaveValue("contrast-dark");
   await expect(page.locator("#view-mode")).toBeChecked();
   await expect(page.getByLabel("Show piece attribute text on the board")).toBeChecked();
 
@@ -2928,7 +2952,9 @@ test("settings, join, and game screens have no WCAG violations", async ({ browse
   expect(await runAxe(page)).toEqual([]);
   await page.locator("#theme").selectOption("sanctuary");
   expect(await runAxe(page)).toEqual([]);
-  await page.locator("#theme").selectOption("contrast");
+  await page.locator("#theme").selectOption("contrast-dark");
+  expect(await runAxe(page)).toEqual([]);
+  await page.locator("#theme").selectOption("contrast-light");
   expect(await runAxe(page)).toEqual([]);
 
   await page.getByRole("button", { name: "Create invite link" }).click();

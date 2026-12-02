@@ -81,7 +81,7 @@ html[data-theme="sanctuary"] {
   --tutorial-ring: #ffeb3b;
 }
 
-html[data-theme="contrast"] {
+html[data-theme="contrast-dark"] {
   --bg: #000000;
   --fg: #ffffff;
   --muted: #ffffff;
@@ -105,6 +105,32 @@ html[data-theme="contrast"] {
   --label-bg: rgba(0, 0, 0, 0.95);
   --label-fg: #ffffff;
   --tutorial-ring: #ff00ff;
+}
+
+html[data-theme="contrast-light"] {
+  --bg: #ffffff;
+  --fg: #000000;
+  --muted: #000000;
+  --surface: #ffffff;
+  --surface-2: #f2f2f2;
+  --border: #000000;
+  --accent: #0033cc;
+  --accent-fg: #ffffff;
+  --danger: #b30000;
+  --focus: #0033cc;
+  --board-bg: #ffffff;
+  --cell-bg: #f2f2f2;
+  --cell-border: #000000;
+  --piece-light: #ffffff;
+  --piece-light-body: #e0e0e0;
+  --piece-dark: #000000;
+  --piece-dark-body: #333333;
+  --piece-light-hole: #767676;
+  --piece-dark-hole: #767676;
+  --piece-shadow: rgba(0, 0, 0, 0.55);
+  --label-bg: rgba(255, 255, 255, 0.95);
+  --label-fg: #000000;
+  --tutorial-ring: #b300b3;
 }
 
 html {

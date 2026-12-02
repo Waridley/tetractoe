@@ -20,7 +20,7 @@ The repository directory is named `quarto`, but the product name is **Tetractoe*
 - Active, review, and archived game lists cached locally so they survive reloads and relay outages; closed games are removed from the relay after a configurable retention window.
 - Identity backup export and restore, including contacts and device-only archived games, so the same identity can be used from multiple devices. Active games and relay-retained archived games sync from the relay; device-only archives are copied in the backup and ignored by the relay if absent.
 - First-run onboarding: choose a display name, accept or regenerate a human-readable generated name, or import an existing identity backup. Display names can be edited later from the header; the key fingerprint remains the internal identifier.
-- Sanctuary theme by default; system high-contrast preference is honored.
+- Sanctuary theme by default; system high-contrast preference is honored with a matching light or dark high-contrast theme.
 - PWA manifest and service worker.
 - Opt-in Web Push move notifications; notifications open the matching game.
 - Tailnet-friendly relay deployment.
@@ -165,7 +165,7 @@ Web Push requires an installed PWA with an active service worker. On iOS this re
 - Browser zoom and Android display scaling supported; zoom is not disabled.
 - Reflowing layout and internal board scrolling at large scales.
 - 48 px touch targets at 100% interface scale.
-- Light, dark, sanctuary, and high-contrast themes.
+- Sanctuary, dark, light, high-contrast dark, and high-contrast light themes.
 - Redundant attribute cues: piece diameter for size, shape, hollow/solid, outlines, and optional text labels.
 - Screen-reader labels on every board cell and every piece.
 - Keyboard navigation with arrow keys, focus rings, and live status announcements.
