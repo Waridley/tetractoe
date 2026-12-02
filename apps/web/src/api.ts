@@ -205,6 +205,17 @@ export async function getRestrictions(): Promise<MatchRestriction[]> {
   return data.restrictions;
 }
 
+export async function createRestriction(
+  peerPubkey: string,
+  durationMinutes: number | null = null,
+): Promise<MatchRestriction> {
+  const data = await request<{ restriction: MatchRestriction }>("/api/restrictions", {
+    method: "POST",
+    body: JSON.stringify({ peerPubkey, durationMinutes }),
+  });
+  return data.restriction;
+}
+
 export async function deleteRestriction(peerPubkey: string): Promise<boolean> {
   const data = await request<{ removed: boolean }>("/api/restrictions", {
     method: "DELETE",

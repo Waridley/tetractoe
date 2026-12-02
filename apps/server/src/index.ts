@@ -882,6 +882,32 @@ app.get("/api/restrictions", async (request, reply) => {
   return { restrictions: rows.map(publicRestriction) };
 });
 
+app.post("/api/restrictions", async (request, reply) => {
+  const pubkey = requireAuth(request, reply);
+  if (!pubkey) {
+    return;
+  }
+  if (!rateLimit(request, "restriction", 60)) {
+    return reply.code(429).send({ error: "too many restriction updates" });
+  }
+
+  const body = z
+    .object({
+      peerPubkey: z.string().min(1).max(500),
+      durationMinutes: z.number().int().min(0).max(525_600).nullable().optional(),
+    })
+    .parse(request.body);
+  if (body.peerPubkey === pubkey) {
+    return reply.code(400).send({ error: "cannot block yourself" });
+  }
+  if (!parsePubkey(body.peerPubkey)) {
+    return reply.code(400).send({ error: "invalid peer public key" });
+  }
+
+  const restriction = setRestriction(pubkey, body.peerPubkey, body.durationMinutes ?? null);
+  return reply.code(201).send({ restriction: publicRestriction(restriction) });
+});
+
 app.delete("/api/restrictions", async (request, reply) => {
   const pubkey = requireAuth(request, reply);
   if (!pubkey) {

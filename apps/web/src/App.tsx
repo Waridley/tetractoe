@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createIdentity, fingerprintFromJwk, publicKeyId } from "@tetractoe/crypto";
 import {
   createGame,
+  createRestriction,
   ensureSession,
   getGame,
   getGames,
@@ -16,10 +17,12 @@ import {
   loadCachedGames,
   loadContacts,
   loadIdentity,
+  loadRemovedContacts,
   requestPersistentStorage,
   saveCachedGames,
   saveContacts,
   saveIdentity,
+  saveRemovedContacts,
   type CachedGame,
   type Contact,
   type StoredIdentity,
@@ -28,6 +31,7 @@ import { createBackupPayload, parseBackup } from "./backup";
 import { createProfileEnvelope, peerPubkeyFor } from "./game";
 import { generateDisplayName } from "./displayNames";
 import { HomeScreen } from "./components/HomeScreen";
+import { ContactScreen } from "./components/ContactScreen";
 import { LocalGameScreen } from "./components/LocalGameScreen";
 import { RemoteGameScreen } from "./components/RemoteGameScreen";
 import { JoinScreen } from "./components/JoinScreen";
@@ -44,6 +48,7 @@ type Screen =
   | { type: "practice" }
   | { type: "rules" }
   | { type: "tutorial" }
+  | { type: "contact"; contact: Contact }
   | { type: "game"; gameId: string; peerName: string }
   | { type: "join"; invite: VerifiedInvite; raw: Invite };
 
@@ -135,6 +140,7 @@ function urlForScreen(screen: Screen): string {
     case "join":
       url.searchParams.set("join", JSON.stringify(screen.raw));
       break;
+    case "contact":
     case "home":
       break;
   }
@@ -640,6 +646,44 @@ export default function App() {
     }
   }, [identity, markRelayUnavailable, navigate]);
 
+  const blockContact = useCallback(
+    async (contact: Contact) => {
+      setActionError(null);
+      try {
+        await createRestriction(contact.pubkey, null);
+      } catch (caught) {
+        if (isRelayUnavailable(caught)) {
+          markRelayUnavailable();
+          throw new Error("The relay is unreachable. Try again when connected.");
+        }
+        throw caught instanceof Error ? caught : new Error("Could not block this player.");
+      }
+    },
+    [markRelayUnavailable],
+  );
+
+  const deleteContact = useCallback(
+    async (contact: Contact) => {
+      if (!identity) {
+        return;
+      }
+
+      await updateContacts(contacts.filter((item) => item.pubkey !== contact.pubkey));
+
+      // Remember the removal so the game refresh does not re-add this contact
+      // just because old games with them still exist.
+      try {
+        const removed = await loadRemovedContacts(identity.publicKeyId);
+        if (!removed.includes(contact.pubkey)) {
+          await saveRemovedContacts(identity.publicKeyId, [...removed, contact.pubkey]);
+        }
+      } catch {
+        // Contact removal already succeeded; the refresh guard is best-effort.
+      }
+    },
+    [contacts, identity, updateContacts],
+  );
+
   async function exportBackup() {
     if (!identity) {
       return;
@@ -728,6 +772,17 @@ export default function App() {
         fingerprint: screen.invite.fingerprint,
       };
       await updateContacts([...contacts.filter((item) => item.pubkey !== contact.pubkey), contact]);
+      try {
+        const removed = await loadRemovedContacts(identity.publicKeyId);
+        if (removed.includes(contact.pubkey)) {
+          await saveRemovedContacts(
+            identity.publicKeyId,
+            removed.filter((pubkey) => pubkey !== contact.pubkey),
+          );
+        }
+      } catch {
+        // The contact is already back in the contact book.
+      }
       navigate({ type: "game", gameId: game.id, peerName: contact.name });
     } catch (caught) {
       if (isRelayUnavailable(caught)) {
@@ -872,6 +927,7 @@ export default function App() {
             offline={offline}
             relayReady={sessionReady && !offline}
             onContactsChange={(next) => void updateContacts(next)}
+            onOpenContact={(contact) => navigate({ type: "contact", contact })}
             onOpenGame={(gameId, peerName) => navigate({ type: "game", gameId, peerName })}
             onCreateGame={(contact) => void createGameWith(contact)}
             onPractice={() => navigate({ type: "practice" })}
@@ -881,6 +937,22 @@ export default function App() {
             onRelayUnavailable={markRelayUnavailable}
           />
         )}
+
+      {screen.type === "contact" && (
+        <ContactScreen
+          key={screen.contact.pubkey}
+          identity={identity}
+          contact={screen.contact}
+          offline={offline}
+          relayReady={sessionReady && !offline}
+          onBack={goHome}
+          onOpenGame={(gameId, peerName) => navigate({ type: "game", gameId, peerName })}
+          onCreateGame={(contact) => void createGameWith(contact)}
+          onBlock={blockContact}
+          onDelete={deleteContact}
+          onRelayUnavailable={markRelayUnavailable}
+        />
+      )}
 
       {screen.type === "practice" && (
         <LocalGameScreen

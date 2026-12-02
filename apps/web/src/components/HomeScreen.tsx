@@ -16,11 +16,13 @@ import { createInvite, inviteUrl } from "../invite";
 import {
   loadCachedGames,
   loadDeletedGameIds,
+  loadRemovedContacts,
   saveCachedGames,
   type CachedGame,
   type Contact,
   type StoredIdentity,
 } from "../storage";
+import { gameStatus } from "../gameSummary";
 import { StatusIndicator, type StatusIndicatorState } from "./StatusIndicator";
 import { useDelayedFlag } from "../useDelayedFlag";
 import { useInstallPrompt } from "../installPrompt";
@@ -32,6 +34,7 @@ interface HomeScreenProps {
   offline: boolean;
   relayReady: boolean;
   onContactsChange: (contacts: Contact[]) => void;
+  onOpenContact: (contact: Contact) => void;
   onOpenGame: (gameId: string, peerName: string) => void;
   onCreateGame: (contact: Contact) => void;
   onPractice: () => void;
@@ -43,68 +46,13 @@ interface HomeScreenProps {
 
 type LoadedGame = GameWithRemoteName & { offers: GameOffers };
 
-function gameResult(summary: CachedGame): string {
-  if (summary.meta.closedAt && summary.state.status === "active") {
-    return "Archived duplicate";
-  }
-  if (summary.state.status === "forfeit") {
-    return summary.state.forfeitBy === summary.myIndex
-      ? `${summary.peerName} won by forfeit`
-      : "You won by forfeit";
-  }
-  if (summary.state.status === "won") {
-    return summary.state.turn === summary.myIndex ? "You won" : `${summary.peerName} won`;
-  }
-  if (summary.state.status === "draw") {
-    return "Draw";
-  }
-  return summary.state.turn === summary.myIndex ? "Your turn" : `Waiting for ${summary.peerName}`;
-}
-
-function gameStatus(
-  summary: CachedGame,
-  offers: GameOffers | null,
-  myPubkey: string,
-): string {
-  const rematch = offers?.rematch ?? null;
-  const match = offers?.match ?? null;
-  const active = summary.state.status === "active" && !summary.meta.closedAt;
-
-  if (active && match?.status === "requested" && match.gameId === summary.meta.id) {
-    return match.requestedBy === myPubkey
-      ? "Match requested · waiting for opponent"
-      : "Match requested · make a move to accept";
-  }
-  if (active && rematch?.status === "requested" && rematch.newGameId === summary.meta.id) {
-    return rematch.requestedBy === myPubkey
-      ? "Rematch requested · waiting for opponent"
-      : "Rematch requested · make a move to accept";
-  }
-  if (match?.status === "declined" && match.gameId === summary.meta.id) {
-    return match.declinedBy === match.requestedBy ? "Match cancelled" : "Match declined";
-  }
-  if (rematch?.status === "declined" && rematch.newGameId === summary.meta.id) {
-    return rematch.declinedBy === rematch.requestedBy ? "Rematch cancelled" : "Rematch declined";
-  }
-
-  const result = gameResult(summary);
-  if (rematch?.status === "requested") {
-    return rematch.requestedBy === myPubkey
-      ? `${result} · Rematch requested`
-      : `${result} · Rematch wanted`;
-  }
-  if (rematch?.status === "declined") {
-    return `${result} · Rematch declined`;
-  }
-  return result;
-}
-
 export function HomeScreen({
   identity,
   contacts,
   offline,
   relayReady,
   onContactsChange,
+  onOpenContact,
   onOpenGame,
   onCreateGame,
   onPractice,
@@ -118,6 +66,7 @@ export function HomeScreen({
   const [restrictions, setRestrictions] = useState<MatchRestriction[]>([]);
   const gamesRef = useRef<CachedGame[]>([]);
   const deletedGameIdsRef = useRef<Set<string>>(new Set());
+  const removedContactPubkeysRef = useRef<Set<string>>(new Set());
   const refreshRequestRef = useRef(0);
   const initialRefreshDoneRef = useRef(false);
   const ownerRef = useRef(identity.publicKeyId);
@@ -252,6 +201,9 @@ export function HomeScreen({
       const updatedContacts = [...contacts];
       let contactsChanged = false;
       for (const [peer, name] of canonicalNames) {
+        if (removedContactPubkeysRef.current.has(peer)) {
+          continue;
+        }
         const index = updatedContacts.findIndex((contact) => contact.pubkey === peer);
         if (index === -1) {
           updatedContacts.push({
@@ -292,14 +244,16 @@ export function HomeScreen({
 
     async function start() {
       try {
-        const [cached, deletedIds] = await Promise.all([
+        const [cached, deletedIds, removedContacts] = await Promise.all([
           loadCachedGames(identity.publicKeyId),
           loadDeletedGameIds(identity.publicKeyId),
+          loadRemovedContacts(identity.publicKeyId),
         ]);
         if (cancelled) {
           return;
         }
         deletedGameIdsRef.current = new Set(deletedIds);
+        removedContactPubkeysRef.current = new Set(removedContacts);
         const visibleCached = cached.filter(
           (game) => !deletedGameIdsRef.current.has(game.meta.id),
         );
@@ -612,8 +566,14 @@ export function HomeScreen({
               return (
                 <li key={contact.pubkey} className="contact-card">
                   <div>
-                    <strong>{contact.name}</strong>
-                    <span className="fingerprint">{contact.fingerprint}</span>
+                    <button
+                      type="button"
+                      className="contact-open"
+                      onClick={() => onOpenContact(contact)}
+                    >
+                      <strong>{contact.name}</strong>
+                      <span className="fingerprint">{contact.fingerprint}</span>
+                    </button>
                     {note && <span className="card-subtitle">{note}</span>}
                   </div>
                   <button

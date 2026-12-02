@@ -2116,6 +2116,112 @@ test("creating a game with an existing peer reuses the open game", async ({ brow
   await contextB.close();
 });
 
+test("contact details show the active game and log, and blocking moves the contact", async ({
+  browser,
+  page: pageA,
+}) => {
+  await openPage(pageA, "/");
+  await pageA.getByRole("button", { name: "Create invite link" }).click();
+  const inviteLink = await pageA.locator("#invite-link").inputValue();
+
+  const contextB = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const pageB = await contextB.newPage();
+  await openPage(pageB, inviteLink);
+  await pageB.getByRole("button", { name: "Accept invite and start game" }).click();
+  await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
+
+  await pageA.reload();
+  await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
+  const activeCards = pageA.locator('section[aria-labelledby="games-heading"] .card-list .card');
+  await expect(activeCards).toHaveCount(1, { timeout: 15_000 });
+  await activeCards.first().click();
+  await pageA.getByRole("button", { name: "Forfeit" }).click();
+  await pageA.getByRole("button", { name: "Done" }).click();
+  await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
+  await expect(pageA.locator(".game-log .card")).toHaveCount(1);
+
+  // Create a newer active game after filing the finished one in the log.
+  await pageA.locator(".contact-card").first().getByRole("button", { name: "Play" }).click();
+  await expect(pageA.getByRole("heading", { name: /^Game with / })).toBeVisible();
+  await pageA.getByRole("button", { name: "Back" }).click();
+  await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
+
+  await pageA.locator(".contact-card .contact-open").first().click();
+  await expect(pageA.getByRole("heading", { name: /^Contact: / })).toBeVisible();
+  await expect(
+    pageA.locator('section[aria-labelledby="contact-active-heading"] .card'),
+  ).toHaveCount(1);
+  await expect(
+    pageA.locator('section[aria-labelledby="contact-log-heading"] .card'),
+  ).toHaveCount(1);
+  expect(await runAxe(pageA)).toEqual([]);
+
+  await pageA.getByRole("button", { name: "Block player" }).click();
+  const dialog = pageA.getByRole("dialog", { name: /^Block / });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Block player" }).click();
+  await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
+  await expect(pageA.getByRole("heading", { name: "Blocked players" })).toBeVisible({
+    timeout: 15_000,
+  });
+  await expect(
+    pageA.locator('section[aria-labelledby="contacts-heading"] .contact-card'),
+  ).toHaveCount(0);
+  await expect(
+    pageA.locator('section[aria-labelledby="blocked-heading"] .contact-card'),
+  ).toHaveCount(1);
+  expect(await runAxe(pageA)).toEqual([]);
+
+  await contextB.close();
+});
+
+test("deleting a contact removes it without deleting game history", async ({
+  browser,
+  page: pageA,
+}) => {
+  await openPage(pageA, "/");
+  await pageA.getByRole("button", { name: "Create invite link" }).click();
+  const inviteLink = await pageA.locator("#invite-link").inputValue();
+
+  const contextB = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const pageB = await contextB.newPage();
+  await openPage(pageB, inviteLink);
+  await pageB.getByRole("button", { name: "Accept invite and start game" }).click();
+  await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
+
+  await pageA.reload();
+  await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
+  await expect(pageA.locator(".contact-card .contact-open").first()).toBeVisible();
+
+  await pageA.locator(".contact-card .contact-open").first().click();
+  await expect(pageA.getByRole("heading", { name: /^Contact: / })).toBeVisible();
+
+  await pageA.getByRole("button", { name: "Delete contact" }).click();
+  const dialog = pageA.getByRole("dialog", { name: /^Delete contact / });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Delete contact" }).click();
+  await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
+  await expect(
+    pageA.locator('section[aria-labelledby="contacts-heading"] .contact-card'),
+  ).toHaveCount(0);
+  await expect(
+    pageA.locator('section[aria-labelledby="games-heading"] .card-list .card'),
+  ).toHaveCount(1, { timeout: 15_000 });
+
+  // The contact stays hidden after a reload even though the game still exists.
+  await pageA.reload();
+  await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
+  await expect(
+    pageA.locator('section[aria-labelledby="contacts-heading"] .contact-card'),
+  ).toHaveCount(0);
+  await expect(
+    pageA.locator('section[aria-labelledby="games-heading"] .card-list .card'),
+  ).toHaveCount(1, { timeout: 15_000 });
+  expect(await runAxe(pageA)).toEqual([]);
+
+  await contextB.close();
+});
+
 test("forfeit at any time ends the game and Done files it in the log", async ({ browser, page: pageA }) => {
   await openPage(pageA, "/");
   await pageA.getByRole("button", { name: "Create invite link" }).click();

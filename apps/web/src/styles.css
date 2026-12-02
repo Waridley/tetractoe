@@ -516,6 +516,28 @@ p {
   gap: 0.15rem;
 }
 
+.contact-open {
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.15rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+}
+
+.contact-open:hover {
+  border-color: transparent;
+  text-decoration: underline;
+}
+
+.contact-open strong {
+  overflow-wrap: anywhere;
+}
+
 .invite-box {
   margin-top: 1rem;
   display: flex;

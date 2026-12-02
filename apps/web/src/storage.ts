@@ -37,6 +37,12 @@ interface DeletedGameCache {
   savedAt: string;
 }
 
+interface RemovedContactCache {
+  owner: string;
+  pubkeys: string[];
+  savedAt: string;
+}
+
 const DB_NAME = "tetractoe";
 const LEGACY_DB_NAME = "tetralattice";
 const STORE_NAME = "kv";
@@ -44,6 +50,7 @@ const IDENTITY_KEY = "identity";
 const CONTACTS_KEY = "contacts";
 const GAMES_KEY = "games";
 const DELETED_GAMES_KEY = "deletedGames";
+const REMOVED_CONTACTS_KEY = "removedContacts";
 
 let databasePromise: Promise<IDBDatabase> | null = null;
 
@@ -178,6 +185,27 @@ export async function saveDeletedGameIds(owner: string, ids: string[]): Promise<
   await setValue(DELETED_GAMES_KEY, {
     owner,
     ids,
+    savedAt: new Date().toISOString(),
+  });
+}
+
+/**
+ * Contacts are normally rebuilt from game participants on every refresh. A
+ * deleted contact is remembered here so the contact book does not silently
+ * re-add that player while their games are still listed.
+ */
+export async function loadRemovedContacts(owner: string): Promise<string[]> {
+  const cache = await getValue<RemovedContactCache>(REMOVED_CONTACTS_KEY);
+  if (!cache || cache.owner !== owner) {
+    return [];
+  }
+  return cache.pubkeys ?? [];
+}
+
+export async function saveRemovedContacts(owner: string, pubkeys: string[]): Promise<void> {
+  await setValue(REMOVED_CONTACTS_KEY, {
+    owner,
+    pubkeys,
     savedAt: new Date().toISOString(),
   });
 }
