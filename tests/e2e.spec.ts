@@ -2222,6 +2222,141 @@ test("deleting a contact removes it without deleting game history", async ({
   await contextB.close();
 });
 
+test("an archived game opened from contact details stacks above the contact screen", async ({
+  browser,
+  page: pageA,
+}) => {
+  await openPage(pageA, "/");
+  await pageA.getByRole("button", { name: "Create invite link" }).click();
+  const inviteLink = await pageA.locator("#invite-link").inputValue();
+
+  const contextB = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const pageB = await contextB.newPage();
+  await openPage(pageB, inviteLink);
+  await pageB.getByRole("button", { name: "Accept invite and start game" }).click();
+  await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
+
+  await pageA.reload();
+  await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
+  const activeCards = pageA.locator('section[aria-labelledby="games-heading"] .card-list .card');
+  await expect(activeCards).toHaveCount(1, { timeout: 15_000 });
+  await activeCards.first().click();
+  await pageA.getByRole("button", { name: "Forfeit" }).click();
+  await pageA.getByRole("button", { name: "Done" }).click();
+  await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
+  await expect(pageA.locator(".game-log .card")).toHaveCount(1);
+
+  await pageA.locator(".contact-card .contact-open").first().click();
+  await expect(pageA.getByRole("heading", { name: /^Contact: / })).toBeVisible();
+  expect(await pageA.evaluate(() => window.location.search)).toContain("screen=contact");
+
+  await pageA.locator('section[aria-labelledby="contact-log-heading"] .card').first().click();
+  await expect(pageA.getByRole("heading", { name: /^Game with / })).toBeVisible();
+  expect(await pageA.evaluate(() => window.location.search)).toContain("game=");
+
+  await pageA.reload();
+  await expect(pageA.getByRole("heading", { name: /^Game with / })).toBeVisible();
+
+  // Back walks from the game to the contact detail, then from there to the menu.
+  await pageA.getByRole("button", { name: "Back" }).click();
+  await expect(pageA.getByRole("heading", { name: /^Contact: / })).toBeVisible();
+  expect(await pageA.evaluate(() => window.location.search)).toContain("screen=contact");
+
+  await pageA.getByRole("button", { name: "Back" }).click();
+  await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
+
+  await contextB.close();
+});
+
+test("notification navigation from contact details replaces the stack", async ({
+  browser,
+  page: pageA,
+}) => {
+  await pageA.addInitScript(() => {
+    const listeners: Array<(event: MessageEvent) => void> = [];
+    const serviceWorker = {
+      addEventListener(type: string, listener: EventListener) {
+        if (type === "message") {
+          listeners.push(listener as (event: MessageEvent) => void);
+        }
+      },
+      removeEventListener(type: string, listener: EventListener) {
+        if (type === "message") {
+          const index = listeners.indexOf(listener as (event: MessageEvent) => void);
+          if (index >= 0) {
+            listeners.splice(index, 1);
+          }
+        }
+      },
+      ready: Promise.resolve(),
+      getRegistration: async () => null,
+      getRegistrations: async () => [],
+    };
+    Object.defineProperty(Navigator.prototype, "serviceWorker", {
+      configurable: true,
+      get: () => serviceWorker,
+    });
+    Object.defineProperty(window, "__emitTetractoeNavigation", {
+      configurable: true,
+      value: (data: unknown) => {
+        const event = new MessageEvent("message", { data });
+        for (const listener of listeners) {
+          listener(event);
+        }
+      },
+    });
+  });
+
+  await openPage(pageA, "/");
+  await pageA.getByRole("button", { name: "Create invite link" }).click();
+  const inviteLink = await pageA.locator("#invite-link").inputValue();
+
+  const contextB = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const pageB = await contextB.newPage();
+  await openPage(pageB, inviteLink);
+  await pageB.getByRole("button", { name: "Accept invite and start game" }).click();
+  await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
+
+  const gameId = await pageB.evaluate(async () => {
+    const response = await fetch("/api/games");
+    const data = (await response.json()) as { games: Array<{ id: string }> };
+    return data.games[0].id;
+  });
+
+  await pageA.reload();
+  await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
+  await expect(pageA.locator(".contact-card .contact-open").first()).toBeVisible();
+  await pageA.locator(".contact-card .contact-open").first().click();
+  await expect(pageA.getByRole("heading", { name: /^Contact: / })).toBeVisible();
+  await pageA.locator('section[aria-labelledby="contact-active-heading"] .card').first().click();
+  await expect(pageA.getByRole("heading", { name: /^Game with / })).toBeVisible();
+  await expect(pageA.getByRole("heading", { name: /^Contact: / })).toHaveCount(0);
+
+  // The notification arrives while the game is stacked above the contact.
+  await pageA.evaluate(
+    (id) => {
+      (window as unknown as {
+        __emitTetractoeNavigation: (data: unknown) => void;
+      }).__emitTetractoeNavigation({
+        type: "tetractoe:navigate",
+        gameId: id,
+        peerName: "Notification Peer",
+      });
+    },
+    gameId,
+  );
+
+  await expect(pageA.getByRole("heading", { name: /^Game with / })).toBeVisible();
+  await expect(pageA.getByRole("heading", { name: /^Contact: / })).toHaveCount(0);
+  expect(await pageA.evaluate(() => window.location.search)).toContain("game=");
+
+  await pageA.getByRole("button", { name: "Back" }).click();
+  await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
+  await expect(pageA.getByRole("heading", { name: /^Contact: / })).toHaveCount(0);
+
+  await contextB.close();
+});
+
 test("forfeit at any time ends the game and Done files it in the log", async ({ browser, page: pageA }) => {
   await openPage(pageA, "/");
   await pageA.getByRole("button", { name: "Create invite link" }).click();

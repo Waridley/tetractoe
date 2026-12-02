@@ -52,8 +52,13 @@ type Screen =
   | { type: "game"; gameId: string; peerName: string }
   | { type: "join"; invite: VerifiedInvite; raw: Invite };
 
+interface OverlayHistoryState {
+  tetractoeScreen: "overlay";
+  depth: number;
+}
+
 const HISTORY_HOME = { tetractoeScreen: "home" } as const;
-const HISTORY_OVERLAY = { tetractoeScreen: "overlay" } as const;
+const MAX_OVERLAY_DEPTH = 2;
 
 function isOverlayHistory(state: unknown): boolean {
   return Boolean(
@@ -61,6 +66,26 @@ function isOverlayHistory(state: unknown): boolean {
       typeof state === "object" &&
       (state as { tetractoeScreen?: unknown }).tetractoeScreen === "overlay",
   );
+}
+
+function overlayHistory(depth: number): OverlayHistoryState {
+  return {
+    tetractoeScreen: "overlay",
+    depth: Math.min(MAX_OVERLAY_DEPTH, Math.max(1, Math.floor(depth))),
+  };
+}
+
+function overlayDepth(state: unknown): number {
+  if (!isOverlayHistory(state)) {
+    return 0;
+  }
+  const depth = (state as { depth?: unknown }).depth;
+  if (typeof depth === "number" && Number.isFinite(depth)) {
+    return Math.min(MAX_OVERLAY_DEPTH, Math.max(1, Math.floor(depth)));
+  }
+  // History entries created by older builds have no depth and behave like the
+  // single normal sub-screen slot.
+  return 1;
 }
 
 const SETTINGS_KEY = "tetractoe-settings";
@@ -104,19 +129,25 @@ function loadSettings(): DisplaySettings {
 interface LocationRoute {
   invite: Invite | null;
   gameId: string | null;
-  screen: "practice" | "rules" | "tutorial" | null;
+  screen: "practice" | "rules" | "tutorial" | "contact" | null;
+  contactPeer: string | null;
 }
 
 function readLocationRoute(): LocationRoute {
   const params = new URLSearchParams(window.location.search);
-  const screen = params.get("screen");
+  const screenValue = params.get("screen");
+  const screen =
+    screenValue === "practice" ||
+    screenValue === "rules" ||
+    screenValue === "tutorial" ||
+    screenValue === "contact"
+      ? screenValue
+      : null;
   return {
     invite: parseInviteFromLocation(),
     gameId: params.get("game"),
-    screen:
-      screen === "practice" || screen === "rules" || screen === "tutorial"
-        ? screen
-        : null,
+    screen,
+    contactPeer: screen === "contact" ? params.get("peer") : null,
   };
 }
 
@@ -141,6 +172,9 @@ function urlForScreen(screen: Screen): string {
       url.searchParams.set("join", JSON.stringify(screen.raw));
       break;
     case "contact":
+      url.searchParams.set("screen", "contact");
+      url.searchParams.set("peer", screen.contact.pubkey);
+      break;
     case "home":
       break;
   }
@@ -227,6 +261,7 @@ export default function App() {
   const [setupBusy, setSetupBusy] = useState(false);
   const [setupError, setSetupError] = useState<string | null>(null);
   const connectionAttemptRef = useRef(0);
+  const pendingNavigationRef = useRef<Screen | null>(null);
 
   useEffect(() => {
     document.documentElement.style.setProperty("--ui-scale", String(settings.uiScale));
@@ -234,22 +269,43 @@ export default function App() {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
   }, [settings]);
 
-  const navigate = useCallback((next: Screen) => {
-    // Keep exactly one history entry above the main menu. Moving between
-    // sub-screens replaces that entry so Back always lands on the menu.
-    const url = urlForScreen(next);
-    if (isOverlayHistory(window.history.state)) {
-      window.history.replaceState(HISTORY_OVERLAY, "", url);
-    } else {
-      window.history.pushState(HISTORY_OVERLAY, "", url);
-    }
-    setScreen(next);
-    window.scrollTo({ top: 0, left: 0, behavior: "auto" });
-  }, []);
+  const navigate = useCallback(
+    (next: Screen, options: { stack?: boolean; replaceStack?: boolean } = {}) => {
+      // The normal sub-screen slot sits directly above the main menu. Moving
+      // between sibling screens replaces that slot so Back never has to walk
+      // through them. Contact details are the one allowed parent: opening a
+      // game from them may stack the game above the contact screen.
+      const url = urlForScreen(next);
+      if (isOverlayHistory(window.history.state)) {
+        const depth = overlayDepth(window.history.state);
 
-  const goHome = useCallback(() => {
-    // From a sub-screen this walks the single overlay entry back to the menu.
-    // From the menu it leaves the app.
+        // Notification and invite routes must collapse a contact-detail stack
+        // back to the normal one-screen slot. There is no history "delete", so
+        // step back to the lower overlay entry and replace it once popstate
+        // returns; the previous menu entry remains underneath.
+        if (options.replaceStack && depth > 1) {
+          pendingNavigationRef.current = next;
+          window.history.go(-(depth - 1));
+          return;
+        }
+
+        if (options.stack && depth < MAX_OVERLAY_DEPTH) {
+          window.history.pushState(overlayHistory(depth + 1), "", url);
+        } else {
+          window.history.replaceState(overlayHistory(depth), "", url);
+        }
+      } else {
+        window.history.pushState(overlayHistory(1), "", url);
+      }
+      setScreen(next);
+      window.scrollTo({ top: 0, left: 0, behavior: "auto" });
+    },
+    [],
+  );
+
+  const goBack = useCallback(() => {
+    // Walk one history level back. From a sub-screen this lands on the menu or
+    // on a contact detail screen; from the menu it leaves the app.
     window.history.back();
   }, []);
 
@@ -262,7 +318,10 @@ export default function App() {
         if (!isOverlayHistory(window.history.state)) {
           resetHomeHistory();
         }
-        navigate({ type: "join", invite: verified, raw: route.invite });
+        navigate(
+          { type: "join", invite: verified, raw: route.invite },
+          { replaceStack: true },
+        );
       } catch (caught) {
         setJoinError(caught instanceof Error ? caught.message : "Invalid invite link.");
         resetHomeHistory();
@@ -288,6 +347,23 @@ export default function App() {
       return;
     }
 
+    if (route.screen === "contact") {
+      const storedContacts = await loadContacts();
+      const contact = route.contactPeer
+        ? storedContacts.find((item) => item.pubkey === route.contactPeer)
+        : undefined;
+      if (contact) {
+        if (!isOverlayHistory(window.history.state)) {
+          resetHomeHistory();
+        }
+        navigate({ type: "contact", contact });
+      } else {
+        resetHomeHistory();
+        setScreen({ type: "home" });
+      }
+      return;
+    }
+
     if (route.screen) {
       if (!isOverlayHistory(window.history.state)) {
         resetHomeHistory();
@@ -302,15 +378,23 @@ export default function App() {
 
   useEffect(() => {
     function handlePopState() {
-      // The URL is the source of truth. Back from a sub-screen lands on the
-      // main menu's URL; Back from there leaves the app.
-      void routeFromLocation(identity?.publicKeyId ?? "");
+      const pending = pendingNavigationRef.current;
+      if (pending) {
+        // A notification/invite navigation collapsed a stacked contact screen.
+        // Replace the lower overlay entry with the requested screen.
+        pendingNavigationRef.current = null;
+        navigate(pending);
+      } else {
+        // The URL is the source of truth otherwise. Back from a sub-screen
+        // lands on the previous screen; Back from the menu leaves the app.
+        void routeFromLocation(identity?.publicKeyId ?? "");
+      }
       window.scrollTo({ top: 0, left: 0, behavior: "auto" });
     }
 
     window.addEventListener("popstate", handlePopState);
     return () => window.removeEventListener("popstate", handlePopState);
-  }, [identity?.publicKeyId, routeFromLocation]);
+  }, [identity?.publicKeyId, navigate, routeFromLocation]);
 
   useEffect(() => {
     if (!("serviceWorker" in navigator)) {
@@ -341,7 +425,7 @@ export default function App() {
         typeof data.peerName === "string" && data.peerName.trim()
           ? data.peerName.trim()
           : "your opponent";
-      navigate({ type: "game", gameId, peerName });
+      navigate({ type: "game", gameId, peerName }, { replaceStack: true });
     }
 
     navigator.serviceWorker.addEventListener("message", handleServiceWorkerMessage);
@@ -591,7 +675,7 @@ export default function App() {
   }, [offline, retryConnection]);
 
   const createGameWith = useCallback(
-    async (contact: Contact) => {
+    async (contact: Contact, stack = false) => {
       if (!identity) {
         return;
       }
@@ -605,7 +689,7 @@ export default function App() {
         } catch {
           // Profile publication is best-effort; the game is still playable.
         }
-        navigate({ type: "game", gameId: game.id, peerName: contact.name });
+        navigate({ type: "game", gameId: game.id, peerName: contact.name }, { stack });
       } catch (caught) {
         if (isRelayUnavailable(caught)) {
           markRelayUnavailable();
@@ -945,9 +1029,11 @@ export default function App() {
           contact={screen.contact}
           offline={offline}
           relayReady={sessionReady && !offline}
-          onBack={goHome}
-          onOpenGame={(gameId, peerName) => navigate({ type: "game", gameId, peerName })}
-          onCreateGame={(contact) => void createGameWith(contact)}
+          onBack={goBack}
+          onOpenGame={(gameId, peerName) =>
+            navigate({ type: "game", gameId, peerName }, { stack: true })
+          }
+          onCreateGame={(contact) => void createGameWith(contact, true)}
           onBlock={blockContact}
           onDelete={deleteContact}
           onRelayUnavailable={markRelayUnavailable}
@@ -959,18 +1045,18 @@ export default function App() {
           viewMode={settings.viewMode}
           theme={settings.theme}
           showLabels={settings.showLabels}
-          onBack={goHome}
+          onBack={goBack}
         />
       )}
 
-      {screen.type === "rules" && <RulesOverviewScreen onBack={goHome} />}
+      {screen.type === "rules" && <RulesOverviewScreen onBack={goBack} />}
 
       {screen.type === "tutorial" && (
         <TutorialScreen
           viewMode={settings.viewMode}
           theme={settings.theme}
           showLabels={settings.showLabels}
-          onBack={goHome}
+          onBack={goBack}
         />
       )}
 
@@ -986,7 +1072,7 @@ export default function App() {
           viewMode={settings.viewMode}
           theme={settings.theme}
           showLabels={settings.showLabels}
-          onBack={goHome}
+          onBack={goBack}
           onRematch={(peerPubkey, peerName, rematchGameId) =>
             void createRematch(peerPubkey, peerName, rematchGameId)
           }
@@ -1000,7 +1086,7 @@ export default function App() {
           busy={busy}
           error={joinError}
           onAccept={() => void acceptInvite()}
-          onCancel={goHome}
+          onCancel={goBack}
         />
       )}
       </main>
