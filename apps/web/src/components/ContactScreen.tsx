@@ -201,11 +201,14 @@ export function ContactScreen({
 
   return (
     <div>
+      <div className="toolbar">
+        <button type="button" className="secondary" onClick={onBack}>
+          Back
+        </button>
+      </div>
+
       <section className="join-card" aria-labelledby="contact-heading">
         <div className="toolbar">
-          <button type="button" className="secondary" onClick={onBack}>
-            Back
-          </button>
           <button type="button" onClick={() => onCreateGame(contact)}>
             Play
           </button>
