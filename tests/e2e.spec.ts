@@ -1619,6 +1619,22 @@ test("browser back from a match returns to the main menu", async ({ page }) => {
 
   await page.getByRole("button", { name: "Start practice game" }).click();
   await expect(page.getByRole("heading", { name: "Local practice" })).toBeVisible();
+  expect(await page.evaluate(() => window.location.search)).toBe("?screen=practice");
+
+  await page.goBack();
+  await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
+});
+
+test("reloading a sub-screen keeps it open and Back returns to the menu", async ({ page }) => {
+  await openPage(page, "/");
+  await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Start practice game" }).click();
+  await expect(page.getByRole("heading", { name: "Local practice" })).toBeVisible();
+
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Local practice" })).toBeVisible();
+  expect(await page.evaluate(() => window.location.search)).toBe("?screen=practice");
 
   await page.goBack();
   await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
@@ -1637,6 +1653,8 @@ test("back from join and accepted-invite screens returns to the main menu", asyn
 
   await openPage(pageB, inviteLink);
   await expect(pageB.getByRole("heading", { name: /^Join / })).toBeVisible();
+  expect(await pageB.evaluate(() => window.location.search)).toContain("?join=");
+
   await pageB.getByRole("button", { name: "Cancel" }).click();
   await expect(pageB.getByRole("heading", { name: "Your games" })).toBeVisible();
   expect(await pageB.evaluate(() => window.location.search)).toBe("");
@@ -1644,6 +1662,7 @@ test("back from join and accepted-invite screens returns to the main menu", asyn
   await openPage(pageB, inviteLink);
   await pageB.getByRole("button", { name: "Accept invite and start game" }).click();
   await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
+  expect(await pageB.evaluate(() => window.location.search)).toContain("?game=");
 
   await pageB.goBack();
   await expect(pageB.getByRole("heading", { name: "Your games" })).toBeVisible();
@@ -1967,7 +1986,12 @@ test("notification game deep link opens the matching game", async ({ browser, pa
   await openPage(pageB, `/?game=${encodeURIComponent(gameId)}`);
   await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
   await expect(pageB.getByRole("button", { name: "A1, empty" })).toBeVisible();
-  expect(await pageB.evaluate(() => window.location.search)).toBe("");
+  expect(await pageB.evaluate(() => window.location.search)).toBe(
+    `?game=${encodeURIComponent(gameId)}`,
+  );
+
+  await pageB.reload();
+  await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
 
   await pageB.goBack();
   await expect(pageB.getByRole("heading", { name: "Your games" })).toBeVisible();

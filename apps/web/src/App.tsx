@@ -96,20 +96,53 @@ function loadSettings(): DisplaySettings {
   };
 }
 
-function takeLocationRoute(): { invite: Invite | null; gameId: string | null } {
+interface LocationRoute {
+  invite: Invite | null;
+  gameId: string | null;
+  screen: "practice" | "rules" | "tutorial" | null;
+}
+
+function readLocationRoute(): LocationRoute {
   const params = new URLSearchParams(window.location.search);
-  const invite = parseInviteFromLocation();
-  const gameId = params.get("game");
+  const screen = params.get("screen");
+  return {
+    invite: parseInviteFromLocation(),
+    gameId: params.get("game"),
+    screen:
+      screen === "practice" || screen === "rules" || screen === "tutorial"
+        ? screen
+        : null,
+  };
+}
 
-  // The main menu is the base history entry. Remove routing parameters so the
-  // URL stays clean after navigating back to it.
-  params.delete("join");
-  params.delete("game");
+function baseUrl(): string {
   const url = new URL(window.location.href);
-  url.search = params.toString();
-  window.history.replaceState(HISTORY_HOME, "", url);
+  url.search = "";
+  return url.toString();
+}
 
-  return { invite, gameId };
+function urlForScreen(screen: Screen): string {
+  const url = new URL(baseUrl());
+  switch (screen.type) {
+    case "practice":
+    case "rules":
+    case "tutorial":
+      url.searchParams.set("screen", screen.type);
+      break;
+    case "game":
+      url.searchParams.set("game", screen.gameId);
+      break;
+    case "join":
+      url.searchParams.set("join", JSON.stringify(screen.raw));
+      break;
+    case "home":
+      break;
+  }
+  return url.toString();
+}
+
+function resetHomeHistory(): void {
+  window.history.replaceState(HISTORY_HOME, "", baseUrl());
 }
 
 interface RestoreOutcome {
@@ -198,10 +231,11 @@ export default function App() {
   const navigate = useCallback((next: Screen) => {
     // Keep exactly one history entry above the main menu. Moving between
     // sub-screens replaces that entry so Back always lands on the menu.
+    const url = urlForScreen(next);
     if (isOverlayHistory(window.history.state)) {
-      window.history.replaceState(HISTORY_OVERLAY, "");
+      window.history.replaceState(HISTORY_OVERLAY, "", url);
     } else {
-      window.history.pushState(HISTORY_OVERLAY, "");
+      window.history.pushState(HISTORY_OVERLAY, "", url);
     }
     setScreen(next);
     window.scrollTo({ top: 0, left: 0, behavior: "auto" });
@@ -214,44 +248,63 @@ export default function App() {
   }, []);
 
   const routeFromLocation = useCallback(async (owner: string) => {
-    const { invite: raw, gameId } = takeLocationRoute();
+    const route = readLocationRoute();
 
-    if (raw) {
+    if (route.invite) {
       try {
-        const verified = await verifyInvite(raw);
-        navigate({ type: "join", invite: verified, raw });
+        const verified = await verifyInvite(route.invite);
+        if (!isOverlayHistory(window.history.state)) {
+          resetHomeHistory();
+        }
+        navigate({ type: "join", invite: verified, raw: route.invite });
       } catch (caught) {
         setJoinError(caught instanceof Error ? caught.message : "Invalid invite link.");
+        resetHomeHistory();
+        setScreen({ type: "home" });
       }
       return;
     }
 
-    if (gameId) {
+    if (route.gameId) {
       let peerName = "your opponent";
       try {
-        const cached = await loadCachedGame(owner, gameId);
+        const cached = await loadCachedGame(owner, route.gameId);
         if (cached?.peerName) {
           peerName = cached.peerName;
         }
       } catch {
         // The game screen will resolve the name from the relay profile.
       }
-      navigate({ type: "game", gameId, peerName });
+      if (!isOverlayHistory(window.history.state)) {
+        resetHomeHistory();
+      }
+      navigate({ type: "game", gameId: route.gameId, peerName });
+      return;
     }
+
+    if (route.screen) {
+      if (!isOverlayHistory(window.history.state)) {
+        resetHomeHistory();
+      }
+      navigate({ type: route.screen });
+      return;
+    }
+
+    resetHomeHistory();
+    setScreen({ type: "home" });
   }, [navigate]);
 
   useEffect(() => {
     function handlePopState() {
-      // Any back navigation returns to the main menu. Normalizing the current
-      // entry means a further Back from the menu leaves the app.
-      window.history.replaceState(HISTORY_HOME, "");
-      setScreen({ type: "home" });
+      // The URL is the source of truth. Back from a sub-screen lands on the
+      // main menu's URL; Back from there leaves the app.
+      void routeFromLocation(identity?.publicKeyId ?? "");
       window.scrollTo({ top: 0, left: 0, behavior: "auto" });
     }
 
     window.addEventListener("popstate", handlePopState);
     return () => window.removeEventListener("popstate", handlePopState);
-  }, []);
+  }, [identity?.publicKeyId, routeFromLocation]);
 
   useEffect(() => {
     if (!("serviceWorker" in navigator)) {
