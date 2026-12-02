@@ -508,9 +508,9 @@ test("tutorial action ring uses a bright color for each theme", async ({ page })
   await expect.poll(pieceTooltipColor).toBe("rgb(0, 255, 0)");
 
   await page.locator("#theme").selectOption("sanctuary");
-  await expect.poll(ringColor).toBe("rgb(245, 197, 66)");
-  await expect.poll(tooltipColor).toBe("rgb(245, 197, 66)");
-  await expect.poll(pieceTooltipColor).toBe("rgb(245, 197, 66)");
+  await expect.poll(ringColor).toBe("rgb(255, 235, 59)");
+  await expect.poll(tooltipColor).toBe("rgb(255, 235, 59)");
+  await expect.poll(pieceTooltipColor).toBe("rgb(255, 235, 59)");
 
   await page.locator("#theme").selectOption("contrast");
   await expect.poll(ringColor).toBe("rgb(255, 0, 255)");
