@@ -90,7 +90,7 @@ const PALETTES: Record<Theme, Palette> = {
     lightOutline: "#2b1a12",
     darkPiece: "#3a2418",
     darkBody: "#24140c",
-    darkOutline: "#f0dcc0",
+    darkOutline: "#fbf5eb",
     accent: "#66c188",
   },
   contrast: {

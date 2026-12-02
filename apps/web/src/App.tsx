@@ -108,11 +108,12 @@ function loadSettings(): DisplaySettings {
       return {
         uiScale: normalizeScale(parsed.uiScale),
         theme:
+          parsed.theme === "light" ||
           parsed.theme === "dark" ||
           parsed.theme === "sanctuary" ||
           parsed.theme === "contrast"
             ? parsed.theme
-            : "light",
+            : "sanctuary",
         viewMode: parsed.viewMode === "3d" ? "3d" : "top-down",
         showLabels: Boolean(parsed.showLabels),
       };
@@ -122,10 +123,9 @@ function loadSettings(): DisplaySettings {
   }
 
   const prefersContrast = window.matchMedia("(prefers-contrast: more)").matches;
-  const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
   return {
     uiScale: 1,
-    theme: prefersContrast ? "contrast" : prefersDark ? "dark" : "light",
+    theme: prefersContrast ? "contrast" : "sanctuary",
     viewMode: "top-down",
     showLabels: false,
   };

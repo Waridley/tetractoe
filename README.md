@@ -20,7 +20,7 @@ The repository directory is named `quarto`, but the product name is **Tetractoe*
 - Active, review, and archived game lists cached locally so they survive reloads and relay outages; closed games are removed from the relay after a configurable retention window.
 - Identity backup export and restore, including contacts and device-only archived games, so the same identity can be used from multiple devices. Active games and relay-retained archived games sync from the relay; device-only archives are copied in the backup and ignored by the relay if absent.
 - First-run onboarding: choose a display name, accept or regenerate a human-readable generated name, or import an existing identity backup. Display names can be edited later from the header; the key fingerprint remains the internal identifier.
-- System theme preference defaults.
+- Sanctuary theme by default; system high-contrast preference is honored.
 - PWA manifest and service worker.
 - Opt-in Web Push move notifications; notifications open the matching game.
 - Tailnet-friendly relay deployment.

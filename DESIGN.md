@@ -374,7 +374,7 @@ Accessibility is a primary requirement, not a polish step.
 
 - WCAG 2.2 AA: 4.5:1 text, 3:1 non-text, visible focus indicators.
 - Light, dark, sanctuary, and high-contrast themes.
-- Honor `prefers-color-scheme`, `prefers-contrast`, and `prefers-reduced-motion`.
+- Sanctuary is the default theme. Honor `prefers-contrast` and `prefers-reduced-motion`.
 - Never rely on color alone:
   - color: strong outlines and optional text badges,
   - shape: circle (3-axis cylinder cross in 3D) vs triangle (tetrahedron in 3D),

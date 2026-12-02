@@ -152,7 +152,10 @@ test("home loads and scaling works", async ({ page }) => {
   await openPage(page, "/");
   await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
 
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "sanctuary");
+
   await page.locator("summary").filter({ hasText: "Settings" }).click();
+  await expect(page.locator("#theme")).toHaveValue("sanctuary");
   await expect(page.locator(".setting-row > span").filter({ hasText: "Interface scale: 100%" })).toBeVisible();
 
   await openScaleDialog(page);

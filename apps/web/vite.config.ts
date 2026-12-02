@@ -25,8 +25,8 @@ export default defineConfig({
         name: "Tetractoe",
         short_name: "Tetractoe",
         description: "An asynchronous four-in-a-line strategy game.",
-        theme_color: "#111827",
-        background_color: "#f6f7f9",
+        theme_color: "#2b2d2f",
+        background_color: "#2b2d2f",
         display: "standalone",
         start_url: "/",
         icons: [
