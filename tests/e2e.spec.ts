@@ -1521,6 +1521,90 @@ test("cached game list and archived logs survive an unreachable relay", async ({
   await contextB.close();
 });
 
+test("unreadable games prompt for deletion instead of a persistent warning", async ({ page }) => {
+  await openPage(page, "/");
+  await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
+
+  const publicKeyId = await page.evaluate(async () => {
+    const database = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open("tetractoe", 1);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const identity = await new Promise<{ publicKeyId?: string }>((resolve, reject) => {
+      const request = database
+        .transaction("kv", "readonly")
+        .objectStore("kv")
+        .get("identity");
+      request.onsuccess = () => resolve(request.result as { publicKeyId?: string });
+      request.onerror = () => reject(request.error);
+    });
+    database.close();
+    if (!identity?.publicKeyId) {
+      throw new Error("The app did not create an identity");
+    }
+    return identity.publicKeyId;
+  });
+
+  const now = new Date().toISOString();
+  const gameId = "unreadable-test-game";
+  const meta = {
+    id: gameId,
+    playerA: publicKeyId,
+    playerB: publicKeyId,
+    gameSalt: "AAAAAAAAAAAAAAAAAAAAAA==",
+    genesisHash: "genesis",
+    createdAt: now,
+    updatedAt: now,
+    lastSeq: 1,
+    lastHash: "genesis",
+    closedAt: null,
+  };
+  const detail = {
+    game: meta,
+    moves: [
+      {
+        gameId,
+        seq: 1,
+        actorPubkey: publicKeyId,
+        ciphertext: "invalid",
+        iv: "AAAAAAAAAAAAAAAA",
+        prevHash: meta.genesisHash,
+        signature: "invalid",
+      },
+    ],
+    profiles: [],
+  };
+
+  await page.route("**/api/games", async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as { games?: unknown[] };
+    await route.fulfill({
+      response,
+      json: { ...body, games: [...(body.games ?? []), meta] },
+    });
+  });
+  await page.route(`**/api/games/${gameId}`, (route) => route.fulfill({ json: detail }));
+  await page.route(`**/api/games/${gameId}/offers`, (route) =>
+    route.fulfill({ json: { rematch: null, match: null } }),
+  );
+
+  await page.reload();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Delete 1 game that could not be opened?" }),
+  ).toBeVisible();
+
+  await page.getByRole("button", { name: "Delete game" }).click();
+  await expect(dialog).toHaveCount(0);
+
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: /could not be opened/ })).toHaveCount(0);
+});
+
 test("menu and cached game render while relay connection is pending", async ({ browser, page: pageA }) => {
   await openPage(pageA, "/");
   await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();

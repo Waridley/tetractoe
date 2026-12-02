@@ -42,6 +42,12 @@ interface RemovedContactCache {
   savedAt: string;
 }
 
+interface DismissedUnreadableGamesCache {
+  owner: string;
+  ids: string[];
+  savedAt: string;
+}
+
 const DB_NAME = "tetractoe";
 const STORE_NAME = "kv";
 const IDENTITY_KEY = "identity";
@@ -49,6 +55,7 @@ const CONTACTS_KEY = "contacts";
 const GAMES_KEY = "games";
 const DELETED_GAMES_KEY = "deletedGames";
 const REMOVED_CONTACTS_KEY = "removedContacts";
+const DISMISSED_UNREADABLE_GAMES_KEY = "dismissedUnreadableGames";
 
 let databasePromise: Promise<IDBDatabase> | null = null;
 
@@ -152,6 +159,27 @@ export async function loadDeletedGameIds(owner: string): Promise<string[]> {
 
 export async function saveDeletedGameIds(owner: string, ids: string[]): Promise<void> {
   await setValue(DELETED_GAMES_KEY, {
+    owner,
+    ids,
+    savedAt: new Date().toISOString(),
+  });
+}
+
+export async function loadDismissedUnreadableGameIds(owner: string): Promise<string[]> {
+  const cache = await getValue<DismissedUnreadableGamesCache>(
+    DISMISSED_UNREADABLE_GAMES_KEY,
+  );
+  if (!cache || cache.owner !== owner) {
+    return [];
+  }
+  return cache.ids ?? [];
+}
+
+export async function saveDismissedUnreadableGameIds(
+  owner: string,
+  ids: string[],
+): Promise<void> {
+  await setValue(DISMISSED_UNREADABLE_GAMES_KEY, {
     owner,
     ids,
     savedAt: new Date().toISOString(),

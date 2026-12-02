@@ -16,14 +16,18 @@ import { createInvite, inviteUrl } from "../invite";
 import {
   loadCachedGames,
   loadDeletedGameIds,
+  loadDismissedUnreadableGameIds,
   loadRemovedContacts,
   saveCachedGames,
+  saveDeletedGameIds,
+  saveDismissedUnreadableGameIds,
   type CachedGame,
   type Contact,
   type StoredIdentity,
 } from "../storage";
 import { gameStatus } from "../gameSummary";
 import { StatusIndicator, type StatusIndicatorState } from "./StatusIndicator";
+import { UnreadableGamesDialog } from "./UnreadableGamesDialog";
 import { useDelayedFlag } from "../useDelayedFlag";
 import { useInstallPrompt } from "../installPrompt";
 import { resolvePeerNames, type GameWithRemoteName } from "../peerNames";
@@ -66,6 +70,7 @@ export function HomeScreen({
   const [restrictions, setRestrictions] = useState<MatchRestriction[]>([]);
   const gamesRef = useRef<CachedGame[]>([]);
   const deletedGameIdsRef = useRef<Set<string>>(new Set());
+  const promptedUnreadableIdsRef = useRef<Set<string>>(new Set());
   const removedContactPubkeysRef = useRef<Set<string>>(new Set());
   const refreshRequestRef = useRef(0);
   const initialRefreshDoneRef = useRef(false);
@@ -74,6 +79,7 @@ export function HomeScreen({
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [unreadableGameIds, setUnreadableGameIds] = useState<string[]>([]);
   const [inviteLink, setInviteLink] = useState<string | null>(null);
   const [copyStatus, setCopyStatus] = useState<string | null>(null);
   const [installStatus, setInstallStatus] = useState<string | null>(null);
@@ -145,8 +151,10 @@ export function HomeScreen({
       );
 
       const summaries = results.filter((summary): summary is LoadedGame => summary !== null);
-      const skipped = metas.length - summaries.length;
       const summaryIds = new Set(summaries.map((summary) => summary.meta.id));
+      const unreadableIds = metas
+        .filter((meta) => !summaryIds.has(meta.id))
+        .map((meta) => meta.id);
       const serverIds = new Set(metas.map((game) => game.id));
       const merged: LoadedGame[] = [...summaries];
       for (const cached of gamesRef.current) {
@@ -162,6 +170,17 @@ export function HomeScreen({
 
       if (requestId !== refreshRequestRef.current || owner !== ownerRef.current) {
         return;
+      }
+
+      if (unreadableIds.length === 0) {
+        setUnreadableGameIds([]);
+      } else if (
+        unreadableIds.some((id) => !promptedUnreadableIdsRef.current.has(id))
+      ) {
+        for (const id of unreadableIds) {
+          promptedUnreadableIdsRef.current.add(id);
+        }
+        setUnreadableGameIds(unreadableIds);
       }
 
       const { names: canonicalNames, fingerprints: peerFingerprints } =
@@ -186,11 +205,6 @@ export function HomeScreen({
         }
       }
       setOffers(nextOffers);
-      setError(
-        skipped > 0
-          ? `${skipped} game${skipped === 1 ? "" : "s"} could not be loaded and may be damaged.`
-          : null,
-      );
       setLoading(false);
       try {
         await saveCachedGames(owner, namedGames);
@@ -239,20 +253,53 @@ export function HomeScreen({
     }
   }, [contacts, identity, onContactsChange, onRelayUnavailable, relayReady]);
 
+  async function deleteUnreadableGames(ids: string[]) {
+    const owner = identity.publicKeyId;
+    const [deletedIds, cachedGames] = await Promise.all([
+      loadDeletedGameIds(owner),
+      loadCachedGames(owner),
+    ]);
+    const nextIds = [...new Set([...deletedIds, ...ids])];
+    await saveDeletedGameIds(owner, nextIds);
+    deletedGameIdsRef.current = new Set(nextIds);
+    await saveCachedGames(
+      owner,
+      cachedGames.filter((game) => !ids.includes(game.meta.id)),
+    );
+    const nextGames = gamesRef.current.filter((game) => !ids.includes(game.meta.id));
+    gamesRef.current = nextGames;
+    setGames(nextGames);
+    setUnreadableGameIds([]);
+  }
+
+  async function keepUnreadableGames(ids: string[]) {
+    setUnreadableGameIds([]);
+    try {
+      const owner = identity.publicKeyId;
+      const dismissed = await loadDismissedUnreadableGameIds(owner);
+      await saveDismissedUnreadableGameIds(owner, [...new Set([...dismissed, ...ids])]);
+    } catch {
+      // If this cannot be saved, the prompt may appear again next launch.
+    }
+  }
+
   useEffect(() => {
     let cancelled = false;
 
     async function start() {
       try {
-        const [cached, deletedIds, removedContacts] = await Promise.all([
-          loadCachedGames(identity.publicKeyId),
-          loadDeletedGameIds(identity.publicKeyId),
-          loadRemovedContacts(identity.publicKeyId),
-        ]);
+        const [cached, deletedIds, dismissedUnreadableIds, removedContacts] =
+          await Promise.all([
+            loadCachedGames(identity.publicKeyId),
+            loadDeletedGameIds(identity.publicKeyId),
+            loadDismissedUnreadableGameIds(identity.publicKeyId),
+            loadRemovedContacts(identity.publicKeyId),
+          ]);
         if (cancelled) {
           return;
         }
         deletedGameIdsRef.current = new Set(deletedIds);
+        promptedUnreadableIdsRef.current = new Set(dismissedUnreadableIds);
         removedContactPubkeysRef.current = new Set(removedContacts);
         const visibleCached = cached.filter(
           (game) => !deletedGameIdsRef.current.has(game.meta.id),
@@ -694,6 +741,14 @@ export function HomeScreen({
             </p>
           )}
         </section>
+      )}
+
+      {unreadableGameIds.length > 0 && (
+        <UnreadableGamesDialog
+          count={unreadableGameIds.length}
+          onKeep={() => void keepUnreadableGames(unreadableGameIds)}
+          onDelete={() => deleteUnreadableGames(unreadableGameIds)}
+        />
       )}
     </div>
   );
