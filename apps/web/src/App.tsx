@@ -36,6 +36,7 @@ import { LocalGameScreen } from "./components/LocalGameScreen";
 import { RemoteGameScreen } from "./components/RemoteGameScreen";
 import { JoinScreen } from "./components/JoinScreen";
 import { OnboardingScreen } from "./components/OnboardingScreen";
+import { OnboardingLearnScreen } from "./components/OnboardingLearnScreen";
 import { RulesOverviewScreen } from "./components/RulesOverviewScreen";
 import { TutorialScreen } from "./components/TutorialScreen";
 import { DisplaySettingsControls } from "./components/DisplaySettingsControls";
@@ -258,10 +259,12 @@ export default function App() {
   const [editingName, setEditingName] = useState(false);
   const [nameStatus, setNameStatus] = useState<{ message: string; error: boolean } | null>(null);
   const [onboarding, setOnboarding] = useState(false);
+  const [learnPrompt, setLearnPrompt] = useState(false);
   const [setupBusy, setSetupBusy] = useState(false);
   const [setupError, setSetupError] = useState<string | null>(null);
   const connectionAttemptRef = useRef(0);
   const pendingNavigationRef = useRef<Screen | null>(null);
+  const pendingSetupIdentityRef = useRef<StoredIdentity | null>(null);
 
   useEffect(() => {
     document.documentElement.style.setProperty("--ui-scale", String(settings.uiScale));
@@ -505,6 +508,8 @@ export default function App() {
         setIdentity(updated);
         setContacts(nextContacts !== undefined ? nextContacts : await loadContacts());
         setOnboarding(false);
+        setLearnPrompt(true);
+        pendingSetupIdentityRef.current = updated;
         setSessionReady(false);
 
         try {
@@ -517,14 +522,13 @@ export default function App() {
         }
 
         await requestPersistentStorage();
-        await routeFromLocation(updated.publicKeyId);
       } catch (caught) {
         setSetupError(caught instanceof Error ? caught.message : "Could not save your identity.");
       } finally {
         setSetupBusy(false);
       }
     },
-    [routeFromLocation],
+    [],
   );
 
   async function chooseDisplayName(name: string) {
@@ -556,6 +560,25 @@ export default function App() {
       setSetupError(caught instanceof Error ? caught.message : "Could not import the identity.");
       setSetupBusy(false);
     }
+  }
+
+  function viewRulesFromLearnPrompt() {
+    setLearnPrompt(false);
+    pendingSetupIdentityRef.current = null;
+    navigate({ type: "rules" });
+  }
+
+  function playTutorialFromLearnPrompt() {
+    setLearnPrompt(false);
+    pendingSetupIdentityRef.current = null;
+    navigate({ type: "tutorial" });
+  }
+
+  function continueToMainMenu() {
+    setLearnPrompt(false);
+    const pending = pendingSetupIdentityRef.current ?? identity;
+    pendingSetupIdentityRef.current = null;
+    void routeFromLocation(pending?.publicKeyId ?? "");
   }
 
   const updateContacts = useCallback(async (next: Contact[]) => {
@@ -914,6 +937,20 @@ export default function App() {
             error={setupError}
             onSubmitName={(name) => void chooseDisplayName(name)}
             onImportBackup={(text) => void importOnboardingIdentity(text)}
+          />
+        </main>
+      </div>
+    );
+  }
+
+  if (learnPrompt) {
+    return (
+      <div className="app">
+        <main id="main-content" tabIndex={-1}>
+          <OnboardingLearnScreen
+            onViewRules={viewRulesFromLearnPrompt}
+            onPlayTutorial={playTutorialFromLearnPrompt}
+            onContinue={continueToMainMenu}
           />
         </main>
       </div>
