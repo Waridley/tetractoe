@@ -562,12 +562,27 @@ test("active game cards stand out from the status box in every theme", async ({
 
   await pageA.reload();
   await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
+  // The accepting player starts, so the inviter is waiting on the opponent.
+  const waitingCard = pageA.locator(
+    'section[aria-labelledby="games-heading"] .card',
+  );
+  await expect(waitingCard).toHaveCount(1);
+  await expect(waitingCard).not.toHaveClass(/card-active/);
+
+  await selectAndHand(pageB, "light small round hollow");
+  await expect(pageB.locator(".status")).toContainText("Waiting for");
+
+  await pageA.reload();
+  await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
   const activeCard = pageA.locator(
     'section[aria-labelledby="games-heading"] .card-active',
   );
   await expect(activeCard).toHaveCount(1);
   const statusBox = pageA.locator("p.notice.status-text");
   await expect(statusBox).toBeVisible();
+
+  await expect(pageA.getByRole("heading", { name: "Game Log" })).toBeVisible();
+  await expect(pageA.locator(".game-log summary")).toContainText("0 completed games");
 
   await pageA.locator("summary").filter({ hasText: "Settings" }).click();
 
@@ -1519,7 +1534,7 @@ test("identity backup restores the same player on another device", async ({ brow
   ).toContainText("Imported 1 saved game");
 
   await expect(pageC.locator('section[aria-labelledby="games-heading"] .card')).toHaveCount(1);
-  await expect(pageC.locator(".game-log summary")).toContainText("Game log (1)");
+  await expect(pageC.locator(".game-log summary")).toContainText("1 completed game");
   await expect(pageC.locator(".game-log .card")).toHaveCount(1);
 
   await pageC.locator('section[aria-labelledby="games-heading"] .card').click();
@@ -2759,12 +2774,12 @@ test("game log entries can be deleted from the game screen after confirmation", 
   await expect(dialog).toHaveCount(0);
   await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
   await expect(pageA.locator(".game-log .card")).toHaveCount(0);
-  await expect(pageA.locator(".game-log summary")).toContainText("Game log (0)");
+  await expect(pageA.locator(".game-log summary")).toContainText("0 completed games");
   await expect(pageA.locator(".game-log")).toContainText("No completed games yet.");
 
   await pageA.reload();
   await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
-  await expect(pageA.locator(".game-log summary")).toContainText("Game log (0)");
+  await expect(pageA.locator(".game-log summary")).toContainText("0 completed games");
   await expect(pageA.locator(".game-log .card")).toHaveCount(0);
 
   // Drop the cached copy too, so restoring must bring it back from the relay.
@@ -2791,7 +2806,7 @@ test("game log entries can be deleted from the game screen after confirmation", 
 
   await pageA.locator(".game-log summary").click();
   await expect(pageA.locator(".game-log .card")).toHaveCount(1);
-  await expect(pageA.locator(".game-log summary")).toContainText("Game log (1)");
+  await expect(pageA.locator(".game-log summary")).toContainText("1 completed game");
 
   await pageA.reload();
   await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();

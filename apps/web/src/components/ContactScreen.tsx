@@ -295,7 +295,7 @@ export function ContactScreen({
             <li>
               <button
                 type="button"
-                className="card card-active"
+                className={`card${activeGame.state.turn === activeGame.myIndex ? " card-active" : ""}`}
                 onClick={() => onOpenGame(activeGame.meta.id, activeGame.peerName)}
               >
                 <span className="card-title">Game with {activeGame.peerName}</span>

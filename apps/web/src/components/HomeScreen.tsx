@@ -591,7 +591,7 @@ export function HomeScreen({
             <li key={summary.meta.id}>
               <button
                 type="button"
-                className="card card-active"
+                className={`card${summary.state.turn === summary.myIndex ? " card-active" : ""}`}
                 onClick={() => onOpenGame(summary.meta.id, summary.peerName)}
               >
                 <span className="card-title">Game with {summary.peerName}</span>
@@ -635,30 +635,35 @@ export function HomeScreen({
         </section>
       )}
 
-      <details className="game-log">
-        <summary>Game log ({logGames.length})</summary>
-        {logGames.length === 0 ? (
-          <p>No completed games yet.</p>
-        ) : (
-          <ul className="card-list">
-            {logGames.map((summary) => (
-              <li key={summary.meta.id}>
-                <button
-                  type="button"
-                  className="card"
-                  onClick={() => onOpenGame(summary.meta.id, summary.peerName)}
-                >
-                  <span className="card-title">Game with {summary.peerName}</span>
-                  <span className="card-subtitle">{gameStatus(summary, offers[summary.meta.id] ?? null, identity.publicKeyId)}</span>
-                  <span className="card-meta">
-                    Ended {new Date(summary.meta.closedAt ?? summary.meta.updatedAt).toLocaleString()}
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </details>
+      <section aria-labelledby="game-log-heading">
+        <h2 id="game-log-heading">Game Log</h2>
+        <details className="game-log">
+          <summary>
+            {logGames.length} completed game{logGames.length === 1 ? "" : "s"}
+          </summary>
+          {logGames.length === 0 ? (
+            <p>No completed games yet.</p>
+          ) : (
+            <ul className="card-list">
+              {logGames.map((summary) => (
+                <li key={summary.meta.id}>
+                  <button
+                    type="button"
+                    className="card"
+                    onClick={() => onOpenGame(summary.meta.id, summary.peerName)}
+                  >
+                    <span className="card-title">Game with {summary.peerName}</span>
+                    <span className="card-subtitle">{gameStatus(summary, offers[summary.meta.id] ?? null, identity.publicKeyId)}</span>
+                    <span className="card-meta">
+                      Ended {new Date(summary.meta.closedAt ?? summary.meta.updatedAt).toLocaleString()}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </details>
+      </section>
 
       <section aria-labelledby="contacts-heading">
         <h2 id="contacts-heading">Contacts</h2>
