@@ -104,8 +104,25 @@ export function HomeScreen({
         // Restrictions are advisory; game loading should continue without them.
       }
 
-      const metas = (await getGames()).filter(
-        (meta) => !deletedGameIdsRef.current.has(meta.id),
+      const allMetas = await getGames();
+      const restoredActiveIds = allMetas
+        .filter((meta) => meta.closedAt === null && deletedGameIdsRef.current.has(meta.id))
+        .map((meta) => meta.id);
+      if (restoredActiveIds.length > 0) {
+        for (const id of restoredActiveIds) {
+          deletedGameIdsRef.current.delete(id);
+        }
+        try {
+          await saveDeletedGameIds(owner, [...deletedGameIdsRef.current]);
+        } catch {
+          // The in-memory set already restores these active games.
+        }
+      }
+
+      // An active game on the relay is always loaded, even if this device once
+      // hid it. Only locally deleted finished games stay out of the list.
+      const metas = allMetas.filter(
+        (meta) => meta.closedAt === null || !deletedGameIdsRef.current.has(meta.id),
       );
       const cachedById = new Map(gamesRef.current.map((game) => [game.meta.id, game]));
       const results = await Promise.all(
@@ -153,15 +170,18 @@ export function HomeScreen({
       const summaries = results.filter((summary): summary is LoadedGame => summary !== null);
       const summaryIds = new Set(summaries.map((summary) => summary.meta.id));
       const unreadableIds = metas
-        .filter((meta) => !summaryIds.has(meta.id))
+        .filter((meta) => meta.closedAt !== null && !summaryIds.has(meta.id))
         .map((meta) => meta.id);
       const serverIds = new Set(metas.map((game) => game.id));
       const merged: LoadedGame[] = [...summaries];
       for (const cached of gamesRef.current) {
-        if (summaryIds.has(cached.meta.id) || deletedGameIdsRef.current.has(cached.meta.id)) {
+        if (summaryIds.has(cached.meta.id)) {
           continue;
         }
         const archived = cached.state.status !== "active" || Boolean(cached.meta.closedAt);
+        if (deletedGameIdsRef.current.has(cached.meta.id) && archived) {
+          continue;
+        }
         if (!archived && !serverIds.has(cached.meta.id)) {
           continue;
         }
@@ -302,7 +322,9 @@ export function HomeScreen({
         promptedUnreadableIdsRef.current = new Set(dismissedUnreadableIds);
         removedContactPubkeysRef.current = new Set(removedContacts);
         const visibleCached = cached.filter(
-          (game) => !deletedGameIdsRef.current.has(game.meta.id),
+          (game) =>
+            (game.state.status === "active" && !game.meta.closedAt) ||
+            !deletedGameIdsRef.current.has(game.meta.id),
         );
         gamesRef.current = visibleCached;
         setGames(visibleCached);
@@ -382,7 +404,8 @@ export function HomeScreen({
   }
   const visibleGames = games.filter(
     (summary) =>
-      !deletedGameIdsRef.current.has(summary.meta.id) &&
+      (!deletedGameIdsRef.current.has(summary.meta.id) ||
+        (summary.state.status === "active" && !summary.meta.closedAt)) &&
       !(canceledOfferGames.has(summary.meta.id) && summary.meta.lastSeq === 0),
   );
 

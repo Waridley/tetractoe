@@ -18,6 +18,13 @@ export interface MoveEnvelope {
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
+const GAME_KEY_DOMAIN = "tetractoe:v1";
+const GENESIS_DOMAIN = "tetractoe:genesis";
+// Active games created before the rename still use these domains. Keep them
+// readable so neither player loses access to an in-progress game.
+const LEGACY_GAME_KEY_DOMAIN = "tetralattice:v1";
+const LEGACY_GENESIS_DOMAIN = "tetralattice:genesis";
+
 function toBase64(bytes: Uint8Array): string {
   let binary = "";
   for (const byte of bytes) {
@@ -126,11 +133,12 @@ export async function deriveSharedSecret(
   return new Uint8Array(bits);
 }
 
-export async function deriveGameKey(
+async function deriveGameKeyForDomain(
   privateJwk: JsonWebKey,
   peerPublicJwk: JsonWebKey,
   gameSaltBase64: string,
   gameId: string,
+  domain: string,
 ): Promise<CryptoKey> {
   const shared = await deriveSharedSecret(privateJwk, peerPublicJwk);
   const hkdfKey = await crypto.subtle.importKey("raw", shared, { name: "HKDF" }, false, ["deriveBits"]);
@@ -139,12 +147,42 @@ export async function deriveGameKey(
       name: "HKDF",
       hash: "SHA-256",
       salt: fromBase64(gameSaltBase64),
-      info: encoder.encode(`tetractoe:v1:${gameId}`),
+      info: encoder.encode(`${domain}:${gameId}`),
     },
     hkdfKey,
     256,
   );
   return crypto.subtle.importKey("raw", bits, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+}
+
+export async function deriveGameKey(
+  privateJwk: JsonWebKey,
+  peerPublicJwk: JsonWebKey,
+  gameSaltBase64: string,
+  gameId: string,
+): Promise<CryptoKey> {
+  return deriveGameKeyForDomain(
+    privateJwk,
+    peerPublicJwk,
+    gameSaltBase64,
+    gameId,
+    GAME_KEY_DOMAIN,
+  );
+}
+
+export async function deriveLegacyGameKey(
+  privateJwk: JsonWebKey,
+  peerPublicJwk: JsonWebKey,
+  gameSaltBase64: string,
+  gameId: string,
+): Promise<CryptoKey> {
+  return deriveGameKeyForDomain(
+    privateJwk,
+    peerPublicJwk,
+    gameSaltBase64,
+    gameId,
+    LEGACY_GAME_KEY_DOMAIN,
+  );
 }
 
 export async function encryptState(
@@ -198,7 +236,11 @@ export async function hashEnvelope(envelope: MoveEnvelope): Promise<string> {
 }
 
 export async function genesisHash(gameId: string): Promise<string> {
-  return sha256Base64(`tetractoe:genesis:${gameId}`);
+  return sha256Base64(`${GENESIS_DOMAIN}:${gameId}`);
+}
+
+export async function legacyGenesisHash(gameId: string): Promise<string> {
+  return sha256Base64(`${LEGACY_GENESIS_DOMAIN}:${gameId}`);
 }
 
 export async function sha256Base64(text: string): Promise<string> {

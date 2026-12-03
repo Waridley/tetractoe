@@ -13,9 +13,11 @@ import {
   canonicalJson,
   decryptState,
   deriveGameKey,
+  deriveLegacyGameKey,
   encryptState,
   envelopeAad,
   hashEnvelope,
+  legacyGenesisHash,
   signEnvelope,
   signText,
   verifyEnvelope,
@@ -45,6 +47,58 @@ export function playerIndexFor(game: GameMeta, myPubkey: string): 0 | 1 {
   throw new Error("You are not a participant in this game");
 }
 
+interface GameKey {
+  key: CryptoKey;
+  legacy: boolean;
+}
+
+/**
+ * Active games may predate the rename, or contain moves written by a client
+ * that still used the old key domain. Pick the key from the stored genesis
+ * hash, then fall back to the other domain if a payload cannot be read.
+ */
+async function gameKeyFor(
+  game: GameMeta,
+  identity: StoredIdentity,
+  peerJwk: JsonWebKey,
+): Promise<GameKey> {
+  const legacy = game.genesisHash === (await legacyGenesisHash(game.id));
+  const key = legacy
+    ? await deriveLegacyGameKey(identity.privateJwk, peerJwk, game.gameSalt, game.id)
+    : await deriveGameKey(identity.privateJwk, peerJwk, game.gameSalt, game.id);
+  return { key, legacy };
+}
+
+type GameDecryptor = (
+  ciphertext: string,
+  iv: string,
+  aad: string,
+) => Promise<unknown>;
+
+async function gameDecryptor(
+  game: GameMeta,
+  identity: StoredIdentity,
+  peerJwk: JsonWebKey,
+): Promise<GameDecryptor> {
+  const primary = await gameKeyFor(game, identity, peerJwk);
+  let fallback: Promise<CryptoKey> | null = null;
+
+  return async (ciphertext, iv, aad) => {
+    try {
+      return await decryptState(ciphertext, iv, primary.key, aad);
+    } catch (primaryError) {
+      fallback ??= primary.legacy
+        ? deriveGameKey(identity.privateJwk, peerJwk, game.gameSalt, game.id)
+        : deriveLegacyGameKey(identity.privateJwk, peerJwk, game.gameSalt, game.id);
+      try {
+        return await decryptState(ciphertext, iv, await fallback, aad);
+      } catch {
+        throw primaryError;
+      }
+    }
+  };
+}
+
 export async function loadGameState(
   detail: GameDetail,
   identity: StoredIdentity,
@@ -57,7 +111,7 @@ export async function loadGameState(
   }
 
   const peerJwk = JSON.parse(peerPubkey) as JsonWebKey;
-  const gameKey = await deriveGameKey(identity.privateJwk, peerJwk, game.gameSalt, game.id);
+  const decrypt = await gameDecryptor(game, identity, peerJwk);
 
   let previous = createInitialState();
   let previousHash = game.genesisHash;
@@ -78,10 +132,9 @@ export async function loadGameState(
       throw new Error("Move signature is invalid");
     }
 
-    const decryptedRaw = (await decryptState(
+    const decryptedRaw = (await decrypt(
       move.ciphertext,
       move.iv,
-      gameKey,
       envelopeAad(move),
     )) as GameState;
     const decrypted: GameState = { ...decryptedRaw, forfeitBy: decryptedRaw.forfeitBy ?? null };
@@ -108,7 +161,7 @@ export async function createMoveEnvelope(
   previousHash: string,
 ): Promise<MoveEnvelope> {
   const peerJwk = JSON.parse(peerPubkey) as JsonWebKey;
-  const gameKey = await deriveGameKey(identity.privateJwk, peerJwk, game.gameSalt, game.id);
+  const { key: gameKey } = await gameKeyFor(game, identity, peerJwk);
 
   const actorPubkey = identity.publicKeyId;
   const aad = envelopeAad({
@@ -142,7 +195,7 @@ export async function createProfileEnvelope(
   peerPubkey: string,
 ): Promise<ProfileEnvelope> {
   const peerJwk = JSON.parse(peerPubkey) as JsonWebKey;
-  const gameKey = await deriveGameKey(identity.privateJwk, peerJwk, game.gameSalt, game.id);
+  const { key: gameKey } = await gameKeyFor(game, identity, peerJwk);
 
   const actorPubkey = identity.publicKeyId;
   const { ciphertext, iv } = await encryptState(
@@ -180,11 +233,10 @@ export async function loadPeerDisplayName(
     throw new Error("Display name profile signature is invalid");
   }
 
-  const gameKey = await deriveGameKey(identity.privateJwk, peerJwk, detail.game.gameSalt, detail.game.id);
-  const decrypted = (await decryptState(
+  const decrypt = await gameDecryptor(detail.game, identity, peerJwk);
+  const decrypted = (await decrypt(
     profile.ciphertext,
     profile.iv,
-    gameKey,
     profileAad(profile.gameId, profile.actorPubkey),
   )) as { displayName?: unknown };
 

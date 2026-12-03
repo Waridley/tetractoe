@@ -1521,7 +1521,7 @@ test("cached game list and archived logs survive an unreachable relay", async ({
   await contextB.close();
 });
 
-test("unreadable games prompt for deletion instead of a persistent warning", async ({ page }) => {
+test("unreadable finished games prompt for deletion instead of a persistent warning", async ({ page }) => {
   await openPage(page, "/");
   await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
 
@@ -1558,7 +1558,7 @@ test("unreadable games prompt for deletion instead of a persistent warning", asy
     updatedAt: now,
     lastSeq: 1,
     lastHash: "genesis",
-    closedAt: null,
+    closedAt: now,
   };
   const detail = {
     game: meta,
@@ -1603,6 +1603,82 @@ test("unreadable games prompt for deletion instead of a persistent warning", asy
   await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByRole("heading", { name: /could not be opened/ })).toHaveCount(0);
+});
+
+test("active games are restored from the relay even if deleted locally", async ({ browser, page: pageA }) => {
+  await openPage(pageA, "/");
+  await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
+  await pageA.getByRole("button", { name: "Create invite link" }).click();
+  const inviteLink = await pageA.locator("#invite-link").inputValue();
+
+  const contextB = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const pageB = await contextB.newPage();
+  await openPage(pageB, inviteLink);
+  await pageB.getByRole("button", { name: "Accept invite and start game" }).click();
+  await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
+
+  await pageA.reload();
+  const activeGame = pageA.getByRole("button", { name: /^Game with / }).first();
+  await expect(activeGame).toBeVisible();
+
+  const gameId = await pageA.evaluate(async () => {
+    const database = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open("tetractoe", 1);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const read = <T,>(key: string) =>
+      new Promise<T>((resolve, reject) => {
+        const request = database.transaction("kv", "readonly").objectStore("kv").get(key);
+        request.onsuccess = () => resolve(request.result as T);
+        request.onerror = () => reject(request.error);
+      });
+    const identity = await read<{ publicKeyId: string }>("identity");
+    const cache = await read<{ games: Array<{ meta: { id: string } }> }>("games");
+    const id = cache.games[0]?.meta.id;
+    if (!id) {
+      throw new Error("The active game was not cached");
+    }
+
+    await new Promise<void>((resolve, reject) => {
+      const transaction = database.transaction("kv", "readwrite");
+      transaction.objectStore("kv").delete("games");
+      transaction.objectStore("kv").put(
+        {
+          owner: identity.publicKeyId,
+          ids: [id],
+          savedAt: new Date().toISOString(),
+        },
+        "deletedGames",
+      );
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error);
+    });
+    database.close();
+    return id;
+  });
+
+  await pageA.reload();
+  await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
+  await expect(pageA.getByRole("button", { name: /^Game with / }).first()).toBeVisible();
+
+  const stillDeleted = await pageA.evaluate(async (id) => {
+    const database = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open("tetractoe", 1);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const cache = await new Promise<{ ids?: string[] }>((resolve, reject) => {
+      const request = database.transaction("kv", "readonly").objectStore("kv").get("deletedGames");
+      request.onsuccess = () => resolve(request.result as { ids?: string[] });
+      request.onerror = () => reject(request.error);
+    });
+    database.close();
+    return cache?.ids?.includes(id) ?? false;
+  }, gameId);
+
+  expect(stillDeleted).toBe(false);
+  await contextB.close();
 });
 
 test("menu and cached game render while relay connection is pending", async ({ browser, page: pageA }) => {

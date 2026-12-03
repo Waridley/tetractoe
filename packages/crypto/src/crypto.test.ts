@@ -3,15 +3,51 @@ import {
   createIdentity,
   decryptState,
   deriveGameKey,
+  deriveLegacyGameKey,
+  deriveSharedSecret,
   encryptState,
   genesisHash,
   hashEnvelope,
+  legacyGenesisHash,
   randomBase64,
+  sha256Base64,
   signEnvelope,
   signText,
   verifyEnvelope,
   verifyText,
 } from "./index";
+
+function fromBase64(value: string): Uint8Array<ArrayBuffer> {
+  const binary = atob(value);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index);
+  }
+  return bytes;
+}
+
+async function legacyGameKey(
+  privateJwk: JsonWebKey,
+  peerPublicJwk: JsonWebKey,
+  gameSaltBase64: string,
+  gameId: string,
+): Promise<CryptoKey> {
+  const shared = await deriveSharedSecret(privateJwk, peerPublicJwk);
+  const hkdfKey = await crypto.subtle.importKey("raw", shared, { name: "HKDF" }, false, [
+    "deriveBits",
+  ]);
+  const bits = await crypto.subtle.deriveBits(
+    {
+      name: "HKDF",
+      hash: "SHA-256",
+      salt: fromBase64(gameSaltBase64),
+      info: new TextEncoder().encode(`tetralattice:v1:${gameId}`),
+    },
+    hkdfKey,
+    256,
+  );
+  return crypto.subtle.importKey("raw", bits, { name: "AES-GCM" }, false, ["encrypt"]);
+}
 
 describe("identity", () => {
   it("generates a stable fingerprint", async () => {
@@ -55,6 +91,33 @@ describe("encryption", () => {
     const encrypted = await encryptState({ board: [] }, key, "aad");
 
     await expect(decryptState(encrypted.ciphertext, encrypted.iv, key, "other-aad")).rejects.toThrow();
+  });
+
+  it("still decrypts games created before the rename", async () => {
+    const alice = await createIdentity();
+    const bob = await createIdentity();
+    const gameId = "legacy-game";
+    const salt = randomBase64();
+    const state = { board: [1, null, 4], turn: 0 };
+
+    const oldKey = await legacyGameKey(alice.privateJwk, bob.publicJwk, salt, gameId);
+    const encrypted = await encryptState(state, oldKey, "aad");
+
+    const legacyKey = await deriveLegacyGameKey(
+      alice.privateJwk,
+      bob.publicJwk,
+      salt,
+      gameId,
+    );
+    expect(await decryptState(encrypted.ciphertext, encrypted.iv, legacyKey, "aad")).toEqual(
+      state,
+    );
+  });
+
+  it("keeps the legacy genesis hash stable", async () => {
+    expect(await legacyGenesisHash("game-1")).toBe(
+      await sha256Base64("tetralattice:genesis:game-1"),
+    );
   });
 });
 

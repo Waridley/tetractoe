@@ -78,7 +78,7 @@ export function ContactScreen({
     try {
       const metas = (await getGames()).filter(
         (meta) =>
-          !deletedGameIdsRef.current.has(meta.id) &&
+          (meta.closedAt === null || !deletedGameIdsRef.current.has(meta.id)) &&
           (meta.playerA === contact.pubkey || meta.playerB === contact.pubkey),
       );
       const cachedById = new Map(gamesRef.current.map((game) => [game.meta.id, game]));
@@ -111,7 +111,11 @@ export function ContactScreen({
       const summaryIds = new Set(summaries.map((game) => game.meta.id));
       const merged = [...summaries];
       for (const cached of gamesRef.current) {
-        if (summaryIds.has(cached.meta.id) || deletedGameIdsRef.current.has(cached.meta.id)) {
+        if (summaryIds.has(cached.meta.id)) {
+          continue;
+        }
+        const active = isActiveGame(cached);
+        if (deletedGameIdsRef.current.has(cached.meta.id) && !active) {
           continue;
         }
         merged.push(cached);
@@ -160,7 +164,8 @@ export function ContactScreen({
         applyGames(
           cached.filter(
             (game) =>
-              game.peer === contact.pubkey && !deletedGameIdsRef.current.has(game.meta.id),
+              game.peer === contact.pubkey &&
+              (!deletedGameIdsRef.current.has(game.meta.id) || isActiveGame(game)),
           ),
         );
       } catch {
