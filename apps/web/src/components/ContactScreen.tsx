@@ -270,14 +270,12 @@ export function ContactScreen({
           />
         </div>
         <p className="muted">
-          Contact details are stored on this device. Games are end-to-end encrypted and relayed
-          without exposing the game state to the relay.
+          Contact details are saved here. Games with your contacts stay between the two of you.
         </p>
 
         {offline && (
           <p className="notice" role="status">
-            The relay is unreachable. This screen is showing saved game information from this
-            device.
+            You're offline. Showing saved game information.
           </p>
         )}
       </section>
@@ -316,7 +314,7 @@ export function ContactScreen({
 
       <section aria-labelledby="contact-log-heading">
         <h2 id="contact-log-heading">Game log</h2>
-        <p className="muted">Completed games with {contact.name} stored on this device.</p>
+        <p className="muted">Completed games with {contact.name}.</p>
         {waitingReviews > 0 && (
           <p className="muted">
             {waitingReviews === 1

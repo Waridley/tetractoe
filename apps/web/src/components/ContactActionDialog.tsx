@@ -56,7 +56,7 @@ export function ContactActionDialog({
   const title = blocked ? `Block ${peerName}?` : `Delete contact ${peerName}?`;
   const description = blocked
     ? `${peerName} will not be able to start new matches with you until you unblock them from your blocked list. Their contact is moved to the blocked list and existing game history is kept.`
-    : `This removes ${peerName} from your contact book on this device. Existing games and their history stay available. A new invite from ${peerName} can add them again.`;
+    : `This removes ${peerName} from your contacts. Existing games and their history stay available. A new invite from ${peerName} can add them again.`;
   const actionLabel = blocked
     ? busy
       ? "Blocking…"

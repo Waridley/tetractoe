@@ -547,7 +547,7 @@ export function HomeScreen({
   if (connecting) {
     statusText = games.length > 0 ? summaryText : "";
     if (slowConnect) {
-      pendingLabel = "Connecting to relay…";
+      pendingLabel = "Connecting…";
     }
   } else if (loadingGames) {
     statusText = "";
@@ -573,9 +573,9 @@ export function HomeScreen({
         )}
         {offline ? (
           <div className="notice" role="status">
-            <p>The relay is unreachable. Showing cached games; local practice still works.</p>
+            <p>You're offline. Showing your saved games; practice still works.</p>
             <button type="button" onClick={onRetryConnection}>
-              Retry relay connection
+              Try again
             </button>
           </div>
         ) : (
@@ -663,7 +663,7 @@ export function HomeScreen({
       <section aria-labelledby="contacts-heading">
         <h2 id="contacts-heading">Contacts</h2>
         <p className="muted">
-          Contacts are stored on this device. A contact can be used for rematches without a new invite. Tap on a contact for details.
+          Your contacts are saved here. You can start a rematch with a contact without a new invite. Tap a contact for details.
         </p>
         {visibleContacts.length === 0 ? (
           <p>{blockedRestrictions.length > 0 ? "All contacts are blocked." : "No contacts yet."}</p>
@@ -750,7 +750,7 @@ export function HomeScreen({
       <section aria-labelledby="invite-heading">
         <h2 id="invite-heading">Invite someone</h2>
         <p className="muted">
-          Create a signed invite link. The other player must be on the Tailnet for this MVP.
+          Create an invite link to share with the other player.
         </p>
         <button type="button" onClick={() => void handleInvite()}>
           Create invite link
@@ -789,7 +789,7 @@ export function HomeScreen({
 
       <section aria-labelledby="practice-heading">
         <h2 id="practice-heading">Local practice</h2>
-        <p className="muted">Play both sides on this device to learn the rules.</p>
+        <p className="muted">Play both sides yourself to learn the rules.</p>
         <button type="button" onClick={onPractice}>
           Start practice game
         </button>
@@ -803,9 +803,8 @@ export function HomeScreen({
           </p>
           {!canInstall && (
             <p className="hint">
-              Tetractoe is a Progressive Web App (PWA). This browser does not offer an
-              automatic install prompt, so you may need to choose Install, Create Shortcut, or
-              Add to Home Screen from the browser&apos;s settings menu.
+              This browser does not offer an automatic install prompt, so you may need to
+              choose Install, Create Shortcut, or Add to Home Screen from the browser menu.
             </p>
           )}
           <button type="button" onClick={() => void handleInstall()}>

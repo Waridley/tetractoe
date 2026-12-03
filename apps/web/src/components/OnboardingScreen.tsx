@@ -45,9 +45,8 @@ export function OnboardingScreen({
     <section className="join-card onboarding-card" aria-labelledby="onboarding-heading">
       <h1 id="onboarding-heading">Set up your player</h1>
       <p>
-        Tetractoe keeps your player identity on this device. A random display name has been
-        filled in below; edit it or generate another one. The other player will see this name in
-        games and invites.
+        Tetractoe saves your player profile here. A random display name has been filled in below;
+        edit it or generate another one. The other player will see this name in games and invites.
       </p>
 
       {error && (
@@ -129,17 +128,16 @@ export function OnboardingScreen({
           aria-controls="onboarding-import-panel"
           onClick={() => setShowImport((current) => !current)}
         >
-          Import an existing identity
+          Import an existing player
         </button>
 
         {showImport && (
           <div id="onboarding-import-panel" className="invite-box">
             <p className="muted">
-              If you have a Tetractoe identity backup from another device, paste it here.
-              Importing replaces the new identity created on this device and restores its contacts
-              and device-only archived games.
+              If you have a Tetractoe player backup, paste it here. Importing replaces the new
+              player set up here and restores its contacts and saved games.
             </p>
-            <label htmlFor="onboarding-backup">Identity backup</label>
+            <label htmlFor="onboarding-backup">Player backup</label>
             <textarea
               id="onboarding-backup"
               value={backup}
@@ -151,7 +149,7 @@ export function OnboardingScreen({
               onClick={() => onImportBackup(backup)}
               disabled={busy || !backup.trim()}
             >
-              Import identity
+              Import player
             </button>
           </div>
         )}
@@ -184,7 +182,7 @@ export function OnboardingScreen({
         </button>
       </div>
 
-      {busy && <Throbber label="Setting up your identity…" />}
+      {busy && <Throbber label="Setting up your player…" />}
     </section>
   );
 }

@@ -7,9 +7,9 @@ interface DeleteGameDialogProps {
 }
 
 /**
- * Confirms removal of a finished game from this device's game log. The relay
- * may keep the encrypted game until its retention window ends, so the dialog
- * does not claim that the shared copy is destroyed everywhere.
+ * Confirms removal of a finished game from this device's game log. The game
+ * may still be available elsewhere, so the dialog does not claim that the
+ * shared copy is destroyed everywhere.
  */
 export function DeleteGameDialog({
   peerName,
@@ -64,9 +64,8 @@ export function DeleteGameDialog({
     >
       <h2 id="delete-dialog-title">Delete game with {peerName}?</h2>
       <p id="delete-dialog-description">
-        This removes the finished game from your game history and this device. The relay
-        keeps the encrypted game until its retention window ends. You can restore deleted
-        games from Settings. It can still appear on another device.
+        This removes the finished game from your game history. You can restore deleted games
+        from Settings. It can still appear on another device.
       </p>
 
       <div className="delete-dialog-actions">

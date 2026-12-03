@@ -76,7 +76,7 @@ export class ApiError extends Error {
   body: unknown;
 
   constructor(status: number, body: unknown, message?: string) {
-    super(message ?? `Request failed with status ${status}`);
+    super(message ?? "Something went wrong. Try again.");
     this.name = "ApiError";
     this.status = status;
     this.body = body;
@@ -117,7 +117,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   }
 
   if (!response.ok) {
-    throw new ApiError(response.status, body, `Request failed with status ${response.status}`);
+    throw new ApiError(response.status, body, "Something went wrong. Try again.");
   }
 
   return body as T;

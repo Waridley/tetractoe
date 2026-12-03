@@ -213,7 +213,7 @@ async function restoreIdentityFromBackup(input: string): Promise<RestoreOutcome>
 
   const id = publicKeyId(parsed.publicJwk);
   if (parsed.publicKeyId && parsed.publicKeyId !== id) {
-    throw new Error("Backup public key does not match its identifier.");
+    throw new Error("This backup is not valid.");
   }
 
   const restored: StoredIdentity = {
@@ -554,7 +554,7 @@ export default function App() {
 
         setOnboarding(false);
       } catch (caught) {
-        setSetupError(caught instanceof Error ? caught.message : "Could not save your identity.");
+        setSetupError(caught instanceof Error ? caught.message : "Could not save your player.");
       } finally {
         setSetupBusy(false);
       }
@@ -588,7 +588,7 @@ export default function App() {
       const result = await restoreIdentityFromBackup(text);
       await finishSetup(result.identity, result.contacts);
     } catch (caught) {
-      setSetupError(caught instanceof Error ? caught.message : "Could not import the identity.");
+      setSetupError(caught instanceof Error ? caught.message : "Could not import the player.");
       setSetupBusy(false);
     }
   }
@@ -653,7 +653,7 @@ export default function App() {
       published
         ? { message: "Display name saved.", error: false }
         : {
-            message: "Display name saved locally. Some game profiles could not be updated.",
+            message: "Display name saved. Some games could not be updated.",
             error: false,
           },
     );
@@ -773,7 +773,7 @@ export default function App() {
       } catch (caught) {
         if (isRelayUnavailable(caught)) {
           markRelayUnavailable();
-          throw new Error("The relay is unreachable. Try again when connected.");
+          throw new Error("You're offline. Try again when connected.");
         }
         throw caught instanceof Error ? caught : new Error("Could not block this player.");
       }
@@ -816,9 +816,7 @@ export default function App() {
       const payload = createBackupPayload(identity, latestContacts, cachedGames);
 
       setBackupText(JSON.stringify(payload, null, 2));
-      setBackupStatus(
-        "Backup generated. It contains your private key and device-only game archives; store it securely.",
-      );
+      setBackupStatus("Backup created. Keep it somewhere safe.");
     } catch (caught) {
       setBackupStatus(caught instanceof Error ? caught.message : "Could not generate the backup.");
     }
@@ -840,7 +838,7 @@ export default function App() {
     if (!backupInput.trim()) {
       return;
     }
-    if (!window.confirm("Replace the current identity with this backup? Games for the current identity will not be accessible.")) {
+    if (!window.confirm("Replace your current player with this backup? Games for the current player will not be accessible.")) {
       return;
     }
 
@@ -863,8 +861,8 @@ export default function App() {
       setBackupInput("");
       setBackupStatus(
         result.importedGames > 0
-          ? `Identity restored and saved. Imported ${result.importedGames} device-only archived game${result.importedGames === 1 ? "" : "s"}.`
-          : "Identity restored and saved.",
+          ? `Backup restored. Imported ${result.importedGames} saved game${result.importedGames === 1 ? "" : "s"}.`
+          : "Backup restored.",
       );
     } catch (caught) {
       setBackupStatus(caught instanceof Error ? caught.message : "Could not restore the backup.");
@@ -883,7 +881,7 @@ export default function App() {
       setGamesVersion((version) => version + 1);
       if (restored > 0) {
         setRestoreGamesStatus(
-          `Restored ${restored} closed game${restored === 1 ? "" : "s"} from the server.${
+          `Restored ${restored} closed game${restored === 1 ? "" : "s"}.${
             skipped > 0 ? ` ${skipped} could not be opened.` : ""
           }`,
         );
@@ -953,7 +951,7 @@ export default function App() {
         <p className="alert" role="alert">
           {bootError}
         </p>
-        <p>Try reloading the page. If this persists, your browser may not support Web Crypto or IndexedDB.</p>
+        <p>Try reloading the page. If the problem continues, try a different browser.</p>
       </main>
     );
   }
@@ -962,7 +960,7 @@ export default function App() {
     return (
       <main className="app">
         <h1>Tetractoe</h1>
-        <Throbber label="Creating your local identity…" />
+        <Throbber label="Setting up…" />
       </main>
     );
   }
@@ -1173,15 +1171,15 @@ export default function App() {
 
         <div className="setting-row">
           <button type="button" onClick={() => void exportBackup()}>
-            Export identity backup
+            Export player backup
           </button>
         </div>
 
         {backupText && (
           <div className="invite-box">
-            <label htmlFor="backup-text">Identity backup (contains your private key)</label>
+            <label htmlFor="backup-text">Player backup</label>
             <textarea id="backup-text" readOnly value={backupText} rows={8} />
-            <p className="hint">Store this securely. Anyone with this backup can act as your identity.</p>
+            <p className="hint">Keep this safe. Anyone with this backup can play as you.</p>
             <button type="button" onClick={() => void copyBackup()}>
               Copy backup
             </button>
@@ -1189,7 +1187,7 @@ export default function App() {
         )}
 
         <div className="invite-box">
-          <label htmlFor="backup-input">Restore identity from a backup</label>
+          <label htmlFor="backup-input">Restore player from a backup</label>
           <textarea
             id="backup-input"
             value={backupInput}
@@ -1201,7 +1199,7 @@ export default function App() {
             onClick={() => void restoreBackup()}
             disabled={!backupInput.trim()}
           >
-            Restore identity
+            Restore player
           </button>
         </div>
 
@@ -1217,7 +1215,7 @@ export default function App() {
             onClick={() => void restoreDeletedGames()}
             disabled={restoringGames}
           >
-            {restoringGames ? "Restoring…" : "Restore deleted games from the server"}
+            {restoringGames ? "Restoring…" : "Restore deleted games"}
           </button>
           {restoreGamesStatus && (
             <p role="status" aria-live="polite">

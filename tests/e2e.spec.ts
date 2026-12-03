@@ -1128,7 +1128,7 @@ test("PWA install criteria are available from the production build", async ({ br
     (window as unknown as { __tetractoeInstallPrompt: null }).__tetractoeInstallPrompt = null;
     window.dispatchEvent(new Event("tetractoe:install-prompt-change"));
   });
-  await expect(page.getByText("Progressive Web App (PWA)")).toBeVisible();
+  await expect(page.getByText("does not offer an automatic install prompt")).toBeVisible();
   await expect(page.getByRole("button", { name: "Install app" })).toBeVisible();
 
   // The browser only fires this event when installation is available. Fake the
@@ -1149,7 +1149,7 @@ test("PWA install criteria are available from the production build", async ({ br
 
   const installButton = page.getByRole("button", { name: "Install app" });
   await expect(installButton).toBeVisible();
-  await expect(page.getByText("Progressive Web App (PWA)")).toHaveCount(0);
+  await expect(page.getByText("does not offer an automatic install prompt")).toHaveCount(0);
   await installButton.click();
   await expect
     .poll(() =>
@@ -1243,7 +1243,7 @@ test("onboarding accessibility options apply live and persist", async ({ browser
 
   const saveBox = await page.getByRole("button", { name: "Save" }).boundingBox();
   const importBox = await page
-    .getByRole("button", { name: "Import an existing identity" })
+    .getByRole("button", { name: "Import an existing player" })
     .boundingBox();
   const accessibilityBox = await page
     .getByRole("heading", { name: "Accessibility and display" })
@@ -1303,7 +1303,7 @@ test("onboarding imports an existing identity", async ({ browser, page: pageA })
   await expect(pageA.locator(".identity-name strong")).toHaveText("Alice");
 
   await pageA.locator("summary").filter({ hasText: "Settings" }).click();
-  await pageA.getByRole("button", { name: "Export identity backup" }).click();
+  await pageA.getByRole("button", { name: "Export player backup" }).click();
   const backup = await pageA.locator("#backup-text").inputValue();
 
   const contextB = await browser.newContext({ viewport: { width: 390, height: 844 } });
@@ -1311,9 +1311,9 @@ test("onboarding imports an existing identity", async ({ browser, page: pageA })
   await pageB.goto("/");
   await expect(pageB.getByRole("heading", { name: "Set up your player" })).toBeVisible();
 
-  await pageB.getByRole("button", { name: "Import an existing identity" }).click();
+  await pageB.getByRole("button", { name: "Import an existing player" }).click();
   await pageB.locator("#onboarding-backup").fill(backup);
-  await pageB.getByRole("button", { name: "Import identity" }).click();
+  await pageB.getByRole("button", { name: "Import player" }).click();
 
   await expect(pageB.getByRole("heading", { name: "Rules overview" })).toBeVisible();
   await pageB.getByRole("button", { name: "Back" }).click();
@@ -1434,7 +1434,7 @@ test("identity backup restores the same player on another device", async ({ brow
   await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
 
   await pageA.locator("summary").filter({ hasText: "Settings" }).click();
-  await pageA.getByRole("button", { name: "Export identity backup" }).click();
+  await pageA.getByRole("button", { name: "Export player backup" }).click();
   const backup = await pageA.locator("#backup-text").inputValue();
   expect(backup).toContain('"version": 2');
   expect(backup).toContain('"games"');
@@ -1448,11 +1448,11 @@ test("identity backup restores the same player on another device", async ({ brow
   await pageC.locator("summary").filter({ hasText: "Settings" }).click();
   await pageC.locator("#backup-input").fill(backup);
   pageC.once("dialog", (dialog) => void dialog.accept());
-  await pageC.getByRole("button", { name: "Restore identity" }).click();
+  await pageC.getByRole("button", { name: "Restore player" }).click();
   await expect(pageC.locator(".identity-name strong")).toHaveText("Alice");
   await expect(
-    pageC.locator(".settings p").filter({ hasText: "Identity restored and saved" }),
-  ).toContainText("Imported 1 device-only archived game");
+    pageC.locator(".settings p").filter({ hasText: "Backup restored" }),
+  ).toContainText("Imported 1 saved game");
 
   await expect(pageC.locator('section[aria-labelledby="games-heading"] .card')).toHaveCount(1);
   await expect(pageC.locator(".game-log summary")).toContainText("Game log (1)");
@@ -1517,7 +1517,7 @@ test("cached game list and archived logs survive an unreachable relay", async ({
   await pageA.locator(".game-log .card").click();
   await expect(pageA.getByRole("heading", { name: /^Game with / })).toBeVisible();
   await expect(pageA.locator(".status")).toContainText("You forfeited");
-  await expect(pageA.locator(".refresh-status")).toContainText("showing the cached game");
+  await expect(pageA.locator(".refresh-status")).toContainText("showing the saved game");
 
   await contextB.close();
 });
@@ -1763,14 +1763,14 @@ test("menu and cached game render while relay connection is pending", async ({ b
   await pageA.reload();
 
   await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
-  await expect(pageA.locator(".refresh-status").first()).toContainText("Connecting to relay");
+  await expect(pageA.locator(".refresh-status").first()).toContainText("Connecting…");
   await expect(gameCard).toBeVisible();
 
   await gameCard.click();
   await expect(pageA.getByRole("heading", { name: /^Game with / })).toBeVisible();
   await expect(pageA.getByRole("button", { name: "A1, empty" })).toBeVisible();
   await expect(pageA.locator(".tray .piece-button")).toHaveCount(16);
-  await expect(pageA.locator(".refresh-status").first()).toContainText("Connecting to relay");
+  await expect(pageA.locator(".refresh-status").first()).toContainText("Connecting…");
 
   await contextB.close();
 });
@@ -1782,11 +1782,11 @@ test("relay status recovers after a successful reconnection", async ({ page }) =
   await page.route("**/api/**", (route) => route.abort());
   await page.reload();
   await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
-  await expect(page.locator("div.notice")).toContainText("The relay is unreachable");
-  await expect(page.getByRole("button", { name: "Retry relay connection" })).toBeVisible();
+  await expect(page.locator("div.notice")).toContainText("You're offline");
+  await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
 
   await page.unroute("**/api/**");
-  await page.getByRole("button", { name: "Retry relay connection" }).click();
+  await page.getByRole("button", { name: "Try again" }).click();
 
   await expect(page.locator("div.notice")).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
@@ -2130,7 +2130,7 @@ test("first remote move offers move notifications and enables them", async ({
   const prompt = pageB.getByRole("dialog", { name: "Enable move notifications?" });
   await expect(prompt).toBeVisible();
   await expect(prompt).toContainText("first move");
-  await expect(prompt).toContainText("browser for permission");
+  await expect(prompt).toContainText("ask for permission");
   expect(await requestCount()).toBe(0);
   expect(await runAxe(pageB)).toEqual([]);
 
@@ -2720,9 +2720,9 @@ test("game log entries can be deleted from the game screen after confirmation", 
   });
 
   await pageA.locator("summary").filter({ hasText: "Settings" }).click();
-  await pageA.getByRole("button", { name: "Restore deleted games from the server" }).click();
+  await pageA.getByRole("button", { name: "Restore deleted games" }).click();
   await expect(
-    pageA.locator("p").filter({ hasText: "Restored 1 closed game from the server" }),
+    pageA.locator("p").filter({ hasText: "Restored 1 closed game" }),
   ).toBeVisible();
 
   await pageA.locator(".game-log summary").click();

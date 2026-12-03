@@ -7,8 +7,8 @@ interface UnreadableGamesDialogProps {
 }
 
 /**
- * Offers to clean up games that can no longer be opened on this device. They
- * were created before the rename, so their encrypted state cannot be read.
+ * Offers to clean up games that can no longer be opened. They were created
+ * before the rename, so the app cannot read them.
  */
 export function UnreadableGamesDialog({
   count,
@@ -78,10 +78,8 @@ export function UnreadableGamesDialog({
         Delete {count} {gameWord} that could not be opened?
       </h2>
       <p id="unreadable-games-description">
-        These {gameWord} were created before the rename and can no longer be decrypted on this
-        device. Deleting them removes them from your game history and this device. You can
-        restore deleted games from Settings. The relay keeps the encrypted copies until its
-        retention window ends.
+        These {gameWord} were created before the rename and can no longer be opened. Deleting
+        them removes them from your game history. You can restore deleted games from Settings.
       </p>
 
       {error && (

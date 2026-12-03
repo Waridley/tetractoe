@@ -24,7 +24,7 @@ export function JoinScreen({ invite, busy, error, onAccept, onCancel }: JoinScre
 
         <h2 id="join-heading">Join {invite.name}</h2>
         <p>
-          This invite is signed by <strong>{invite.name}</strong>.
+          This invite is from <strong>{invite.name}</strong>.
         </p>
         <p className="muted">
           Accepting creates a game between you and {invite.name}. You can rematch later from your contacts.

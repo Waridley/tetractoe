@@ -258,11 +258,11 @@ export function RemoteGameScreen({
       if (caught instanceof ApiError && caught.status === 404) {
         setError(
           cached && (cached.state.status !== "active" || Boolean(cached.meta.closedAt))
-            ? "This game is no longer stored on the relay. Showing the local archive."
+            ? "This game is no longer available online. Showing your saved copy."
             : "This game could not be found.",
         );
       } else if (cached) {
-        setError("Could not refresh the game. Showing the locally cached game.");
+        setError("Could not refresh the game. Showing your saved copy.");
       } else {
         setError(caught instanceof Error ? caught.message : "Could not load the game.");
       }
@@ -412,7 +412,7 @@ export function RemoteGameScreen({
       return;
     }
     if (!relayReady) {
-      setMessage("Relay is unavailable. Reconnect to send this move.");
+      setMessage("You're offline. Reconnect to send this move.");
       return;
     }
 
@@ -448,7 +448,7 @@ export function RemoteGameScreen({
         await refresh();
       } else if (isRelayUnavailable(caught)) {
         onRelayUnavailable();
-        setMessage("Relay is unavailable. Reconnect to send this move.");
+        setMessage("You're offline. Reconnect to send this move.");
       } else {
         setError(caught instanceof Error ? caught.message : "Could not send the move.");
       }
@@ -462,7 +462,7 @@ export function RemoteGameScreen({
       return;
     }
     if (!relayReady) {
-      setMessage("Relay is unavailable. Reconnect to forfeit.");
+      setMessage("You're offline. Reconnect to forfeit.");
       return;
     }
 
@@ -492,7 +492,7 @@ export function RemoteGameScreen({
         await refresh();
       } else if (isRelayUnavailable(caught)) {
         onRelayUnavailable();
-        setMessage("Relay is unavailable. Reconnect to forfeit.");
+        setMessage("You're offline. Reconnect to forfeit.");
       } else {
         setError(caught instanceof Error ? caught.message : "Could not forfeit the game.");
       }
@@ -509,7 +509,7 @@ export function RemoteGameScreen({
       return;
     }
     if (!relayReady) {
-      setMessage("Relay is unavailable. Reconnect to confirm the result.");
+      setMessage("You're offline. Reconnect to confirm the result.");
       return;
     }
 
@@ -620,7 +620,7 @@ export function RemoteGameScreen({
       return;
     }
     if (!relayReady) {
-      setMessage("Relay is unavailable. Reconnect to request a rematch.");
+      setMessage("You're offline. Reconnect to request a rematch.");
       return;
     }
 
@@ -656,7 +656,7 @@ export function RemoteGameScreen({
         setMessage("This game cannot be rematched.");
       } else if (isRelayUnavailable(caught)) {
         onRelayUnavailable();
-        setMessage("Relay is unavailable. Reconnect to request a rematch.");
+        setMessage("You're offline. Reconnect to request a rematch.");
       } else {
         setError(caught instanceof Error ? caught.message : "Could not start the rematch.");
       }
@@ -670,7 +670,7 @@ export function RemoteGameScreen({
       return;
     }
     if (!relayReady) {
-      setMessage("Relay is unavailable. Reconnect to decline the rematch.");
+      setMessage("You're offline. Reconnect to decline the rematch.");
       return;
     }
 
@@ -687,7 +687,7 @@ export function RemoteGameScreen({
         setMessage("This rematch can no longer be declined.");
       } else if (isRelayUnavailable(caught)) {
         onRelayUnavailable();
-        setMessage("Relay is unavailable. Reconnect to decline the rematch.");
+        setMessage("You're offline. Reconnect to decline the rematch.");
       } else {
         setError(caught instanceof Error ? caught.message : "Could not decline the rematch.");
       }
@@ -701,7 +701,7 @@ export function RemoteGameScreen({
       return;
     }
     if (!relayReady) {
-      setMessage("Relay is unavailable. Reconnect to cancel the rematch.");
+      setMessage("You're offline. Reconnect to cancel the rematch.");
       return;
     }
 
@@ -718,7 +718,7 @@ export function RemoteGameScreen({
         setMessage("This rematch can no longer be cancelled.");
       } else if (isRelayUnavailable(caught)) {
         onRelayUnavailable();
-        setMessage("Relay is unavailable. Reconnect to cancel the rematch.");
+        setMessage("You're offline. Reconnect to cancel the rematch.");
       } else {
         setError(caught instanceof Error ? caught.message : "Could not cancel the rematch.");
       }
@@ -732,7 +732,7 @@ export function RemoteGameScreen({
       return;
     }
     if (!relayReady) {
-      setMessage("Relay is unavailable. Reconnect to decline the match.");
+      setMessage("You're offline. Reconnect to decline the match.");
       return;
     }
 
@@ -749,7 +749,7 @@ export function RemoteGameScreen({
         setMessage("This match can no longer be declined.");
       } else if (isRelayUnavailable(caught)) {
         onRelayUnavailable();
-        setMessage("Relay is unavailable. Reconnect to decline the match.");
+        setMessage("You're offline. Reconnect to decline the match.");
       } else {
         setError(caught instanceof Error ? caught.message : "Could not decline the match.");
       }
@@ -763,7 +763,7 @@ export function RemoteGameScreen({
       return;
     }
     if (!relayReady) {
-      setMessage("Relay is unavailable. Reconnect to cancel the match.");
+      setMessage("You're offline. Reconnect to cancel the match.");
       return;
     }
 
@@ -780,7 +780,7 @@ export function RemoteGameScreen({
         setMessage("This match can no longer be cancelled.");
       } else if (isRelayUnavailable(caught)) {
         onRelayUnavailable();
-        setMessage("Relay is unavailable. Reconnect to cancel the match.");
+        setMessage("You're offline. Reconnect to cancel the match.");
       } else {
         setError(caught instanceof Error ? caught.message : "Could not cancel the match.");
       }
@@ -877,7 +877,7 @@ export function RemoteGameScreen({
         <Throbber label="Loading game…" />
         {offline && (
           <p className="refresh-status">
-            The relay is unreachable and this game is not cached on this device.
+            You're offline and this game isn't saved here.
           </p>
         )}
       </section>
@@ -970,9 +970,9 @@ export function RemoteGameScreen({
 
   let pendingLabel: string | null = null;
   if (connecting && slowConnect) {
-    pendingLabel = "Connecting to relay…";
+    pendingLabel = "Connecting…";
   } else if (sending) {
-    pendingLabel = "Sending game update…";
+    pendingLabel = "Sending your move…";
   } else if (refreshActive && slowRefresh) {
     pendingLabel = "Refreshing game status…";
   }
@@ -985,7 +985,7 @@ export function RemoteGameScreen({
         </p>
       )}
       {offline && (
-        <p className="refresh-status">Relay unavailable — showing the cached game.</p>
+        <p className="refresh-status">You're offline — showing the saved game.</p>
       )}
       <div className="toolbar">
         <button type="button" className="secondary" onClick={onBack}>

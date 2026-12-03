@@ -45,7 +45,7 @@ export function NotificationPrompt({ peerName, onClose, onEnabled }: Notificatio
       setError(
         caught instanceof Error
           ? caught.message
-          : "Could not enable move notifications on this device.",
+          : "Could not enable move notifications.",
       );
     } finally {
       setBusy(false);
@@ -75,13 +75,10 @@ export function NotificationPrompt({ peerName, onClose, onEnabled }: Notificatio
     >
       <h2 id="notification-prompt-title">Enable move notifications?</h2>
       <p id="notification-prompt-description">
-        You just sent your first move to {peerName}. Get a notification when they make a move. The
-        relay sends only a game ID and a generic message through your browser&apos;s push service;
-        it never sends board state.
+        You just sent your first move to {peerName}. Get a notification when they make a move.
       </p>
       <p className="hint">
-        Enabling asks your browser for permission to show notifications for this site, then turns
-        on the move notifications setting.
+        We'll ask for permission to show notifications, then turn on the move notifications setting.
       </p>
       {error && (
         <p className="alert" role="alert">

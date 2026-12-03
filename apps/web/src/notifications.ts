@@ -121,7 +121,7 @@ export async function getNotificationState(): Promise<NotificationState> {
 
 export async function enableNotifications(): Promise<string> {
   if (!notificationsSupported()) {
-    throw new Error("This browser does not support Web Push notifications.");
+    throw new Error("This browser does not support notifications.");
   }
 
   const permission = await Notification.requestPermission();
@@ -131,14 +131,14 @@ export async function enableNotifications(): Promise<string> {
 
   const registration = await getServiceWorkerRegistration();
   if (!registration) {
-    throw new Error("Notifications are available only in the installed PWA.");
+    throw new Error("Notifications are available only after installing Tetractoe.");
   }
 
   let subscription = await registration.pushManager.getSubscription();
   if (!subscription) {
     const config = await getPushConfig();
     if (!config.enabled || !config.publicKey) {
-      throw new Error("The relay has not enabled push notifications.");
+      throw new Error("Notifications aren't available right now. Try again later.");
     }
 
     subscription = await registration.pushManager.subscribe({
@@ -149,7 +149,7 @@ export async function enableNotifications(): Promise<string> {
 
   const json = subscription.toJSON();
   if (!json.endpoint || !json.keys?.p256dh || !json.keys.auth) {
-    throw new Error("The browser returned an incomplete push subscription.");
+    throw new Error("Could not set up notifications.");
   }
 
   await registerPushSubscription({
@@ -161,7 +161,7 @@ export async function enableNotifications(): Promise<string> {
   });
 
   notifyChanged();
-  return "Move notifications are enabled on this device.";
+  return "Move notifications are enabled.";
 }
 
 export async function disableNotifications(): Promise<string> {
@@ -171,12 +171,12 @@ export async function disableNotifications(): Promise<string> {
 
   const registration = await getServiceWorkerRegistration();
   if (!registration) {
-    return "Notifications are not enabled on this device.";
+    return "Notifications are not enabled.";
   }
 
   const subscription = await registration.pushManager.getSubscription();
   if (!subscription) {
-    return "Notifications are not enabled on this device.";
+    return "Notifications are not enabled.";
   }
 
   try {
@@ -187,5 +187,5 @@ export async function disableNotifications(): Promise<string> {
 
   await subscription.unsubscribe();
   notifyChanged();
-  return "Move notifications are disabled on this device.";
+  return "Move notifications are disabled.";
 }

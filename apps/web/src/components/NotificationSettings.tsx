@@ -79,13 +79,11 @@ export function NotificationSettings({ relayReady }: NotificationSettingsProps) 
         <strong>Move notifications</strong>
       </p>
       <p className="hint">
-        Receive a notification when your opponent makes a move. The relay sends only a game ID and
-        a generic message through your browser&apos;s push service; it never sends board state or
-        names. This device fills in the opponent name it already decrypted.
+        Get a notification when your opponent makes a move.
       </p>
       {!state.supported ? (
         <p className="muted">
-          Web Push notifications require an installed PWA with an active service worker.
+          Install Tetractoe to use move notifications.
         </p>
       ) : (
         <>
@@ -101,7 +99,7 @@ export function NotificationSettings({ relayReady }: NotificationSettingsProps) 
           >
             {state.subscribed ? "Disable move notifications" : "Enable move notifications"}
           </button>
-          {!relayReady && <p className="muted">Connect to the relay to change notification settings.</p>}
+          {!relayReady && <p className="muted">Connect to change notification settings.</p>}
         </>
       )}
       {message && (
