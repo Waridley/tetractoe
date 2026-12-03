@@ -82,7 +82,12 @@ export function ContactScreen({
         .filter(
           (meta) => meta.playerA === contact.pubkey || meta.playerB === contact.pubkey,
         )
-        .filter((meta) => meta.closedAt === null || cachedById.has(meta.id));
+        .filter(
+          (meta) =>
+            meta.closedAt === null ||
+            meta.reviewedAt == null ||
+            cachedById.has(meta.id),
+        );
 
       const results = await Promise.all(
         metas.map(async (meta) => {
@@ -96,7 +101,10 @@ export function ContactScreen({
               peer: contact.pubkey,
               peerName: contact.name,
               fingerprint: contact.fingerprint,
-              resultAcknowledgedAt: cachedById.get(meta.id)?.resultAcknowledgedAt ?? null,
+              resultAcknowledgedAt:
+                cachedById.get(meta.id)?.resultAcknowledgedAt ??
+                meta.reviewedAt ??
+                null,
             } as CachedGame;
           } catch {
             return null;

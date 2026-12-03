@@ -8,6 +8,7 @@ import {
   getGame,
   getGameOffers,
   isRelayUnavailable,
+  markGameReviewed,
   matchBlockedMessage,
   postMatch,
   postMove,
@@ -442,27 +443,23 @@ export function RemoteGameScreen({
     setMessage(null);
 
     try {
-      let gameMeta = game;
-      if (!gameMeta.closedAt) {
-        gameMeta = await closeGame(game.id);
-        setGame(gameMeta);
-      }
       await persistGame(
-        gameMeta,
+        game,
         state,
         peerPubkey,
         peerDisplayName,
         peerFingerprint,
         new Date().toISOString(),
       );
+      // Reviewing and closing are best-effort background writes. The player
+      // should not wait for the relay to file a finished game locally.
+      void markGameReviewed(game.id).catch(() => {});
+      if (!game.closedAt) {
+        void closeGame(game.id).catch(() => {});
+      }
       onBack();
     } catch (caught) {
-      if (isRelayUnavailable(caught)) {
-        onRelayUnavailable();
-        setMessage("Relay is unavailable. Reconnect to confirm the result.");
-      } else {
-        setError(caught instanceof Error ? caught.message : "Could not confirm the result.");
-      }
+      setError(caught instanceof Error ? caught.message : "Could not confirm the result.");
     } finally {
       setBusy(false);
     }
@@ -510,6 +507,7 @@ export function RemoteGameScreen({
         peerFingerprint,
         new Date().toISOString(),
       );
+      void markGameReviewed(game.id).catch(() => {});
       onRematch(peerPubkey, peerDisplayName, newGameId);
     } catch {
       rematchNavigationRef.current = false;
@@ -534,6 +532,15 @@ export function RemoteGameScreen({
     setMessage(null);
 
     try {
+      await persistGame(
+        game,
+        state,
+        peerPubkey,
+        peerDisplayName,
+        peerFingerprint,
+        new Date().toISOString(),
+      );
+      void markGameReviewed(game.id).catch(() => {});
       const status = await postRematch(
         game.id,
         "accept",

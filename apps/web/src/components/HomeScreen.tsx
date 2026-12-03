@@ -111,7 +111,10 @@ export function HomeScreen({
       // refreshed when this device still has a cached copy; otherwise they
       // were deleted locally and stay absent until restored from Settings.
       const loadableMetas = metas.filter(
-        (meta) => meta.closedAt === null || cachedById.has(meta.id),
+        (meta) =>
+          meta.closedAt === null ||
+          meta.reviewedAt == null ||
+          cachedById.has(meta.id),
       );
       const results = await Promise.all(
         loadableMetas.map(async (meta) => {
@@ -145,7 +148,7 @@ export function HomeScreen({
               peer,
               peerName: remoteName ?? existing?.name ?? fallbackDisplayName(fingerprint),
               fingerprint,
-              resultAcknowledgedAt: cached?.resultAcknowledgedAt ?? null,
+              resultAcknowledgedAt: cached?.resultAcknowledgedAt ?? meta.reviewedAt ?? null,
               remoteName,
               offers: gameOffers ?? { rematch: null, match: null },
             } as LoadedGame;

@@ -59,6 +59,14 @@ db.exec(`
     FOREIGN KEY (game_id) REFERENCES games(id) ON DELETE CASCADE
   );
 
+  CREATE TABLE IF NOT EXISTS game_reviews (
+    game_id TEXT NOT NULL,
+    pubkey TEXT NOT NULL,
+    reviewed_at TEXT,
+    PRIMARY KEY (game_id, pubkey),
+    FOREIGN KEY (game_id) REFERENCES games(id) ON DELETE CASCADE
+  );
+
   CREATE TABLE IF NOT EXISTS rematch_requests (
     game_id TEXT PRIMARY KEY,
     requested_by TEXT NOT NULL,
@@ -107,6 +115,7 @@ db.exec(`
 
   CREATE INDEX IF NOT EXISTS games_player_a_idx ON games(player_a);
   CREATE INDEX IF NOT EXISTS games_player_b_idx ON games(player_b);
+  CREATE INDEX IF NOT EXISTS game_reviews_pubkey_idx ON game_reviews(pubkey);
   CREATE INDEX IF NOT EXISTS push_subscriptions_pubkey_idx ON push_subscriptions(pubkey);
   CREATE INDEX IF NOT EXISTS match_restrictions_blocked_idx ON match_restrictions(blocked);
 `);
@@ -211,7 +220,16 @@ for (const game of openGames) {
   }
 }
 
-export function publicGame(row: GameRow) {
+// Games closed before review tracking existed are treated as already reviewed
+// so they are not resurrected for both players.
+db.exec(`
+  INSERT OR IGNORE INTO game_reviews (game_id, pubkey, reviewed_at)
+  SELECT id, player_a, closed_at FROM games WHERE closed_at IS NOT NULL;
+  INSERT OR IGNORE INTO game_reviews (game_id, pubkey, reviewed_at)
+  SELECT id, player_b, closed_at FROM games WHERE closed_at IS NOT NULL;
+`);
+
+export function publicGame(row: GameRow, reviewedAt: string | null = null) {
   return {
     id: row.id,
     playerA: row.player_a,
@@ -223,6 +241,7 @@ export function publicGame(row: GameRow) {
     lastSeq: row.last_seq,
     lastHash: row.last_hash,
     closedAt: row.closed_at ?? null,
+    reviewedAt,
   };
 }
 

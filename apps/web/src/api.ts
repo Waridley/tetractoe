@@ -11,6 +11,7 @@ export interface GameMeta {
   lastSeq: number;
   lastHash: string;
   closedAt: string | null;
+  reviewedAt?: string | null;
 }
 
 export interface ProfileEnvelope {
@@ -155,6 +156,14 @@ export async function getGames(): Promise<GameMeta[]> {
 
 export async function getGame(id: string): Promise<GameDetail> {
   return request<GameDetail>(`/api/games/${encodeURIComponent(id)}`);
+}
+
+export async function markGameReviewed(id: string): Promise<string> {
+  const data = await request<{ reviewedAt: string }>(
+    `/api/games/${encodeURIComponent(id)}/review`,
+    { method: "POST" },
+  );
+  return data.reviewedAt;
 }
 
 export async function createGame(peerPubkey: string, firstPlayer?: string): Promise<GameMeta> {

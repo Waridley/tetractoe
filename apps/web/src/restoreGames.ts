@@ -60,7 +60,7 @@ export async function restoreClosedGames(
         peer,
         peerName: remoteName ?? contact?.name ?? fallbackDisplayName(fingerprint),
         fingerprint,
-        resultAcknowledgedAt: acknowledgedAt,
+        resultAcknowledgedAt: detail.game.reviewedAt ?? acknowledgedAt,
       };
       byId.set(summary.meta.id, summary);
       restored += 1;

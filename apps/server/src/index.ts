@@ -214,6 +214,29 @@ function requireAuth(request: FastifyRequest, reply: { code: (status: number) =>
   return pubkey;
 }
 
+function reviewedAtFor(gameId: string, pubkey: string): string | null {
+  const row = db
+    .prepare("SELECT reviewed_at FROM game_reviews WHERE game_id = ? AND pubkey = ?")
+    .get(gameId, pubkey) as unknown as { reviewed_at: string | null } | undefined;
+  return row?.reviewed_at ?? null;
+}
+
+function markGameReviewed(gameId: string, pubkey: string): string {
+  const now = new Date().toISOString();
+  db.prepare(
+    `INSERT INTO game_reviews (game_id, pubkey, reviewed_at)
+     VALUES (?, ?, ?)
+     ON CONFLICT(game_id, pubkey) DO UPDATE SET reviewed_at = excluded.reviewed_at`,
+  ).run(gameId, pubkey, now);
+  return now;
+}
+
+function ensureGameUnreviewed(gameId: string, pubkey: string): void {
+  db.prepare(
+    `INSERT OR IGNORE INTO game_reviews (game_id, pubkey, reviewed_at)
+     VALUES (?, ?, NULL)`,
+  ).run(gameId, pubkey);
+}
 
 async function notifyOtherParticipant(
   game: GameRow,
@@ -548,10 +571,17 @@ app.get("/api/games", async (request, reply) => {
   }
 
   const rows = db
-    .prepare("SELECT * FROM games WHERE player_a = ? OR player_b = ? ORDER BY updated_at DESC")
-    .all(pubkey, pubkey) as unknown as GameRow[];
+    .prepare(
+      `SELECT g.*,
+        (SELECT r.reviewed_at FROM game_reviews r
+         WHERE r.game_id = g.id AND r.pubkey = ?) AS reviewed_at
+       FROM games g
+       WHERE g.player_a = ? OR g.player_b = ?
+       ORDER BY g.updated_at DESC`,
+    )
+    .all(pubkey, pubkey, pubkey) as unknown as Array<GameRow & { reviewed_at: string | null }>;
 
-  return { games: rows.map(publicGame) };
+  return { games: rows.map((row) => publicGame(row, row.reviewed_at ?? null)) };
 });
 
 app.get("/api/games/:id", async (request, reply) => {
@@ -577,10 +607,28 @@ app.get("/api/games/:id", async (request, reply) => {
     .all(params.id) as unknown as ProfileRow[];
 
   return {
-    game: publicGame(row),
+    game: publicGame(row, reviewedAtFor(params.id, pubkey)),
     moves: moves.map(publicMove),
     profiles: profiles.map(publicProfile),
   };
+});
+
+app.post("/api/games/:id/review", async (request, reply) => {
+  const pubkey = requireAuth(request, reply);
+  if (!pubkey) {
+    return;
+  }
+
+  const params = z.object({ id: z.string().min(1) }).parse(request.params);
+  const game = db.prepare("SELECT * FROM games WHERE id = ?").get(params.id) as unknown as GameRow | undefined;
+  if (!game) {
+    return reply.code(404).send({ error: "game not found" });
+  }
+  if (game.player_a !== pubkey && game.player_b !== pubkey) {
+    return reply.code(403).send({ error: "not a participant" });
+  }
+
+  return { reviewedAt: markGameReviewed(params.id, pubkey) };
 });
 
 app.post("/api/games/:id/close", async (request, reply) => {
@@ -603,7 +651,10 @@ app.post("/api/games/:id/close", async (request, reply) => {
     row = db.prepare("SELECT * FROM games WHERE id = ?").get(params.id) as unknown as GameRow;
   }
 
-  return { game: publicGame(row) };
+  const reviewedAt = markGameReviewed(params.id, pubkey);
+  ensureGameUnreviewed(params.id, opposingPlayer(row, pubkey));
+
+  return { game: publicGame(row, reviewedAt) };
 });
 
 app.get("/api/games/:id/offers", async (request, reply) => {
@@ -669,6 +720,9 @@ app.post("/api/games/:id/rematch", async (request, reply) => {
   if (game.player_a !== pubkey && game.player_b !== pubkey) {
     return reply.code(403).send({ error: "not a participant" });
   }
+
+  markGameReviewed(params.id, pubkey);
+  ensureGameUnreviewed(params.id, opposingPlayer(game, pubkey));
 
   let rematch = db
     .prepare("SELECT * FROM rematch_requests WHERE game_id = ?")
