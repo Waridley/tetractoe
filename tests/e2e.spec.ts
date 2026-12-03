@@ -11,6 +11,13 @@ async function selectAndHand(page: import("@playwright/test").Page, description:
   await page.getByRole("button", { name: `↑Send: ${description}` }).click();
 }
 
+async function forfeitGame(page: import("@playwright/test").Page) {
+  await page.getByRole("button", { name: "Forfeit" }).click();
+  const dialog = page.getByRole("dialog", { name: /^Forfeit game with / });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Forfeit game" }).click();
+}
+
 async function centerOf(target: import("@playwright/test").Locator) {
   await target.scrollIntoViewIfNeeded();
   const box = await target.boundingBox();
@@ -1518,7 +1525,7 @@ test("identity backup restores the same player on another device", async ({ brow
   await pageA.reload();
   await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
   await pageA.getByRole("button", { name: /^Game with / }).first().click();
-  await pageA.getByRole("button", { name: "Forfeit" }).click();
+  await forfeitGame(pageA);
   await pageA.getByRole("button", { name: "Done" }).click();
   await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
   await expect(pageA.locator(".game-log .card")).toHaveCount(1);
@@ -1588,7 +1595,7 @@ test("cached game list and archived logs survive an unreachable relay", async ({
   await pageA.getByRole("button", { name: /^Game with / }).first().click();
   await expect(pageA.getByRole("heading", { name: /^Game with / })).toBeVisible();
 
-  await pageA.getByRole("button", { name: "Forfeit" }).click();
+  await forfeitGame(pageA);
   await expect(pageA.locator(".status")).toContainText("You forfeited");
   await expect(pageA.getByRole("button", { name: "Done" })).toBeVisible();
   await pageA.getByRole("button", { name: "Back" }).click();
@@ -2459,7 +2466,7 @@ test("contact details show the active game and log, and blocking moves the conta
   const activeCards = pageA.locator('section[aria-labelledby="games-heading"] .card-list .card');
   await expect(activeCards).toHaveCount(1, { timeout: 15_000 });
   await activeCards.first().click();
-  await pageA.getByRole("button", { name: "Forfeit" }).click();
+  await forfeitGame(pageA);
   await pageA.getByRole("button", { name: "Back" }).click();
   await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
 
@@ -2589,7 +2596,7 @@ test("an archived game opened from contact details stacks above the contact scre
   const activeCards = pageA.locator('section[aria-labelledby="games-heading"] .card-list .card');
   await expect(activeCards).toHaveCount(1, { timeout: 15_000 });
   await activeCards.first().click();
-  await pageA.getByRole("button", { name: "Forfeit" }).click();
+  await forfeitGame(pageA);
   await pageA.getByRole("button", { name: "Done" }).click();
   await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
   await expect(pageA.locator(".game-log .card")).toHaveCount(1);
@@ -2727,7 +2734,15 @@ test("forfeit at any time ends the game and Done files it in the log", async ({ 
   await expect(pageA.locator(".status")).toContainText("Waiting for");
   await expect(pageA.getByRole("button", { name: "Forfeit" })).toBeVisible();
 
+  // Forfeiting asks for confirmation, and cancelling leaves the game active.
   await pageA.getByRole("button", { name: "Forfeit" }).click();
+  const forfeitDialog = pageA.getByRole("dialog", { name: /^Forfeit game with / });
+  await expect(forfeitDialog).toBeVisible();
+  await forfeitDialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(forfeitDialog).toBeHidden();
+  await expect(pageA.locator(".status")).toContainText("Waiting for");
+
+  await forfeitGame(pageA);
   await expect(pageA.locator(".status")).toContainText("You forfeited");
   await expect(pageA.getByRole("button", { name: "Done" })).toBeVisible();
   await expect(pageA.getByRole("button", { name: "Rematch" })).toBeVisible();
@@ -2767,7 +2782,7 @@ test("game log entries can be deleted from the game screen after confirmation", 
   await pageA.reload();
   await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
   await pageA.getByRole("button", { name: /^Game with / }).first().click();
-  await pageA.getByRole("button", { name: "Forfeit" }).click();
+  await forfeitGame(pageA);
   await pageA.getByRole("button", { name: "Done" }).click();
   await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
 
@@ -2865,7 +2880,7 @@ test("a reviewed finished game stays gone after local deletion", async ({
     return data.games[0].id;
   });
 
-  await pageB.getByRole("button", { name: "Forfeit" }).click();
+  await forfeitGame(pageB);
   await pageA.reload();
   const reviewCards = pageA.locator('section[aria-labelledby="review-heading"] .card');
   await expect(reviewCards).toHaveCount(1);
@@ -2934,7 +2949,7 @@ test("deleting a filed game records a missing review on the relay", async ({
   });
 
   // The opponent forfeits, so this finished game is waiting for review.
-  await pageB.getByRole("button", { name: "Forfeit" }).click();
+  await forfeitGame(pageB);
   await pageA.reload();
   const reviewCards = pageA.locator('section[aria-labelledby="review-heading"] .card');
   await expect(reviewCards).toHaveCount(1);
@@ -3018,7 +3033,7 @@ test("a move in a rematch game accepts it and the loser opens", async ({ browser
   await expect(activeCards).toHaveCount(1);
 
   // The accepting player is player 0, so they are the loser when they forfeit.
-  await pageB.getByRole("button", { name: "Forfeit" }).click();
+  await forfeitGame(pageB);
   await expect(pageB.locator(".status")).toContainText("You forfeited");
 
   // The winner requests the rematch from the review list.
@@ -3090,7 +3105,7 @@ test("a finished rematch game offers another rematch", async ({ browser, page: p
   await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
 
   // Finish the first game.
-  await pageB.getByRole("button", { name: "Forfeit" }).click();
+  await forfeitGame(pageB);
   await expect(pageB.locator(".status")).toContainText("You forfeited");
 
   // Start a rematch from the review list.
@@ -3111,7 +3126,7 @@ test("a finished rematch game offers another rematch", async ({ browser, page: p
   await expect(pageB.locator(".status")).toContainText("Waiting for");
 
   // Finish the rematch game too. Its own Rematch button must still be available.
-  await pageB.getByRole("button", { name: "Forfeit" }).click();
+  await forfeitGame(pageB);
   await expect(pageB.locator(".status")).toContainText("You forfeited");
   await expect(pageB.getByRole("button", { name: "Rematch" })).toBeVisible();
   await pageB.getByRole("button", { name: "Rematch" }).click();
@@ -3137,7 +3152,7 @@ test("Done does not answer a rematch request and a decline blocks another reques
     timeout: 15_000,
   });
 
-  await pageB.getByRole("button", { name: "Forfeit" }).click();
+  await forfeitGame(pageB);
   await pageB.getByRole("button", { name: "Rematch" }).click();
 
   // The requester enters the pending game and waits for a move from the winner.

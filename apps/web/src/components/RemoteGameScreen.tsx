@@ -38,6 +38,7 @@ import {
 import { GameView } from "./GameView";
 import { DeclineMatchDialog } from "./DeclineMatchDialog";
 import { DeleteGameDialog } from "./DeleteGameDialog";
+import { ForfeitDialog } from "./ForfeitDialog";
 import { NotificationPrompt } from "./NotificationPrompt";
 import type { StatusIndicatorState } from "./StatusIndicator";
 import { Throbber } from "./Throbber";
@@ -105,6 +106,7 @@ export function RemoteGameScreen({
   const [activePeerGameId, setActivePeerGameId] = useState<string | null>(null);
   const [declineDialog, setDeclineDialog] = useState<"match" | "rematch" | null>(null);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [forfeitDialogOpen, setForfeitDialogOpen] = useState(false);
   const rematchNavigationRef = useRef(false);
   const deletingRef = useRef(false);
   // Remember the accepted rematch that already existed when this screen opened.
@@ -499,6 +501,11 @@ export function RemoteGameScreen({
     } finally {
       setBusy(false);
     }
+  }
+
+  function confirmForfeit() {
+    setForfeitDialogOpen(false);
+    void forfeit();
   }
 
   async function finishGame() {
@@ -1001,7 +1008,7 @@ export function RemoteGameScreen({
             type="button"
             className="danger-button"
             disabled={busy}
-            onClick={() => void forfeit()}
+            onClick={() => setForfeitDialogOpen(true)}
           >
             Forfeit
           </button>
@@ -1108,6 +1115,14 @@ export function RemoteGameScreen({
           peerName={peerDisplayName}
           onCancel={() => setDeleteDialogOpen(false)}
           onConfirm={deleteGame}
+        />
+      )}
+
+      {forfeitDialogOpen && (
+        <ForfeitDialog
+          peerName={peerDisplayName}
+          onCancel={() => setForfeitDialogOpen(false)}
+          onConfirm={confirmForfeit}
         />
       )}
 
