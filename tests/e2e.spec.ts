@@ -1683,6 +1683,16 @@ test("legacy local deletion markers cannot hide active games", async ({ browser,
   }, gameId);
 
   expect(stillDeleted).toBe(false);
+
+  const deleteStatus = await pageA.evaluate(async (id) => {
+    const response = await fetch(`/api/games/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
+    return response.status;
+  }, gameId);
+  expect(deleteStatus).toBe(409);
+  await expect(pageA.getByRole("button", { name: /^Game with / }).first()).toBeVisible();
+
   await contextB.close();
 });
 
