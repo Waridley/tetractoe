@@ -11,7 +11,6 @@ import {
 import { gameResult, isActiveGame } from "../gameSummary";
 import {
   loadCachedGames,
-  loadDeletedGameIds,
   saveCachedGame,
   type CachedGame,
   type Contact,
@@ -57,7 +56,6 @@ export function ContactScreen({
   const [error, setError] = useState<string | null>(null);
   const [dialog, setDialog] = useState<ContactActionKind | null>(null);
   const gamesRef = useRef<CachedGame[]>([]);
-  const deletedGameIdsRef = useRef<Set<string>>(new Set());
   const refreshRequestRef = useRef(0);
 
   const applyGames = useCallback((next: CachedGame[]) => {
@@ -78,12 +76,16 @@ export function ContactScreen({
     setRefreshing(true);
     setError(null);
     try {
-      const metas = (await getGames()).filter(
-        (meta) =>
-          (meta.closedAt === null || !deletedGameIdsRef.current.has(meta.id)) &&
-          (meta.playerA === contact.pubkey || meta.playerB === contact.pubkey),
+      const { games: serverGames, deletedGameIds } = await getGames();
+      const deletedIds = new Set(deletedGameIds);
+      const metas = serverGames.filter(
+        (meta) => meta.playerA === contact.pubkey || meta.playerB === contact.pubkey,
       );
-      const cachedById = new Map(gamesRef.current.map((game) => [game.meta.id, game]));
+      const cachedById = new Map(
+        gamesRef.current
+          .filter((game) => !deletedIds.has(game.meta.id))
+          .map((game) => [game.meta.id, game]),
+      );
 
       const results = await Promise.all(
         metas.map(async (meta) => {
@@ -113,11 +115,7 @@ export function ContactScreen({
       const summaryIds = new Set(summaries.map((game) => game.meta.id));
       const merged = [...summaries];
       for (const cached of gamesRef.current) {
-        if (summaryIds.has(cached.meta.id)) {
-          continue;
-        }
-        const active = isActiveGame(cached);
-        if (deletedGameIdsRef.current.has(cached.meta.id) && !active) {
+        if (summaryIds.has(cached.meta.id) || deletedIds.has(cached.meta.id)) {
           continue;
         }
         merged.push(cached);
@@ -155,21 +153,11 @@ export function ContactScreen({
 
     async function start() {
       try {
-        const [cached, deletedIds] = await Promise.all([
-          loadCachedGames(identity.publicKeyId),
-          loadDeletedGameIds(identity.publicKeyId),
-        ]);
+        const cached = await loadCachedGames(identity.publicKeyId);
         if (cancelled) {
           return;
         }
-        deletedGameIdsRef.current = new Set(deletedIds);
-        applyGames(
-          cached.filter(
-            (game) =>
-              game.peer === contact.pubkey &&
-              (!deletedGameIdsRef.current.has(game.meta.id) || isActiveGame(game)),
-          ),
-        );
+        applyGames(cached.filter((game) => game.peer === contact.pubkey));
       } catch {
         // The cache is optional; the relay refresh can populate the list.
         setLoading(false);

@@ -1604,33 +1604,13 @@ test("unreadable finished games prompt for deletion instead of a persistent warn
   await page.getByRole("button", { name: "Delete game" }).click();
   await expect(dialog).toHaveCount(0);
 
-  const deletedIds = await page.evaluate(async () => {
-    const database = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open("tetractoe", 1);
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
-    });
-    const cache = await new Promise<{ ids?: string[] }>((resolve, reject) => {
-      const request = database
-        .transaction("kv", "readonly")
-        .objectStore("kv")
-        .get("deletedGames");
-      request.onsuccess = () => resolve(request.result as { ids?: string[] });
-      request.onerror = () => reject(request.error);
-    });
-    database.close();
-    return cache?.ids ?? [];
-  });
-  expect(deletedIds).toContain(finishedGameId);
-  expect(deletedIds).not.toContain(activeGameId);
-
   await page.reload();
   await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByRole("heading", { name: /could not be opened/ })).toHaveCount(0);
 });
 
-test("active games are restored from the relay even if deleted locally", async ({ browser, page: pageA }) => {
+test("legacy local deletion markers cannot hide active games", async ({ browser, page: pageA }) => {
   await openPage(pageA, "/");
   await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
   await pageA.getByRole("button", { name: "Create invite link" }).click();

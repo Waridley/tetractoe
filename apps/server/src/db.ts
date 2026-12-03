@@ -59,6 +59,14 @@ db.exec(`
     FOREIGN KEY (game_id) REFERENCES games(id) ON DELETE CASCADE
   );
 
+  CREATE TABLE IF NOT EXISTS game_deletions (
+    game_id TEXT NOT NULL,
+    pubkey TEXT NOT NULL,
+    deleted_at TEXT NOT NULL,
+    PRIMARY KEY (game_id, pubkey),
+    FOREIGN KEY (game_id) REFERENCES games(id) ON DELETE CASCADE
+  );
+
   CREATE TABLE IF NOT EXISTS rematch_requests (
     game_id TEXT PRIMARY KEY,
     requested_by TEXT NOT NULL,
@@ -107,6 +115,7 @@ db.exec(`
 
   CREATE INDEX IF NOT EXISTS games_player_a_idx ON games(player_a);
   CREATE INDEX IF NOT EXISTS games_player_b_idx ON games(player_b);
+  CREATE INDEX IF NOT EXISTS game_deletions_pubkey_idx ON game_deletions(pubkey);
   CREATE INDEX IF NOT EXISTS push_subscriptions_pubkey_idx ON push_subscriptions(pubkey);
   CREATE INDEX IF NOT EXISTS match_restrictions_blocked_idx ON match_restrictions(blocked);
 `);

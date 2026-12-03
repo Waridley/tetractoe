@@ -214,6 +214,14 @@ function requireAuth(request: FastifyRequest, reply: { code: (status: number) =>
   return pubkey;
 }
 
+function isGameDeletedFor(gameId: string, pubkey: string): boolean {
+  return Boolean(
+    db
+      .prepare("SELECT 1 FROM game_deletions WHERE game_id = ? AND pubkey = ?")
+      .get(gameId, pubkey),
+  );
+}
+
 async function notifyOtherParticipant(
   game: GameRow,
   actorPubkey: string,
@@ -547,10 +555,29 @@ app.get("/api/games", async (request, reply) => {
   }
 
   const rows = db
-    .prepare("SELECT * FROM games WHERE player_a = ? OR player_b = ? ORDER BY updated_at DESC")
-    .all(pubkey, pubkey) as unknown as GameRow[];
+    .prepare(
+      `SELECT * FROM games g
+       WHERE (g.player_a = ? OR g.player_b = ?)
+         AND NOT EXISTS (
+           SELECT 1 FROM game_deletions d
+           WHERE d.game_id = g.id AND d.pubkey = ?
+         )
+       ORDER BY g.updated_at DESC`,
+    )
+    .all(pubkey, pubkey, pubkey) as unknown as GameRow[];
 
-  return { games: rows.map(publicGame) };
+  const deletedRows = db
+    .prepare(
+      `SELECT d.game_id FROM game_deletions d
+       JOIN games g ON g.id = d.game_id
+       WHERE d.pubkey = ?`,
+    )
+    .all(pubkey) as unknown as Array<{ game_id: string }>;
+
+  return {
+    games: rows.map(publicGame),
+    deletedGameIds: deletedRows.map((row) => row.game_id),
+  };
 });
 
 app.get("/api/games/:id", async (request, reply) => {
@@ -567,6 +594,9 @@ app.get("/api/games/:id", async (request, reply) => {
   if (row.player_a !== pubkey && row.player_b !== pubkey) {
     return reply.code(403).send({ error: "not a participant" });
   }
+  if (isGameDeletedFor(params.id, pubkey)) {
+    return reply.code(404).send({ error: "game not found" });
+  }
 
   const moves = db
     .prepare("SELECT * FROM moves WHERE game_id = ? ORDER BY seq ASC")
@@ -580,6 +610,51 @@ app.get("/api/games/:id", async (request, reply) => {
     moves: moves.map(publicMove),
     profiles: profiles.map(publicProfile),
   };
+});
+
+app.delete("/api/games/:id", async (request, reply) => {
+  const pubkey = requireAuth(request, reply);
+  if (!pubkey) {
+    return;
+  }
+
+  const params = z.object({ id: z.string().min(1) }).parse(request.params);
+  const game = db.prepare("SELECT * FROM games WHERE id = ?").get(params.id) as unknown as GameRow | undefined;
+  if (!game) {
+    return reply.code(404).send({ error: "game not found" });
+  }
+  if (game.player_a !== pubkey && game.player_b !== pubkey) {
+    return reply.code(403).send({ error: "not a participant" });
+  }
+  if (!game.closed_at) {
+    return reply.code(409).send({ error: "active games cannot be deleted" });
+  }
+
+  db.prepare(
+    `INSERT INTO game_deletions (game_id, pubkey, deleted_at)
+     VALUES (?, ?, ?)
+     ON CONFLICT(game_id, pubkey) DO UPDATE SET deleted_at = excluded.deleted_at`,
+  ).run(params.id, pubkey, new Date().toISOString());
+
+  return { deleted: true };
+});
+
+app.post("/api/games/restore-deleted", async (request, reply) => {
+  const pubkey = requireAuth(request, reply);
+  if (!pubkey) {
+    return;
+  }
+  if (!rateLimit(request, "restore-deleted", 60)) {
+    return reply.code(429).send({ error: "too many restore attempts" });
+  }
+
+  const rows = db
+    .prepare("SELECT game_id FROM game_deletions WHERE pubkey = ?")
+    .all(pubkey) as unknown as Array<{ game_id: string }>;
+
+  db.prepare("DELETE FROM game_deletions WHERE pubkey = ?").run(pubkey);
+
+  return { restored: rows.map((row) => row.game_id) };
 });
 
 app.post("/api/games/:id/close", async (request, reply) => {
@@ -618,6 +693,9 @@ app.get("/api/games/:id/offers", async (request, reply) => {
   }
   if (game.player_a !== pubkey && game.player_b !== pubkey) {
     return reply.code(403).send({ error: "not a participant" });
+  }
+  if (isGameDeletedFor(params.id, pubkey)) {
+    return reply.code(404).send({ error: "game not found" });
   }
 
   const rematch = db

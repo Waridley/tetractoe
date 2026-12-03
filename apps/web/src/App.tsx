@@ -9,22 +9,22 @@ import {
   isRelayUnavailable,
   matchBlockedMessage,
   postProfile,
+  restoreDeletedGamesOnRelay,
   type GameMeta,
 } from "./api";
 import { parseInviteFromLocation, verifyInvite, type Invite, type VerifiedInvite } from "./invite";
 import {
+  clearLegacyDeletedGames,
   loadArchivedGameIds,
   loadCachedGame,
   loadCachedGames,
   loadContacts,
-  loadDeletedGameIds,
   loadIdentity,
   loadRemovedContacts,
   requestPersistentStorage,
   saveArchivedGameIds,
   saveCachedGames,
   saveContacts,
-  saveDeletedGameIds,
   saveIdentity,
   saveRemovedContacts,
   type CachedGame,
@@ -461,6 +461,10 @@ export default function App() {
 
     async function boot() {
       try {
+        // Old builds marked deleted games in a local list. Server-side deletion
+        // replaces that; discard the legacy markers so they cannot hide the
+        // wrong games again.
+        await clearLegacyDeletedGames();
         const stored = await loadIdentity();
         if (!stored) {
           const created = await createIdentity();
@@ -616,7 +620,7 @@ export default function App() {
 
   async function publishDisplayName(updated: StoredIdentity): Promise<boolean> {
     try {
-      const games = await getGames();
+      const { games } = await getGames();
       const participantGames = games.filter(
         (game) =>
           game.playerA === updated.publicKeyId || game.playerB === updated.publicKeyId,
@@ -878,28 +882,19 @@ export default function App() {
     setRestoreGamesStatus(null);
     try {
       const owner = identity.publicKeyId;
-      const deletedIds = await loadDeletedGameIds(owner);
-      if (deletedIds.length === 0) {
+      const restoredIds = await restoreDeletedGamesOnRelay();
+      if (restoredIds.length === 0) {
         setRestoreGamesStatus("No deleted games to restore.");
         return;
       }
 
-      const serverGames = await getGames();
-      const closedDeletedIds = serverGames
-        .filter((meta) => meta.closedAt !== null && deletedIds.includes(meta.id))
-        .map((meta) => meta.id);
       const archived = await loadArchivedGameIds(owner);
-      await Promise.all([
-        saveDeletedGameIds(owner, []),
-        saveArchivedGameIds(owner, [
-          ...new Set([...archived.ids, ...closedDeletedIds]),
-        ]),
+      await saveArchivedGameIds(owner, [
+        ...new Set([...archived.ids, ...restoredIds]),
       ]);
       setGamesVersion((version) => version + 1);
       setRestoreGamesStatus(
-        closedDeletedIds.length > 0
-          ? `Restored ${closedDeletedIds.length} closed game${closedDeletedIds.length === 1 ? "" : "s"} from the server.`
-          : "No closed deleted games to restore.",
+        `Restored ${restoredIds.length} closed game${restoredIds.length === 1 ? "" : "s"} from the server.`,
       );
     } catch (caught) {
       setRestoreGamesStatus(

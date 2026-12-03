@@ -30,12 +30,6 @@ interface GameCache {
   savedAt: string;
 }
 
-interface DeletedGameCache {
-  owner: string;
-  ids: string[];
-  savedAt: string;
-}
-
 interface RemovedContactCache {
   owner: string;
   pubkeys: string[];
@@ -59,7 +53,7 @@ const STORE_NAME = "kv";
 const IDENTITY_KEY = "identity";
 const CONTACTS_KEY = "contacts";
 const GAMES_KEY = "games";
-const DELETED_GAMES_KEY = "deletedGames";
+const LEGACY_DELETED_GAMES_KEY = "deletedGames";
 const REMOVED_CONTACTS_KEY = "removedContacts";
 const DISMISSED_UNREADABLE_GAMES_KEY = "dismissedUnreadableGames";
 const ARCHIVED_GAMES_KEY = "archivedGames";
@@ -101,6 +95,16 @@ async function setValue(key: string, value: unknown): Promise<void> {
   return new Promise((resolve, reject) => {
     const transaction = database.transaction(STORE_NAME, "readwrite");
     transaction.objectStore(STORE_NAME).put(value, key);
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () => reject(transaction.error);
+  });
+}
+
+async function removeValue(key: string): Promise<void> {
+  const database = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction(STORE_NAME, "readwrite");
+    transaction.objectStore(STORE_NAME).delete(key);
     transaction.oncomplete = () => resolve();
     transaction.onerror = () => reject(transaction.error);
   });
@@ -156,20 +160,13 @@ export async function loadCachedGame(owner: string, gameId: string): Promise<Cac
   return games.find((item) => item.meta.id === gameId) ?? null;
 }
 
-export async function loadDeletedGameIds(owner: string): Promise<string[]> {
-  const cache = await getValue<DeletedGameCache>(DELETED_GAMES_KEY);
-  if (!cache || cache.owner !== owner) {
-    return [];
-  }
-  return cache.ids ?? [];
-}
-
-export async function saveDeletedGameIds(owner: string, ids: string[]): Promise<void> {
-  await setValue(DELETED_GAMES_KEY, {
-    owner,
-    ids,
-    savedAt: new Date().toISOString(),
-  });
+/**
+ * Removes the pre-server-side deletion marker key. Those markers are not
+ * trusted because they could hide the wrong games; games they named come back
+ * from the relay unless the relay has purged them.
+ */
+export async function clearLegacyDeletedGames(): Promise<void> {
+  await removeValue(LEGACY_DELETED_GAMES_KEY);
 }
 
 export async function loadDismissedUnreadableGameIds(owner: string): Promise<string[]> {

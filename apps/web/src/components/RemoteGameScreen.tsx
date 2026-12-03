@@ -5,6 +5,7 @@ import { fingerprintFromJwk, hashEnvelope, type MoveEnvelope } from "@tetractoe/
 import {
   ApiError,
   closeGame,
+  deleteGameOnRelay,
   getGame,
   getGameOffers,
   isRelayUnavailable,
@@ -25,9 +26,9 @@ import {
 import type { GameMeta, MatchStatus, RematchStatus } from "../api";
 import {
   loadCachedGame,
-  loadDeletedGameIds,
+  loadCachedGames,
   saveCachedGame,
-  saveDeletedGameIds,
+  saveCachedGames,
   type CachedGame,
   type Contact,
   type StoredIdentity,
@@ -478,11 +479,12 @@ export function RemoteGameScreen({
     setMessage(null);
 
     try {
-      const deletedIds = await loadDeletedGameIds(identity.publicKeyId);
-      const nextIds = deletedIds.includes(game.id) ? deletedIds : [...deletedIds, game.id];
-      await saveDeletedGameIds(identity.publicKeyId, nextIds);
-      // Keep the cached copy so restoring deleted games can bring it back
-      // without waiting for the relay or losing the acknowledged result.
+      await deleteGameOnRelay(game.id);
+      const cached = await loadCachedGames(identity.publicKeyId);
+      await saveCachedGames(
+        identity.publicKeyId,
+        cached.filter((item) => item.meta.id !== game.id),
+      );
       onBack();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not delete the game.");
