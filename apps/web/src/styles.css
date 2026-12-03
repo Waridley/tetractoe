@@ -195,6 +195,28 @@ input[type="number"] {
   max-width: 100%;
 }
 
+input[type="file"] {
+  max-width: 100%;
+  min-height: 3rem;
+  padding: 0.5rem;
+  border: 2px solid var(--border);
+  border-radius: 0.6rem;
+  background: var(--surface);
+  color: var(--fg);
+}
+
+input[type="file"]::file-selector-button {
+  min-height: 2.25rem;
+  margin-right: 0.75rem;
+  padding: 0.4rem 0.9rem;
+  border: 2px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--surface-2);
+  color: var(--fg);
+  font: inherit;
+  cursor: pointer;
+}
+
 button:hover {
   border-color: var(--accent);
 }

@@ -1,5 +1,6 @@
 import { expect, test, type BrowserContext } from "@playwright/test";
 import { createInitialState } from "@tetractoe/rules";
+import fs from "node:fs";
 import path from "node:path";
 
 const AXE_PATH = path.resolve("node_modules/axe-core/axe.min.js");
@@ -72,6 +73,18 @@ async function openPage(
   }
 
   await expect(appHeading).toBeVisible();
+}
+
+async function downloadPlayerBackup(page: import("@playwright/test").Page) {
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download player backup" }).click();
+  const download = await downloadPromise;
+  const filePath = await download.path();
+  return {
+    name: download.suggestedFilename(),
+    buffer: fs.readFileSync(filePath),
+    text: fs.readFileSync(filePath, "utf8"),
+  };
 }
 
 async function openScaleDialog(page: import("@playwright/test").Page) {
@@ -1382,8 +1395,8 @@ test("onboarding imports an existing identity", async ({ browser, page: pageA })
   await expect(pageA.locator(".identity-name strong")).toHaveText("Alice");
 
   await pageA.locator("summary").filter({ hasText: "Settings" }).click();
-  await pageA.getByRole("button", { name: "Export player backup" }).click();
-  const backup = await pageA.locator("#backup-text").inputValue();
+  const backup = await downloadPlayerBackup(pageA);
+  expect(backup.name).toMatch(/^tetractoe-backup-\d{4}-\d{2}-\d{2}\.json$/);
 
   const contextB = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const pageB = await contextB.newPage();
@@ -1391,7 +1404,12 @@ test("onboarding imports an existing identity", async ({ browser, page: pageA })
   await expect(pageB.getByRole("heading", { name: "Set up your player" })).toBeVisible();
 
   await pageB.getByRole("button", { name: "Import an existing player" }).click();
-  await pageB.locator("#onboarding-backup").fill(backup);
+  await pageB.locator("#onboarding-backup").setInputFiles({
+    name: backup.name,
+    mimeType: "application/json",
+    buffer: backup.buffer,
+  });
+  await expect(pageB.locator(".onboarding-import .hint")).toContainText(backup.name);
   await pageB.getByRole("button", { name: "Import player" }).click();
 
   await expect(pageB.getByRole("heading", { name: "Rules overview" })).toBeVisible();
@@ -1513,10 +1531,9 @@ test("identity backup restores the same player on another device", async ({ brow
   await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
 
   await pageA.locator("summary").filter({ hasText: "Settings" }).click();
-  await pageA.getByRole("button", { name: "Export player backup" }).click();
-  const backup = await pageA.locator("#backup-text").inputValue();
-  expect(backup).toContain('"version": 2');
-  expect(backup).toContain('"games"');
+  const backup = await downloadPlayerBackup(pageA);
+  expect(backup.text).toContain('"version": 2');
+  expect(backup.text).toContain('"games"');
 
   const contextC = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const pageC = await contextC.newPage();
@@ -1525,7 +1542,14 @@ test("identity backup restores the same player on another device", async ({ brow
   await expect(pageC.getByRole("heading", { name: "Your games" })).toBeVisible();
 
   await pageC.locator("summary").filter({ hasText: "Settings" }).click();
-  await pageC.locator("#backup-input").fill(backup);
+  await pageC.locator("#backup-file").setInputFiles({
+    name: backup.name,
+    mimeType: "application/json",
+    buffer: backup.buffer,
+  });
+  await expect(pageC.locator(".settings .hint").filter({ hasText: "Selected:" })).toContainText(
+    backup.name,
+  );
   pageC.once("dialog", (dialog) => void dialog.accept());
   await pageC.getByRole("button", { name: "Restore player" }).click();
   await expect(pageC.locator(".identity-name strong")).toHaveText("Alice");

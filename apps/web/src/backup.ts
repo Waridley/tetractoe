@@ -299,6 +299,10 @@ export function createBackupPayload(
   };
 }
 
+export function backupFileName(now = new Date()): string {
+  return `tetractoe-backup-${now.toISOString().slice(0, 10)}.json`;
+}
+
 export function parseBackup(input: string): ParsedBackup {
   const parsed = JSON.parse(input) as unknown;
   if (!isRecord(parsed)) {

@@ -25,8 +25,26 @@ export function OnboardingScreen({
 }: OnboardingScreenProps) {
   const [name, setName] = useState(initialName);
   const [announcement, setAnnouncement] = useState("");
-  const [backup, setBackup] = useState("");
+  const [backup, setBackup] = useState<{ name: string; text: string } | null>(null);
+  const [fileError, setFileError] = useState<string | null>(null);
   const [showImport, setShowImport] = useState(false);
+
+  async function selectBackupFile(file: File | undefined) {
+    if (!file) {
+      setBackup(null);
+      setFileError(null);
+      return;
+    }
+
+    try {
+      const text = await file.text();
+      setBackup({ name: file.name, text });
+      setFileError(null);
+    } catch {
+      setBackup(null);
+      setFileError("Could not read the backup file.");
+    }
+  }
 
   function regenerate() {
     if (busy) {
@@ -134,20 +152,27 @@ export function OnboardingScreen({
         {showImport && (
           <div id="onboarding-import-panel" className="invite-box">
             <p className="muted">
-              If you have a Tetractoe player backup, paste it here. Importing replaces the new
+              If you have a Tetractoe player backup file, choose it here. Importing replaces the new
               player set up here and restores its contacts and saved games.
             </p>
-            <label htmlFor="onboarding-backup">Player backup</label>
-            <textarea
+            {fileError && (
+              <p className="alert" role="alert">
+                {fileError}
+              </p>
+            )}
+            <label htmlFor="onboarding-backup">Player backup file</label>
+            <input
               id="onboarding-backup"
-              value={backup}
-              onChange={(event) => setBackup(event.target.value)}
-              rows={5}
+              type="file"
+              accept="application/json,.json"
+              disabled={busy}
+              onChange={(event) => void selectBackupFile(event.currentTarget.files?.[0])}
             />
+            {backup && <p className="hint">Selected: {backup.name}</p>}
             <button
               type="button"
-              onClick={() => onImportBackup(backup)}
-              disabled={busy || !backup.trim()}
+              onClick={() => backup && onImportBackup(backup.text)}
+              disabled={busy || !backup}
             >
               Import player
             </button>

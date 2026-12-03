@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createInitialState } from "@tetractoe/rules";
-import { createBackupPayload, parseBackup } from "./backup";
+import { backupFileName, createBackupPayload, parseBackup } from "./backup";
 import type { CachedGame, StoredIdentity } from "./storage";
 
 const IDENTITY: StoredIdentity = {
@@ -36,6 +36,12 @@ function game(id: string, status: "active" | "won", closedAt: string | null): Ca
 }
 
 describe("identity backup", () => {
+  it("names backup files with the export date", () => {
+    expect(backupFileName(new Date("2026-05-06T12:00:00Z"))).toBe(
+      "tetractoe-backup-2026-05-06.json",
+    );
+  });
+
   it("carries contacts and only archived local games", () => {
     const payload = createBackupPayload(
       IDENTITY,

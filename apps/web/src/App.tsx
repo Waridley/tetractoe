@@ -28,7 +28,7 @@ import {
   type Contact,
   type StoredIdentity,
 } from "./storage";
-import { createBackupPayload, parseBackup } from "./backup";
+import { backupFileName, createBackupPayload, parseBackup } from "./backup";
 import { createProfileEnvelope, peerPubkeyFor } from "./game";
 import { restoreClosedGames } from "./restoreGames";
 import { generateDisplayName } from "./displayNames";
@@ -268,8 +268,8 @@ export default function App() {
   const [joinError, setJoinError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [settings, setSettings] = useState<DisplaySettings>(loadSettings);
-  const [backupText, setBackupText] = useState<string | null>(null);
-  const [backupInput, setBackupInput] = useState("");
+  const [backupFile, setBackupFile] = useState<{ name: string; text: string } | null>(null);
+  const [backupFileInputKey, setBackupFileInputKey] = useState(0);
   const [backupStatus, setBackupStatus] = useState<string | null>(null);
   const [gamesVersion, setGamesVersion] = useState(0);
   const [restoringGames, setRestoringGames] = useState(false);
@@ -814,28 +814,43 @@ export default function App() {
         loadCachedGames(identity.publicKeyId),
       ]);
       const payload = createBackupPayload(identity, latestContacts, cachedGames);
+      const name = backupFileName();
+      const blob = new Blob([JSON.stringify(payload, null, 2)], {
+        type: "application/json",
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = name;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 
-      setBackupText(JSON.stringify(payload, null, 2));
-      setBackupStatus("Backup created. Keep it somewhere safe.");
+      setBackupStatus(`Backup downloaded as ${name}. Keep it somewhere safe.`);
     } catch (caught) {
       setBackupStatus(caught instanceof Error ? caught.message : "Could not generate the backup.");
     }
   }
 
-  async function copyBackup() {
-    if (!backupText) {
+  async function selectBackupFile(file: File | undefined) {
+    if (!file) {
+      setBackupFile(null);
       return;
     }
+
     try {
-      await navigator.clipboard.writeText(backupText);
-      setBackupStatus("Backup copied.");
+      const text = await file.text();
+      setBackupFile({ name: file.name, text });
+      setBackupStatus(null);
     } catch {
-      setBackupStatus("Copy failed. Select the backup text and copy it manually.");
+      setBackupFile(null);
+      setBackupStatus("Could not read the backup file.");
     }
   }
 
   async function restoreBackup() {
-    if (!backupInput.trim()) {
+    if (!backupFile) {
       return;
     }
     if (!window.confirm("Replace your current player with this backup? Games for the current player will not be accessible.")) {
@@ -843,7 +858,7 @@ export default function App() {
     }
 
     try {
-      const result = await restoreIdentityFromBackup(backupInput);
+      const result = await restoreIdentityFromBackup(backupFile.text);
 
       setIdentity(result.identity);
       if (result.contacts !== undefined) {
@@ -857,8 +872,8 @@ export default function App() {
         setOffline(true);
       }
       setSessionReady(true);
-      setBackupText(null);
-      setBackupInput("");
+      setBackupFile(null);
+      setBackupFileInputKey((key) => key + 1);
       setBackupStatus(
         result.importedGames > 0
           ? `Backup restored. Imported ${result.importedGames} saved game${result.importedGames === 1 ? "" : "s"}.`
@@ -1171,33 +1186,28 @@ export default function App() {
 
         <div className="setting-row">
           <button type="button" onClick={() => void exportBackup()}>
-            Export player backup
+            Download player backup
           </button>
         </div>
-
-        {backupText && (
-          <div className="invite-box">
-            <label htmlFor="backup-text">Player backup</label>
-            <textarea id="backup-text" readOnly value={backupText} rows={8} />
-            <p className="hint">Keep this safe. Anyone with this backup can play as you.</p>
-            <button type="button" onClick={() => void copyBackup()}>
-              Copy backup
-            </button>
-          </div>
-        )}
+        <p className="hint">
+          The downloaded file contains your private key. Anyone with it can play as you.
+        </p>
 
         <div className="invite-box">
-          <label htmlFor="backup-input">Restore player from a backup</label>
-          <textarea
-            id="backup-input"
-            value={backupInput}
-            onChange={(event) => setBackupInput(event.target.value)}
-            rows={4}
+          <p className="muted">Restore this player from a downloaded backup file.</p>
+          <label htmlFor="backup-file">Player backup file</label>
+          <input
+            key={backupFileInputKey}
+            id="backup-file"
+            type="file"
+            accept="application/json,.json"
+            onChange={(event) => void selectBackupFile(event.currentTarget.files?.[0])}
           />
+          {backupFile && <p className="hint">Selected: {backupFile.name}</p>}
           <button
             type="button"
             onClick={() => void restoreBackup()}
-            disabled={!backupInput.trim()}
+            disabled={!backupFile}
           >
             Restore player
           </button>

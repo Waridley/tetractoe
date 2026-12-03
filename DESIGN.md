@@ -181,7 +181,7 @@ Required UX:
 - Allow an existing device to authorize a new device via QR or one-time token.
 - Always provide copyable text for QR codes; QR-only recovery is inaccessible.
 - Warn that clearing browser storage can destroy the identity and games.
-- The implemented backup/restore path carries the identity, local contacts, and device-only archived games to another device. Multiple devices may share the same identity; this is deliberate for asynchronous play, not a single-device security model.
+- The implemented backup/restore path downloads a JSON recovery file and restores it via file upload, carrying the identity, local contacts, and device-only archived games to another device. Multiple devices may share the same identity; this is deliberate for asynchronous play, not a single-device security model.
 - Active games and non-expired archived games are restored from the relay. Device-only archived games remain in the local cache, are copied through the backup when possible, and are ignored gracefully by the relay if they are not present.
 
 ## 7. End-to-end encrypted game state
