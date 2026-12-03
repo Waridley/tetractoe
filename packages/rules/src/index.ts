@@ -9,10 +9,10 @@ export const ATTRIBUTE_BITS: Record<Attribute, number> = {
 };
 
 export const ATTRIBUTE_VALUES: Record<Attribute, [string, string]> = {
-  color: ["light", "dark"],
-  size: ["small", "big"],
-  shape: ["round", "triangle"],
-  fill: ["hollow", "solid"],
+  color: ["Light", "Dark"],
+  size: ["Small", "Big"],
+  shape: ["Round", "Triangle"],
+  fill: ["Hollow", "Solid"],
 };
 
 export const PIECE_COUNT = 16;
@@ -145,8 +145,8 @@ export function winningLineLocation(line: number[] | null): string | null {
 }
 
 /**
- * The shared value of the winning line's attribute, such as "big" for a size
- * line or "dark" for a color line.
+ * The shared value of the winning line's attribute, such as "Big" for a size
+ * line or "Dark" for a color line.
  */
 export function winningAttributeValue(state: GameState): string | null {
   const line = state.winnerLine;

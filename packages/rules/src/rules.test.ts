@@ -19,8 +19,8 @@ describe("pieces", () => {
   });
 
   it("describes a known piece", () => {
-    expect(pieceDescription(0)).toBe("light small round hollow");
-    expect(pieceDescription(15)).toBe("dark big triangle solid");
+    expect(pieceDescription(0)).toBe("Light Small Round Hollow");
+    expect(pieceDescription(15)).toBe("Dark Big Triangle Solid");
   });
 });
 
@@ -46,16 +46,16 @@ describe("opening move", () => {
 describe("win detection", () => {
   it("detects four big pieces in a row", () => {
     let state = createInitialState();
-    state = applyMove(state, { place: null, handoff: 2 }); // light big round hollow
-    state = applyMove(state, { place: 0, handoff: 3 }); // dark big round hollow
-    state = applyMove(state, { place: 1, handoff: 6 }); // light big triangle hollow
-    state = applyMove(state, { place: 2, handoff: 7 }); // dark big triangle hollow
+    state = applyMove(state, { place: null, handoff: 2 }); // Light Big Round Hollow
+    state = applyMove(state, { place: 0, handoff: 3 }); // Dark Big Round Hollow
+    state = applyMove(state, { place: 1, handoff: 6 }); // Light Big Triangle Hollow
+    state = applyMove(state, { place: 2, handoff: 7 }); // Dark Big Triangle Hollow
     state = applyMove(state, { place: 3, handoff: null });
 
     expect(state.status).toBe("won");
     expect(state.winnerLine).toEqual([0, 1, 2, 3]);
     expect(state.winnerAttribute).toBe("size");
-    expect(winningAttributeValue(state)).toBe("big");
+    expect(winningAttributeValue(state)).toBe("Big");
     expect(winningLineLocation(state.winnerLine)).toBe("in row A");
   });
 

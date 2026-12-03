@@ -12,10 +12,10 @@ Tetractoe is a two-player, asynchronous abstract strategy game inspired by the m
 
 The game uses a 4×4 board and 16 unique pieces. Each piece has four binary attributes:
 
-- light / dark
-- big / small
-- round / triangle
-- hollow / solid
+- Light / Dark
+- Big / Small
+- Round / Triangle
+- Hollow / Solid
 
 On a turn, a player:
 
@@ -71,10 +71,10 @@ The game is asynchronous: players do not need to be online at the same time. Gam
 Each piece is a 4-bit value. All 16 combinations are present exactly once:
 
 ```
-bit 0: color   0 = light, 1 = dark
-bit 1: size    0 = small, 1 = big
-bit 2: shape   0 = round, 1 = triangle
-bit 3: fill    0 = hollow, 1 = solid
+bit 0: color   0 = Light, 1 = Dark
+bit 1: size    0 = Small, 1 = Big
+bit 2: shape   0 = Round, 1 = Triangle
+bit 3: fill    0 = Hollow, 1 = Solid
 ```
 
 Piece IDs are stable `0..15`.
@@ -379,14 +379,14 @@ Accessibility is a primary requirement, not a polish step.
   - color: strong outlines and optional text badges,
   - shape: circle (3-axis cylinder cross in 3D) vs triangle (tetrahedron in 3D),
   - size: actual piece diameter in top-down and 3D views,
-  - hollow/solid: visible hole.
+  - Hollow/Solid: visible hole.
 - Use vector shapes and strokes that scale cleanly; avoid thin lines.
 
 ### Screen reader and keyboard
 
 - `role="grid"` with rows and gridcells.
 - Arrow-key navigation; roving tabindex.
-- Each cell announces coordinates and contents, e.g. “C2, big round dark solid.” Coordinates are exposed in accessible labels but are not printed visibly on the board.
+- Each cell announces coordinates and contents, e.g. “C2, Big Round Dark Solid.” Coordinates are exposed in accessible labels but are not printed visibly on the board.
 - The piece pool is a 4×4 grid of buttons matching the board cell size. Used pieces remain visible but are disabled and greyed out.
 - A live region announces turns, placements, handoffs, wins, and errors.
 - All actions are keyboard-operable.

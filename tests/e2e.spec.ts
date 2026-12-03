@@ -589,7 +589,7 @@ test("active game cards stand out from the status box in every theme", async ({
   await expect(waitingCard).toHaveCount(1);
   await expect(waitingCard).not.toHaveClass(/card-active/);
 
-  await selectAndHand(pageB, "light small round hollow");
+  await selectAndHand(pageB, "Light Small Round Hollow");
   await expect(pageB.locator(".status")).toContainText("Waiting for");
 
   await pageA.reload();
@@ -834,32 +834,32 @@ test("3D board renders solid and hollow tetrahedra and cylinder crosses without 
   await page.getByLabel("3D view").check();
   await expect(page.locator(".board-3d canvas")).toBeVisible();
 
-  await selectAndHand(page, "light big triangle hollow");
+  await selectAndHand(page, "Light Big Triangle Hollow");
   await page.locator('.board-3d button[data-index="0"]').click();
   await expect(page.locator('.board-3d button[data-index="0"]')).toHaveAttribute(
     "aria-label",
-    "A1, light big triangle hollow",
+    "A1, Light Big Triangle Hollow",
   );
 
-  await selectAndHand(page, "dark small triangle solid");
+  await selectAndHand(page, "Dark Small Triangle Solid");
   await page.locator('.board-3d button[data-index="5"]').click();
   await expect(page.locator('.board-3d button[data-index="5"]')).toHaveAttribute(
     "aria-label",
-    "B2, dark small triangle solid",
+    "B2, Dark Small Triangle Solid",
   );
 
-  await selectAndHand(page, "dark big round hollow");
+  await selectAndHand(page, "Dark Big Round Hollow");
   await page.locator('.board-3d button[data-index="2"]').click();
   await expect(page.locator('.board-3d button[data-index="2"]')).toHaveAttribute(
     "aria-label",
-    "A3, dark big round hollow",
+    "A3, Dark Big Round Hollow",
   );
 
-  await selectAndHand(page, "light small round solid");
+  await selectAndHand(page, "Light Small Round Solid");
   await page.locator('.board-3d button[data-index="15"]').click();
   await expect(page.locator('.board-3d button[data-index="15"]')).toHaveAttribute(
     "aria-label",
-    "D4, light small round solid",
+    "D4, Light Small Round Solid",
   );
 
   expect(errors).toEqual([]);
@@ -869,7 +869,7 @@ test("3D board renders solid and hollow tetrahedra and cylinder crosses without 
 test("3D board rotates, pans and zooms without placing on drag", async ({ page }) => {
   await openPage(page, "/");
   await page.getByRole("button", { name: "Start offline game" }).click();
-  await selectAndHand(page, "light big round hollow");
+  await selectAndHand(page, "Light Big Round Hollow");
 
   await page.locator("summary").filter({ hasText: "Settings" }).click();
   await page.getByLabel("3D view").check();
@@ -888,7 +888,7 @@ test("3D board rotates, pans and zooms without placing on drag", async ({ page }
   // Clicking after the suppression window still places the selected piece.
   await page.waitForTimeout(400);
   await cell.click();
-  await expect(cell).toHaveAttribute("aria-label", "A1, light big round hollow");
+  await expect(cell).toHaveAttribute("aria-label", "A1, Light Big Round Hollow");
 
   const beforeRotate = await cell.boundingBox();
   expect(beforeRotate).not.toBeNull();
@@ -1935,10 +1935,10 @@ test("home and practice have no WCAG violations", async ({ page }) => {
   await expectAbove(page.getByRole("button", { name: "Back" }), practiceHeading);
   expect(await runAxe(page)).toEqual([]);
 
-  await page.getByRole("button", { name: "Select light big round hollow" }).click();
+  await page.getByRole("button", { name: "Select Light Big Round Hollow" }).click();
   expect(await runAxe(page)).toEqual([]);
 
-  await page.getByRole("button", { name: "↑Send: light big round hollow" }).click();
+  await page.getByRole("button", { name: "↑Send: Light Big Round Hollow" }).click();
   expect(await runAxe(page)).toEqual([]);
 });
 
@@ -2006,16 +2006,16 @@ test("local practice detects a winning line", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
   await page.getByRole("button", { name: "Start offline game" }).click();
 
-  await selectAndHand(page, "light big round hollow");
+  await selectAndHand(page, "Light Big Round Hollow");
   await page.getByRole("button", { name: "A1, empty" }).click();
-  await selectAndHand(page, "dark big round hollow");
+  await selectAndHand(page, "Dark Big Round Hollow");
   await page.getByRole("button", { name: "B1, empty" }).click();
-  await selectAndHand(page, "light big triangle hollow");
+  await selectAndHand(page, "Light Big Triangle Hollow");
   await page.getByRole("button", { name: "C1, empty" }).click();
-  await selectAndHand(page, "dark big triangle hollow");
+  await selectAndHand(page, "Dark Big Triangle Hollow");
   await page.getByRole("button", { name: "D1, empty" }).click();
 
-  await expect(page.locator(".status")).toContainText("Player 1 wins with a big line in column 1");
+  await expect(page.locator(".status")).toContainText("Player 1 wins with a Big line in column 1");
   await expect(page.locator(".cell.winning")).toHaveCount(4);
   for (const index of [0, 4, 8, 12]) {
     await expect(page.locator(`.cell.winning[data-index="${index}"]`)).toHaveCount(1);
@@ -2042,8 +2042,8 @@ test("piece pool is a board-sized 4x4 grid with used pieces disabled", async ({ 
   expect(tray.display).toBe("grid");
   expect(tray.columns.split(" ")).toHaveLength(4);
 
-  await selectAndHand(page, "light big round hollow");
-  await expect(page.getByRole("button", { name: "Used light big round hollow" })).toBeDisabled();
+  await selectAndHand(page, "Light Big Round Hollow");
+  await expect(page.getByRole("button", { name: "Used Light Big Round Hollow" })).toBeDisabled();
   await expect(poolButtons).toHaveCount(16);
 });
 
@@ -2067,10 +2067,10 @@ test("big pieces are at least 50% larger than small pieces", async ({ page }) =>
     };
 
     return {
-      bigRound: measure("Select light big round hollow"),
-      smallRound: measure("Select light small round hollow"),
-      bigTriangle: measure("Select light big triangle hollow"),
-      smallTriangle: measure("Select light small triangle hollow"),
+      bigRound: measure("Select Light Big Round Hollow"),
+      smallRound: measure("Select Light Small Round Hollow"),
+      bigTriangle: measure("Select Light Big Triangle Hollow"),
+      smallTriangle: measure("Select Light Small Triangle Hollow"),
     };
   });
 
@@ -2114,7 +2114,7 @@ test("triangle hollow markers are triangles and hollow fills sit closer to mid l
       const bodyLuminance = luminance(body);
       const markerLuminance = luminance(markerFill);
       const outlineLuminance = luminance(markerOutline);
-      const isDark = label.includes("dark");
+      const isDark = label.includes("Dark");
       return [{
         label,
         markerShape: shapes[1].tagName.toLowerCase(),
@@ -2129,7 +2129,7 @@ test("triangle hollow markers are triangles and hollow fills sit closer to mid l
   for (const piece of hollowPieces) {
     expect(piece.markerCloserToMid).toBe(true);
     expect(piece.outlineContrasts).toBe(true);
-    if (piece.label.includes("triangle")) {
+    if (piece.label.includes("Triangle")) {
       expect(piece.markerShape).toBe("polygon");
     } else {
       expect(piece.markerShape).toBe("circle");
@@ -2141,26 +2141,26 @@ test("pending placement can be moved before handoff", async ({ page }) => {
   await openPage(page, "/");
   await page.getByRole("button", { name: "Start offline game" }).click();
 
-  await selectAndHand(page, "light big round hollow");
+  await selectAndHand(page, "Light Big Round Hollow");
   await page.getByRole("button", { name: "A1, empty" }).click();
-  await expect(page.getByRole("button", { name: "A1, light big round hollow" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "A1, Light Big Round Hollow" })).toBeVisible();
 
   await page.getByRole("button", { name: "B1, empty" }).click();
   await expect(page.getByRole("button", { name: "A1, empty" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "B1, light big round hollow" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "B1, Light Big Round Hollow" })).toBeVisible();
   await expect(page.locator(".status")).toContainText("Piece placed at B1");
 
-  await page.getByRole("button", { name: "Select dark big round hollow" }).click();
-  await expect(page.locator(".piece-tooltip")).toContainText("dark big round hollow");
+  await page.getByRole("button", { name: "Select Dark Big Round Hollow" }).click();
+  await expect(page.locator(".piece-tooltip")).toContainText("Dark Big Round Hollow");
 
   await page.getByRole("button", { name: "C1, empty" }).click();
   await expect(page.getByRole("button", { name: "B1, empty" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "C1, light big round hollow" })).toBeVisible();
-  await expect(page.locator(".piece-tooltip")).toContainText("dark big round hollow");
+  await expect(page.getByRole("button", { name: "C1, Light Big Round Hollow" })).toBeVisible();
+  await expect(page.locator(".piece-tooltip")).toContainText("Dark Big Round Hollow");
 
-  await page.getByRole("button", { name: "↑Send: dark big round hollow" }).click();
+  await page.getByRole("button", { name: "↑Send: Dark Big Round Hollow" }).click();
   await expect(page.locator(".status")).toContainText("Player 1's turn");
-  await expect(page.getByRole("button", { name: "C1, light big round hollow" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "C1, Light Big Round Hollow" })).toBeVisible();
 });
 
 test("invite and asynchronous move sync across two clients", async ({ browser, page: pageA }) => {
@@ -2183,7 +2183,7 @@ test("invite and asynchronous move sync across two clients", async ({ browser, p
   await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
 
   // The accepting player is player A and opens the game.
-  await selectAndHand(pageB, "light small round hollow");
+  await selectAndHand(pageB, "Light Small Round Hollow");
   await expect(pageB.locator(".status")).toContainText("Waiting for");
 
   // The inviter reloads and opens the game.
@@ -2199,7 +2199,7 @@ test("invite and asynchronous move sync across two clients", async ({ browser, p
 
   // Inviter places the handed piece and hands one back. That move accepts the match.
   await pageA.getByRole("button", { name: "A1, empty" }).click();
-  await selectAndHand(pageA, "dark small round hollow");
+  await selectAndHand(pageA, "Dark Small Round Hollow");
   await expect(pageA.locator(".status")).toContainText("Waiting for");
   await expect(pageA.getByText(/Match requested/)).toHaveCount(0);
 
@@ -2235,7 +2235,7 @@ test("first remote move offers move notifications and enables them", async ({
     );
 
   // The accepting player sends the first move to their opponent.
-  await selectAndHand(pageB, "light small round hollow");
+  await selectAndHand(pageB, "Light Small Round Hollow");
 
   const prompt = pageB.getByRole("dialog", { name: "Enable move notifications?" });
   await expect(prompt).toBeVisible();
@@ -2273,7 +2273,7 @@ test("declining move notifications leaves the setting off", async ({ browser, pa
   await pageB.getByRole("button", { name: "Accept invite and start game" }).click();
   await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
 
-  await selectAndHand(pageB, "light small round hollow");
+  await selectAndHand(pageB, "Light Small Round Hollow");
 
   const prompt = pageB.getByRole("dialog", { name: "Enable move notifications?" });
   await expect(prompt).toBeVisible();
@@ -2361,7 +2361,7 @@ test("no document-level horizontal overflow at 320px and extreme scales", async 
   await page.getByRole("button", { name: "Start offline game" }).click();
   await assertNoOverflow();
 
-  await page.getByRole("button", { name: "Select light big round hollow" }).click();
+  await page.getByRole("button", { name: "Select Light Big Round Hollow" }).click();
   await assertNoOverflow();
 
   await page.getByLabel("3D view").check();
@@ -2384,16 +2384,16 @@ test("keyboard navigation and activation complete a practice turn", async ({ pag
 
   await expect(page.getByRole("button", { name: "↑Send: selected piece" })).toBeDisabled();
 
-  const opening = page.getByRole("button", { name: "Select light big round hollow" });
+  const opening = page.getByRole("button", { name: "Select Light Big Round Hollow" });
   await opening.focus();
   await page.keyboard.press("Enter");
-  await expect(page.locator(".piece-tooltip")).toContainText("light big round hollow");
+  await expect(page.locator(".piece-tooltip")).toContainText("Light Big Round Hollow");
 
   // Selecting the piece again does not submit it.
   await page.keyboard.press("Enter");
   await expect(page.locator(".status")).toContainText("Player 1's turn");
 
-  const openingSubmit = page.getByRole("button", { name: "↑Send: light big round hollow" });
+  const openingSubmit = page.getByRole("button", { name: "↑Send: Light Big Round Hollow" });
   await expect(openingSubmit).toBeEnabled();
   await openingSubmit.focus();
   await page.keyboard.press("Enter");
@@ -2402,23 +2402,23 @@ test("keyboard navigation and activation complete a practice turn", async ({ pag
   await page.getByRole("button", { name: "A1, empty" }).focus();
   await page.keyboard.press("Enter");
   await expect(page.locator(".status")).toContainText("Piece placed at A1");
-  await expect(page.getByRole("button", { name: "A1, light big round hollow" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "A1, Light Big Round Hollow" })).toBeVisible();
 
-  const handoff = page.getByRole("button", { name: "Select dark big round hollow" });
+  const handoff = page.getByRole("button", { name: "Select Dark Big Round Hollow" });
   await handoff.focus();
   await page.keyboard.press("Enter");
-  await expect(page.locator(".piece-tooltip")).toContainText("dark big round hollow");
+  await expect(page.locator(".piece-tooltip")).toContainText("Dark Big Round Hollow");
 
   // Selecting the piece again does not submit it.
   await page.keyboard.press("Enter");
   await expect(page.locator(".status")).toContainText("Player 2's turn");
 
-  const handoffSubmit = page.getByRole("button", { name: "↑Send: dark big round hollow" });
+  const handoffSubmit = page.getByRole("button", { name: "↑Send: Dark Big Round Hollow" });
   await expect(handoffSubmit).toBeEnabled();
   await handoffSubmit.focus();
   await page.keyboard.press("Enter");
   await expect(page.locator(".status")).toContainText("Player 1's turn");
-  await expect(page.getByRole("button", { name: "A1, light big round hollow" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "A1, Light Big Round Hollow" })).toBeVisible();
 });
 
 test("creating a game with an existing peer reuses the open game", async ({ browser, page: pageA }) => {
@@ -3067,7 +3067,7 @@ test("a move in a rematch game accepts it and the loser opens", async ({ browser
   await expect(
     pageB.getByRole("status").filter({ hasText: "Making a move accepts" }),
   ).toBeVisible();
-  await selectAndHand(pageB, "light small round hollow");
+  await selectAndHand(pageB, "Light Small Round Hollow");
   await expect(pageB.locator(".status")).toContainText("Waiting for");
 
   await pageA.getByRole("button", { name: "Refresh" }).click();
@@ -3122,7 +3122,7 @@ test("a finished rematch game offers another rematch", async ({ browser, page: p
   await expect(activeCardsB).toHaveCount(1, { timeout: 15_000 });
   await expect(activeCardsB).toContainText("make a move to accept", { timeout: 15_000 });
   await activeCardsB.first().click();
-  await selectAndHand(pageB, "light small round hollow");
+  await selectAndHand(pageB, "Light Small Round Hollow");
   await expect(pageB.locator(".status")).toContainText("Waiting for");
 
   // Finish the rematch game too. Its own Rematch button must still be available.
@@ -3556,7 +3556,7 @@ test("full asynchronous game reaches a winning line", async ({ browser, page: pa
   await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
 
   // The accepting player is player 0; the inviter is player 1.
-  await selectAndHand(pageB, "light small round hollow");
+  await selectAndHand(pageB, "Light Small Round Hollow");
   await expect(pageB.locator(".status")).toContainText("Waiting for");
 
   await pageA.reload();
@@ -3581,20 +3581,20 @@ test("full asynchronous game reaches a winning line", async ({ browser, page: pa
   // Player 1 places the opening piece and hands a dark piece to player 0.
   await pageA.getByRole("button", { name: "Refresh" }).click();
   await expect(pageA.locator(".status")).toContainText("Your turn");
-  await moveA("A2", "dark big round hollow");
+  await moveA("A2", "Dark Big Round Hollow");
 
   // Player 0 starts building a dark line along row 1.
-  await moveB("A1", "light big triangle solid");
-  await moveA("B2", "dark big round solid");
-  await moveB("B1", "dark small triangle hollow");
-  await moveA("C2", "dark big triangle hollow");
-  await moveB("C1", "light big round solid");
-  await moveA("D2", "dark big triangle solid");
+  await moveB("A1", "Light Big Triangle Solid");
+  await moveA("B2", "Dark Big Round Solid");
+  await moveB("B1", "Dark Small Triangle Hollow");
+  await moveA("C2", "Dark Big Triangle Hollow");
+  await moveB("C1", "Light Big Round Solid");
+  await moveA("D2", "Dark Big Triangle Solid");
   await pageB.getByRole("button", { name: "Refresh" }).click();
   await expect(pageB.locator(".status")).toContainText("Your turn");
   await pageB.getByRole("button", { name: "D1, empty" }).click();
 
-  await expect(pageB.locator(".status")).toContainText("You win with a dark line in column 1");
+  await expect(pageB.locator(".status")).toContainText("You win with a Dark line in column 1");
   await expect(pageB.locator(".cell.winning")).toHaveCount(4);
   for (const index of [0, 4, 8, 12]) {
     await expect(pageB.locator(`.cell.winning[data-index="${index}"]`)).toHaveCount(1);
@@ -3602,7 +3602,7 @@ test("full asynchronous game reaches a winning line", async ({ browser, page: pa
   await expect(pageB.getByRole("button", { name: "Rematch" })).toBeVisible();
 
   await pageA.getByRole("button", { name: "Refresh" }).click();
-  await expect(pageA.locator(".status")).toContainText("wins with a dark line in column 1");
+  await expect(pageA.locator(".status")).toContainText("wins with a Dark line in column 1");
   await expect(pageA.locator(".cell.winning")).toHaveCount(4);
   await expect(pageA.getByRole("button", { name: "Done" })).toBeVisible();
 

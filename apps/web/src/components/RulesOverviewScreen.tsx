@@ -38,8 +38,8 @@ export function RulesOverviewScreen({ onBack, onTutorial }: RulesOverviewScreenP
           <li>
             <h3>The pieces</h3>
             <p>
-              Every piece has four binary attributes: color (light or dark), size (small or
-              big), shape (round or triangle), and fill (hollow or solid). All 16 possible
+              Every piece has four binary attributes: color (Light or Dark), size (Small or
+              Big), shape (Round or Triangle), and fill (Hollow or Solid). All 16 possible
               combinations appear exactly once.
             </p>
             <ul className="tutorial-piece-list">
