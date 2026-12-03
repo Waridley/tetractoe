@@ -2957,6 +2957,15 @@ test("a move in a rematch game accepts it and the loser opens", async ({ browser
   await pageA.locator(".game-log summary").click();
   await expect(pageA.locator(".game-log .card")).toHaveCount(1);
 
+  // Opening the filed game must not jump to the accepted rematch. The active
+  // game is reachable only through the explicit shortcut.
+  await pageA.locator(".game-log .card").click();
+  await expect(pageA.getByRole("heading", { name: /^Game with / })).toBeVisible();
+  await expect(pageA.locator(".status")).toContainText("you win");
+  await expect(pageA.getByRole("button", { name: "Go to active game" })).toBeVisible();
+  await pageA.getByRole("button", { name: "Go to active game" }).click();
+  await expect(pageA.locator(".status")).toContainText("Your turn");
+
   await contextB.close();
 });
 

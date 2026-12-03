@@ -107,6 +107,10 @@ export function RemoteGameScreen({
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const rematchNavigationRef = useRef(false);
   const deletingRef = useRef(false);
+  // Remember the accepted rematch that already existed when this screen opened.
+  // A rematch accepted before opening a historical game must not redirect away
+  // from the game the player deliberately opened.
+  const initialAcceptedRematchRef = useRef<string | null | undefined>(undefined);
 
   const connecting = !relayReady && !offline;
   const refreshActive =
@@ -162,6 +166,12 @@ export function RemoteGameScreen({
     try {
       const offers = await getGameOffers(gameId);
       if (requestId === offerRequestRef.current) {
+        if (initialAcceptedRematchRef.current === undefined) {
+          initialAcceptedRematchRef.current =
+            offers.rematch?.status === "accepted"
+              ? (offers.rematch.newGameId ?? null)
+              : null;
+        }
         setRematch(offers.rematch);
         setMatch(offers.match);
       }
@@ -350,6 +360,14 @@ export function RemoteGameScreen({
 
   useEffect(() => {
     if (!acceptedRematchId || acceptedRematchId === gameId) {
+      return;
+    }
+    // The first offers load describes history. Only follow a rematch that is
+    // accepted while this screen is open.
+    if (initialAcceptedRematchRef.current === undefined) {
+      return;
+    }
+    if (initialAcceptedRematchRef.current === acceptedRematchId) {
       return;
     }
     void openRematchGame(acceptedRematchId);
