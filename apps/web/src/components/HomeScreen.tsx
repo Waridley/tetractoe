@@ -33,6 +33,11 @@ import { UnreadableGamesDialog } from "./UnreadableGamesDialog";
 import { useDelayedFlag } from "../useDelayedFlag";
 import { useInstallPrompt } from "../installPrompt";
 import { resolvePeerNames, type GameWithRemoteName } from "../peerNames";
+import {
+  displayNameKey,
+  duplicateDisplayNameKeys,
+  shortPlayerId,
+} from "../playerId";
 
 interface HomeScreenProps {
   identity: StoredIdentity;
@@ -456,6 +461,7 @@ export function HomeScreen({
   );
   const blockedPubkeys = new Set(blockedRestrictions.map((restriction) => restriction.blocked));
   const visibleContacts = contacts.filter((contact) => !blockedPubkeys.has(contact.pubkey));
+  const duplicateNames = duplicateDisplayNameKeys(contacts);
 
   async function unblock(peerPubkey: string) {
     setError(null);
@@ -674,8 +680,15 @@ export function HomeScreen({
                       className="contact-open"
                       onClick={() => onOpenContact(contact)}
                     >
-                      <strong>{contact.name}</strong>
-                      <span className="fingerprint">{contact.fingerprint}</span>
+                      <strong>
+                        {contact.name}
+                        {duplicateNames.has(displayNameKey(contact.name)) && (
+                          <span className="player-suffix">
+                            {" "}
+                            ({shortPlayerId(contact.pubkey)})
+                          </span>
+                        )}
+                      </strong>
                     </button>
                     {note && <span className="card-subtitle">{note}</span>}
                   </div>
@@ -710,8 +723,15 @@ export function HomeScreen({
               return (
                 <li key={restriction.blocked} className="contact-card">
                   <div>
-                    <strong>{contact?.name ?? "Unknown player"}</strong>
-                    {contact && <span className="fingerprint">{contact.fingerprint}</span>}
+                    <strong>
+                      {contact?.name ?? "Unknown player"}
+                      {contact && duplicateNames.has(displayNameKey(contact.name)) && (
+                        <span className="player-suffix">
+                          {" "}
+                          ({shortPlayerId(contact.pubkey)})
+                        </span>
+                      )}
+                    </strong>
                   </div>
                   <button
                     type="button"

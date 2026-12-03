@@ -257,7 +257,7 @@ export function ContactScreen({
         </div>
 
         <h2 id="contact-heading">Contact: {contact.name}</h2>
-        <p className="fingerprint">Key fingerprint: {contact.fingerprint || "unknown"}</p>
+        <p className="player-id">Player ID: {contact.pubkey}</p>
         <p className="muted">
           Contact details are stored on this device. Games are end-to-end encrypted and relayed
           without exposing the game state to the relay.

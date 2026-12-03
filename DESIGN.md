@@ -143,7 +143,7 @@ The client is the only place where game rules are evaluated. The server is a bli
 - A display name is a local label, not a unique account name.
 - First launch shows onboarding before the identity is persisted: the player can enter a display name, accept or regenerate a generated two-word name, or import an existing identity backup.
 - Generated display names are human-readable adjective + animal pairs, not fingerprint-derived hex labels.
-- Show a short key fingerprint next to every contact to disambiguate duplicate names.
+- Contact lists show only the display name. When local contacts share a display name, append a short suffix of the player ID; otherwise hide it. Contact details show the full player ID.
 
 ### Authentication
 
@@ -404,9 +404,9 @@ Accessibility is a primary requirement, not a polish step.
 
 ### Identity and recovery accessibility
 
-- Invite links, recovery codes, and fingerprints shown as large selectable text.
+- Invite links, recovery codes, and player IDs shown as large selectable text.
 - QR codes always have a copyable text equivalent.
-- Contact cards announce display name + fingerprint.
+- Contact cards announce the display name, plus a short player-ID suffix when names collide.
 - Error and retry states announced in a live region.
 
 ## 12. PWA and Tailnet deployment

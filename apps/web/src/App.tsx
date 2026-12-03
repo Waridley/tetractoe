@@ -1048,7 +1048,6 @@ export default function App() {
               </button>
             </span>
           )}
-          <span className="fingerprint">{identity.fingerprint}</span>
         </div>
         {nameStatus && (
           <p

@@ -314,10 +314,19 @@ p {
   max-width: 100%;
 }
 
-.fingerprint {
+.player-id {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   color: var(--muted);
   font-size: 0.85rem;
+  letter-spacing: 0.04em;
+  overflow-wrap: anywhere;
+}
+
+.player-suffix {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 400;
   letter-spacing: 0.04em;
 }
 

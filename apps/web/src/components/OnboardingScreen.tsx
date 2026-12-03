@@ -47,8 +47,7 @@ export function OnboardingScreen({
       <p>
         Tetractoe keeps your player identity on this device. A random display name has been
         filled in below; edit it or generate another one. The other player will see this name in
-        games and invites. Your key fingerprint stays private and is used only to tell players
-        apart.
+        games and invites.
       </p>
 
       {error && (
