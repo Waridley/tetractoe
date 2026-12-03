@@ -23,6 +23,16 @@ export function isActiveGame(summary: CachedGame): boolean {
   return summary.state.status === "active" && !summary.meta.closedAt;
 }
 
+export function gameEndedAt(summary: CachedGame): number {
+  const endedAt = summary.meta.closedAt ?? summary.meta.updatedAt;
+  const time = Date.parse(endedAt);
+  return Number.isNaN(time) ? 0 : time;
+}
+
+export function compareGamesByEndedDesc(a: CachedGame, b: CachedGame): number {
+  return gameEndedAt(b) - gameEndedAt(a);
+}
+
 export function gameStatus(
   summary: CachedGame,
   offers: GameOffers | null,

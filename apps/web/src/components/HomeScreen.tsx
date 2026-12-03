@@ -26,7 +26,7 @@ import {
   type Contact,
   type StoredIdentity,
 } from "../storage";
-import { gameStatus } from "../gameSummary";
+import { compareGamesByEndedDesc, gameStatus } from "../gameSummary";
 import { StatusIndicator, type StatusIndicatorState } from "./StatusIndicator";
 import { UnreadableGamesDialog } from "./UnreadableGamesDialog";
 import { useDelayedFlag } from "../useDelayedFlag";
@@ -493,14 +493,18 @@ export function HomeScreen({
     }
   }
   const activeGames = [...activeByPeer.values()];
-  const reviewGames = visibleGames.filter(
-    (summary) => summary.state.status !== "active" && !summary.resultAcknowledgedAt,
-  );
-  const logGames = visibleGames.filter(
-    (summary) =>
-      Boolean(summary.resultAcknowledgedAt) ||
-      (summary.state.status === "active" && Boolean(summary.meta.closedAt)),
-  );
+  const reviewGames = visibleGames
+    .filter(
+      (summary) => summary.state.status !== "active" && !summary.resultAcknowledgedAt,
+    )
+    .sort(compareGamesByEndedDesc);
+  const logGames = visibleGames
+    .filter(
+      (summary) =>
+        Boolean(summary.resultAcknowledgedAt) ||
+        (summary.state.status === "active" && Boolean(summary.meta.closedAt)),
+    )
+    .sort(compareGamesByEndedDesc);
   const waitingCount = activeGames.filter(
     (summary) => summary.state.turn === summary.myIndex,
   ).length;

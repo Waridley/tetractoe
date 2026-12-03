@@ -8,7 +8,7 @@ import {
   loadGameState,
   playerIndexFor,
 } from "../game";
-import { gameResult, isActiveGame } from "../gameSummary";
+import { compareGamesByEndedDesc, gameResult, isActiveGame } from "../gameSummary";
 import {
   loadCachedGames,
   saveCachedGame,
@@ -59,9 +59,16 @@ export function ContactScreen({
   const refreshRequestRef = useRef(0);
 
   const applyGames = useCallback((next: CachedGame[]) => {
-    const sorted = [...next].sort(
-      (a, b) => Date.parse(b.meta.updatedAt) - Date.parse(a.meta.updatedAt),
-    );
+    const sorted = [...next].sort((a, b) => {
+      const aActive = isActiveGame(a);
+      const bActive = isActiveGame(b);
+      if (aActive !== bActive) {
+        return aActive ? -1 : 1;
+      }
+      return aActive
+        ? Date.parse(b.meta.updatedAt) - Date.parse(a.meta.updatedAt)
+        : compareGamesByEndedDesc(a, b);
+    });
     gamesRef.current = sorted;
     setGames(sorted);
     setLoading(false);
