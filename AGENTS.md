@@ -132,6 +132,14 @@ The app is reachable through the configured Tailscale HTTPS endpoint:
 https://x570.gecko-anaconda.ts.net
 ```
 
+## UI copy
+
+Write player-facing copy. Do not expose implementation details or security mechanisms in the interface. Players care about playing the game, not how it is built or protected.
+
+Avoid terms such as relay, server, encryption, decryption, ciphertext, keys, PWA, Web Crypto, IndexedDB, local storage, cached, sync, signed, and Tailnet. Encryption is an anti-MitM and anti-cheat safeguard, not a selling point players need to understand.
+
+Prefer plain outcomes: "you're offline", "saved games", "invite link", "move notifications", "connecting". Name the browser only when the player must act on a browser setting or permission prompt.
+
 ## Guardrails
 
 - Keep the end-to-end encryption and blind-relay model intact.
