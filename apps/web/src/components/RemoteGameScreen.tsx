@@ -888,6 +888,17 @@ export function RemoteGameScreen({
   const archived = Boolean(game.closedAt && state.status === "active");
   const closedGame = Boolean(game.closedAt) || state.status !== "active";
   const activeGame = state.status === "active" && !archived;
+  const lastActionAt =
+    game.closedAt && Date.parse(game.closedAt) > Date.parse(game.updatedAt)
+      ? game.closedAt
+      : game.updatedAt;
+  const lastActionLabel = !activeGame
+    ? "Ended"
+    : state.seq === 0
+      ? "Game started"
+      : state.turn === myIndex
+        ? "Opponent moved"
+        : "You moved";
   const reviewedAt =
     cachedGameRef.current?.resultAcknowledgedAt ?? game.reviewedAt ?? null;
   const inGameLog = Boolean(reviewedAt) || archived;
@@ -1064,6 +1075,8 @@ export function RemoteGameScreen({
 
       <GameView
         title={`Game with ${peerDisplayName}`}
+        lastActionAt={lastActionAt}
+        lastActionLabel={lastActionLabel}
         state={state}
         viewMode={viewMode}
         theme={theme}

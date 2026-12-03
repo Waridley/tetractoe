@@ -718,6 +718,12 @@ p {
   background: var(--surface);
 }
 
+.game-last-action {
+  margin: 0.25rem 0 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
 .game-layout {
   display: flex;
   flex-wrap: wrap;

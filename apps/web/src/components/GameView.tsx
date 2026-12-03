@@ -9,6 +9,8 @@ import type { Theme, ViewMode } from "../types";
 
 interface GameViewProps {
   title: string;
+  lastActionAt?: string | null;
+  lastActionLabel?: string | null;
   state: GameState;
   viewMode: ViewMode;
   theme: Theme;
@@ -28,6 +30,8 @@ interface GameViewProps {
 
 export function GameView({
   title,
+  lastActionAt = null,
+  lastActionLabel = null,
   state,
   viewMode,
   theme,
@@ -57,6 +61,11 @@ export function GameView({
   return (
     <section className="game" aria-labelledby="game-heading">
       <h2 id="game-heading">{title}</h2>
+      {lastActionAt && lastActionLabel && (
+        <p className="game-last-action">
+          {lastActionLabel} {new Date(lastActionAt).toLocaleString()}
+        </p>
+      )}
       <p className="status status-text" role="status" aria-live="polite">
         <StatusIndicator state={indicator} />
         <span className={`status-copy${pendingLabel ? " refresh-status" : ""}`}>

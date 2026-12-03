@@ -2382,6 +2382,9 @@ test("contact details show the active game and log, and blocking moves the conta
   // Create a newer active game after filing the finished one in the log.
   await pageA.locator(".contact-card").first().getByRole("button", { name: "Play" }).click();
   await expect(pageA.getByRole("heading", { name: /^Game with / })).toBeVisible();
+  await expect(pageA.locator(".game-last-action")).toHaveText(
+    /^(Game started|You moved|Opponent moved|Ended) /,
+  );
   await pageA.getByRole("button", { name: "Back" }).click();
   await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
 
