@@ -275,18 +275,33 @@ export function HomeScreen({
 
   async function deleteUnreadableGames(ids: string[]) {
     const owner = identity.publicKeyId;
+    // Re-check the relay before writing any tombstone. A game that is still
+    // active there must never be removed from this device.
+    const serverGames = await getGames();
+    const byId = new Map(serverGames.map((meta) => [meta.id, meta]));
+    const activeIds = ids.filter((id) => byId.get(id)?.closedAt === null);
+    const finishedIds = ids.filter((id) => {
+      const meta = byId.get(id);
+      return meta !== undefined && meta.closedAt !== null;
+    });
+    const removableIds = ids.filter((id) => !activeIds.includes(id));
+
     const [deletedIds, cachedGames] = await Promise.all([
       loadDeletedGameIds(owner),
       loadCachedGames(owner),
     ]);
-    const nextIds = [...new Set([...deletedIds, ...ids])];
+    const nextIds = [...new Set([...deletedIds, ...finishedIds])].filter(
+      (id) => !activeIds.includes(id),
+    );
     await saveDeletedGameIds(owner, nextIds);
     deletedGameIdsRef.current = new Set(nextIds);
     await saveCachedGames(
       owner,
-      cachedGames.filter((game) => !ids.includes(game.meta.id)),
+      cachedGames.filter((game) => !removableIds.includes(game.meta.id)),
     );
-    const nextGames = gamesRef.current.filter((game) => !ids.includes(game.meta.id));
+    const nextGames = gamesRef.current.filter(
+      (game) => !removableIds.includes(game.meta.id),
+    );
     gamesRef.current = nextGames;
     setGames(nextGames);
     setUnreadableGameIds([]);

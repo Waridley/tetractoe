@@ -1547,9 +1547,9 @@ test("unreadable finished games prompt for deletion instead of a persistent warn
   });
 
   const now = new Date().toISOString();
-  const gameId = "unreadable-test-game";
-  const meta = {
-    id: gameId,
+  const finishedGameId = "unreadable-finished-test-game";
+  const activeGameId = "unreadable-active-test-game";
+  const base = {
     playerA: publicKeyId,
     playerB: publicKeyId,
     gameSalt: "AAAAAAAAAAAAAAAAAAAAAA==",
@@ -1558,13 +1558,14 @@ test("unreadable finished games prompt for deletion instead of a persistent warn
     updatedAt: now,
     lastSeq: 1,
     lastHash: "genesis",
-    closedAt: now,
   };
-  const detail = {
+  const finishedMeta = { ...base, id: finishedGameId, closedAt: now };
+  const activeMeta = { ...base, id: activeGameId, closedAt: null };
+  const detailFor = (meta: typeof finishedMeta | typeof activeMeta) => ({
     game: meta,
     moves: [
       {
-        gameId,
+        gameId: meta.id,
         seq: 1,
         actorPubkey: publicKeyId,
         ciphertext: "invalid",
@@ -1574,20 +1575,24 @@ test("unreadable finished games prompt for deletion instead of a persistent warn
       },
     ],
     profiles: [],
-  };
+  });
 
   await page.route("**/api/games", async (route) => {
     const response = await route.fetch();
     const body = (await response.json()) as { games?: unknown[] };
     await route.fulfill({
       response,
-      json: { ...body, games: [...(body.games ?? []), meta] },
+      json: { ...body, games: [...(body.games ?? []), finishedMeta, activeMeta] },
     });
   });
-  await page.route(`**/api/games/${gameId}`, (route) => route.fulfill({ json: detail }));
-  await page.route(`**/api/games/${gameId}/offers`, (route) =>
-    route.fulfill({ json: { rematch: null, match: null } }),
-  );
+  for (const meta of [finishedMeta, activeMeta]) {
+    await page.route(`**/api/games/${meta.id}`, (route) =>
+      route.fulfill({ json: detailFor(meta) }),
+    );
+    await page.route(`**/api/games/${meta.id}/offers`, (route) =>
+      route.fulfill({ json: { rematch: null, match: null } }),
+    );
+  }
 
   await page.reload();
   const dialog = page.getByRole("dialog");
@@ -1598,6 +1603,26 @@ test("unreadable finished games prompt for deletion instead of a persistent warn
 
   await page.getByRole("button", { name: "Delete game" }).click();
   await expect(dialog).toHaveCount(0);
+
+  const deletedIds = await page.evaluate(async () => {
+    const database = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open("tetractoe", 1);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const cache = await new Promise<{ ids?: string[] }>((resolve, reject) => {
+      const request = database
+        .transaction("kv", "readonly")
+        .objectStore("kv")
+        .get("deletedGames");
+      request.onsuccess = () => resolve(request.result as { ids?: string[] });
+      request.onerror = () => reject(request.error);
+    });
+    database.close();
+    return cache?.ids ?? [];
+  });
+  expect(deletedIds).toContain(finishedGameId);
+  expect(deletedIds).not.toContain(activeGameId);
 
   await page.reload();
   await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
