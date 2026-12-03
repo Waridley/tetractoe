@@ -140,8 +140,7 @@ export function StatsScreen({
       <section className="join-card" aria-labelledby="stats-heading">
         <h2 id="stats-heading">Your statistics</h2>
         <p className="muted">
-          These statistics are counted only on this device from your decrypted games.
-          Nothing is sent to the server.
+          Your results and move counts are saved with your player.
         </p>
 
         {offline && (

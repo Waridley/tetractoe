@@ -689,7 +689,7 @@ export function HomeScreen({
       <section aria-labelledby="home-stats-heading">
         <h2 id="home-stats-heading">Your statistics</h2>
         <p className="muted">
-          Results and move counts are kept only on this device. Nothing is sent to the server.
+          Your results and move counts are saved with your player.
         </p>
         <button type="button" onClick={onStats}>
           Open stats

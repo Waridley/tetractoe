@@ -340,11 +340,7 @@ export function ContactScreen({
       )}
 
       <section aria-labelledby="contact-stats-heading">
-        <h2 id="contact-stats-heading">Your statistics with {contact.name}</h2>
-        <p className="muted">
-          Your results in games against {contact.name}, counted only on this device.
-          Nothing is sent to the server.
-        </p>
+        <h2 id="contact-stats-heading">Statistics</h2>
         <table className="stats-table">
           <caption className="sr-only">
             Your results against {contact.name}
@@ -352,8 +348,8 @@ export function ContactScreen({
           <thead>
             <tr>
               <th scope="col">Completed games</th>
-              <th scope="col">Wins</th>
-              <th scope="col">Losses</th>
+              <th scope="col">Your Wins</th>
+              <th scope="col">{contact.name}'s Wins</th>
               <th scope="col">Draws</th>
             </tr>
           </thead>
