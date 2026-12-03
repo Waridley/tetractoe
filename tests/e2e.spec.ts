@@ -2698,6 +2698,77 @@ test("game log entries can be deleted from the game screen after confirmation", 
   await contextB.close();
 });
 
+test("a reviewed finished game stays gone after local deletion", async ({
+  browser,
+  page: pageA,
+}) => {
+  await openPage(pageA, "/");
+  await pageA.getByRole("button", { name: "Create invite link" }).click();
+  const inviteLink = await pageA.locator("#invite-link").inputValue();
+
+  const contextB = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const pageB = await contextB.newPage();
+  await openPage(pageB, inviteLink);
+  await pageB.getByRole("button", { name: "Accept invite and start game" }).click();
+  await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
+  await expect(pageA.getByRole("button", { name: /^Game with / }).first()).toBeVisible({
+    timeout: 15_000,
+  });
+
+  const gameId = await pageA.evaluate(async () => {
+    const data = (await (await fetch("/api/games")).json()) as {
+      games: Array<{ id: string }>;
+    };
+    return data.games[0].id;
+  });
+
+  await pageB.getByRole("button", { name: "Forfeit" }).click();
+  await pageA.reload();
+  const reviewCards = pageA.locator('section[aria-labelledby="review-heading"] .card');
+  await expect(reviewCards).toHaveCount(1);
+  await reviewCards.first().click();
+  await pageA.getByRole("button", { name: "Done" }).click();
+  await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
+
+  await expect
+    .poll(async () =>
+      pageA.evaluate(async (id) => {
+        const response = await fetch(`/api/games/${encodeURIComponent(id)}`);
+        if (!response.ok) {
+          return null;
+        }
+        const data = (await response.json()) as {
+          game?: { closedAt?: string | null };
+        };
+        return data.game?.closedAt ?? null;
+      }, gameId),
+    )
+    .not.toBeNull();
+
+  await pageA.locator(".game-log summary").click();
+  await expect(pageA.locator(".game-log .card")).toHaveCount(1);
+  await pageA.locator(".game-log .card").click();
+  await pageA.getByRole("button", { name: "Delete", exact: true }).click();
+  const dialog = pageA.getByRole("dialog", { name: /^Delete game with / });
+  await dialog.getByRole("button", { name: "Delete game" }).click();
+  await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
+  await expect(pageA.locator(".game-log .card")).toHaveCount(0);
+  await expect(reviewCards).toHaveCount(0);
+
+  await pageA.reload();
+  await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
+  await expect(pageA.locator(".game-log .card")).toHaveCount(0);
+  await expect(reviewCards).toHaveCount(0);
+
+  await pageB.reload();
+  await expect(pageB.getByRole("heading", { name: "Your games" })).toBeVisible();
+  await expect(
+    pageB.locator('section[aria-labelledby="review-heading"] .card'),
+  ).toHaveCount(1);
+
+  await contextB.close();
+});
+
 test("a move in a rematch game accepts it and the loser opens", async ({ browser, page: pageA }) => {
   await openPage(pageA, "/");
   await pageA.getByRole("button", { name: "Create invite link" }).click();
