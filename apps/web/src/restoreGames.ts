@@ -33,11 +33,12 @@ export async function restoreClosedGames(
   const owner = identity.publicKeyId;
   const cached = await loadCachedGames(owner);
   const byId = new Map(cached.map((game) => [game.meta.id, game]));
+  const missingClosedMetas = closedMetas.filter((meta) => !byId.has(meta.id));
   const acknowledgedAt = new Date().toISOString();
   let restored = 0;
   let skipped = 0;
 
-  for (const meta of closedMetas) {
+  for (const meta of missingClosedMetas) {
     try {
       const detail = await getGame(meta.id);
       const peer = peerPubkeyFor(meta, owner);
