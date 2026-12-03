@@ -1145,6 +1145,9 @@ export default function App() {
           theme={settings.theme}
           showLabels={settings.showLabels}
           onBack={goBack}
+          onOpenGame={(gameId, peerName) =>
+            navigate({ type: "game", gameId, peerName })
+          }
           onRematch={(peerPubkey, peerName, rematchGameId) =>
             void createRematch(peerPubkey, peerName, rematchGameId)
           }

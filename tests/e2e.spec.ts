@@ -2940,15 +2940,21 @@ test("Done does not answer a rematch request and a decline blocks another reques
   await expect(pageA.locator(".game-log .card")).toHaveCount(1);
   await pageA.locator(".game-log .card").first().click();
   await expect(pageA.getByRole("button", { name: "Accept rematch" })).toHaveCount(0);
-  await expect(pageA.getByText(/make a move to accept/)).toBeVisible();
-  await expect(pageA.getByRole("button", { name: "Decline" })).toBeVisible();
+  await expect(pageA.getByRole("button", { name: "Decline" })).toHaveCount(0);
+  await expect(pageA.getByRole("button", { name: "Cancel rematch" })).toHaveCount(0);
+  await pageA.getByRole("button", { name: "Go to active game" }).click();
+  await expect(pageA.getByRole("heading", { name: /^Game with / })).toBeVisible();
+  await expect(pageA.getByText(/Making a move accepts/)).toBeVisible();
+  await expect(pageA.getByRole("button", { name: "Decline rematch" })).toBeVisible();
 
-  await pageA.getByRole("button", { name: "Decline" }).click();
+  await pageA.getByRole("button", { name: "Decline rematch" }).click();
   const declineDialog = pageA.getByRole("dialog", { name: /Decline rematch with/ });
   await expect(declineDialog).toBeVisible();
   await declineDialog.locator("#decline-duration").selectOption("60");
   await declineDialog.getByRole("button", { name: "Decline rematch" }).click();
-  await expect(pageA.getByText(/You declined a rematch/)).toBeVisible();
+  await expect(
+    pageA.getByText(/This rematch was declined and the game was closed/),
+  ).toBeVisible();
   await expect(pageA.getByRole("button", { name: /Rematch/ })).toHaveCount(0);
 
   // The requester's pending game is closed and the request cannot be repeated.
