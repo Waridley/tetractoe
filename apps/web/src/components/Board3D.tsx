@@ -916,13 +916,12 @@ export default function Board3D({
                       );
                       targetButton?.focus();
                     }}
-                  >
-                    {showLabels && displayedPiece !== null && (
-                      <span className="piece-labels" aria-hidden="true">
-                        <PieceAttributes piece={displayedPiece} />
-                      </span>
-                    )}
-                  </button>
+                  />
+                  {showLabels && displayedPiece !== null && (
+                    <span className="piece-labels" aria-hidden="true">
+                      <PieceAttributes piece={displayedPiece} />
+                    </span>
+                  )}
                 </div>
               );
             })}
