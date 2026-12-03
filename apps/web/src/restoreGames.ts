@@ -1,5 +1,5 @@
 import { fingerprintFromJwk } from "@tetractoe/crypto";
-import { getGame, getGames } from "./api";
+import { getGame, getGames, markGameReviewed } from "./api";
 import { fallbackDisplayName } from "./displayNames";
 import {
   loadGameState,
@@ -63,6 +63,11 @@ export async function restoreClosedGames(
         resultAcknowledgedAt: detail.game.reviewedAt ?? acknowledgedAt,
       };
       byId.set(summary.meta.id, summary);
+      // Restored games are filed in the log, so make sure the relay records the
+      // same review. Otherwise a second deletion would resurrect them.
+      if (!summary.meta.reviewedAt) {
+        void markGameReviewed(summary.meta.id).catch(() => {});
+      }
       restored += 1;
     } catch {
       skipped += 1;

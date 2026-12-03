@@ -26,7 +26,8 @@ import {
   type Contact,
   type StoredIdentity,
 } from "../storage";
-import { compareGamesByEndedDesc, gameStatus } from "../gameSummary";
+import { compareGamesByEndedDesc, gameStatus, isActiveGame } from "../gameSummary";
+import { syncAcknowledgedReviews } from "../reviewSync";
 import { StatusIndicator, type StatusIndicatorState } from "./StatusIndicator";
 import { UnreadableGamesDialog } from "./UnreadableGamesDialog";
 import { useDelayedFlag } from "../useDelayedFlag";
@@ -110,6 +111,7 @@ export function HomeScreen({
       const metas = await getGames();
       const metaById = new Map(metas.map((meta) => [meta.id, meta]));
       const cachedById = new Map(gamesRef.current.map((game) => [game.meta.id, game]));
+      syncAcknowledgedReviews(metas, gamesRef.current);
       // Active games are always pulled from the relay. A closed game never
       // changes again, so its cached state is reused unless the cached copy is
       // stale (it was cached while the game was still active) or the game is
@@ -495,14 +497,12 @@ export function HomeScreen({
   const activeGames = [...activeByPeer.values()];
   const reviewGames = visibleGames
     .filter(
-      (summary) => summary.state.status !== "active" && !summary.resultAcknowledgedAt,
+      (summary) => !isActiveGame(summary) && !summary.resultAcknowledgedAt,
     )
     .sort(compareGamesByEndedDesc);
   const logGames = visibleGames
     .filter(
-      (summary) =>
-        Boolean(summary.resultAcknowledgedAt) ||
-        (summary.state.status === "active" && Boolean(summary.meta.closedAt)),
+      (summary) => !isActiveGame(summary) && Boolean(summary.resultAcknowledgedAt),
     )
     .sort(compareGamesByEndedDesc);
   const waitingCount = activeGames.filter(

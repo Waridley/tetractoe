@@ -9,6 +9,7 @@ import {
   playerIndexFor,
 } from "../game";
 import { compareGamesByEndedDesc, gameResult, isActiveGame } from "../gameSummary";
+import { syncAcknowledgedReviews } from "../reviewSync";
 import {
   loadCachedGames,
   saveCachedGame,
@@ -84,6 +85,7 @@ export function ContactScreen({
     setError(null);
     try {
       const serverGames = await getGames();
+      syncAcknowledgedReviews(serverGames, gamesRef.current);
       const metaById = new Map(serverGames.map((meta) => [meta.id, meta]));
       const cachedById = new Map(gamesRef.current.map((game) => [game.meta.id, game]));
       const metas = serverGames
@@ -216,7 +218,12 @@ export function ContactScreen({
   }, [applyGames, contact.pubkey, gamesVersion, identity.publicKeyId, refresh]);
 
   const activeGame = games.find(isActiveGame) ?? null;
-  const logGames = games.filter((game) => !isActiveGame(game));
+  const logGames = games
+    .filter((game) => !isActiveGame(game) && Boolean(game.resultAcknowledgedAt))
+    .sort(compareGamesByEndedDesc);
+  const waitingReviews = games.filter(
+    (game) => !isActiveGame(game) && !game.resultAcknowledgedAt,
+  ).length;
   const loadingGames = loading && games.length === 0;
   const showRefresh = refreshing && !loadingGames;
 
@@ -299,6 +306,13 @@ export function ContactScreen({
       <section aria-labelledby="contact-log-heading">
         <h2 id="contact-log-heading">Game log</h2>
         <p className="muted">Completed games with {contact.name} stored on this device.</p>
+        {waitingReviews > 0 && (
+          <p className="muted">
+            {waitingReviews === 1
+              ? "1 finished game is waiting for review on the main screen."
+              : `${waitingReviews} finished games are waiting for review on the main screen.`}
+          </p>
+        )}
         {logGames.length === 0 ? (
           <p>No completed games yet.</p>
         ) : (

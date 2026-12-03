@@ -49,6 +49,8 @@ import {
   shouldOfferMoveNotifications,
 } from "../notifications";
 
+const REVIEW_SYNC_TIMEOUT_MS = 1500;
+
 interface RemoteGameScreenProps {
   identity: StoredIdentity;
   contacts: Contact[];
@@ -104,6 +106,7 @@ export function RemoteGameScreen({
   const [declineDialog, setDeclineDialog] = useState<"match" | "rematch" | null>(null);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const rematchNavigationRef = useRef(false);
+  const deletingRef = useRef(false);
 
   const connecting = !relayReady && !offline;
   const refreshActive =
@@ -126,6 +129,11 @@ export function RemoteGameScreen({
     fingerprint: string | null,
     acknowledgedAt?: string | null,
   ): Promise<void> {
+    if (deletingRef.current) {
+      // A refresh that finished while the game was being deleted must not put
+      // the removed game back into the cache.
+      return;
+    }
     const peerFingerprint =
       fingerprint ?? (await fingerprintFromJwk(JSON.parse(peer) as JsonWebKey));
     const summary: CachedGame = {
@@ -476,7 +484,10 @@ export function RemoteGameScreen({
   }
 
   async function finishGame() {
-    if (!game || !state || state.status === "active" || busy || !peerPubkey) {
+    if (!game || !state || busy || !peerPubkey) {
+      return;
+    }
+    if (state.status === "active" && !game.closedAt) {
       return;
     }
     if (!relayReady) {
@@ -519,8 +530,29 @@ export function RemoteGameScreen({
     setBusy(true);
     setError(null);
     setMessage(null);
+    deletingRef.current = true;
 
     try {
+      // A game can be filed locally before the relay records the review, for
+      // example when a background review request was lost. Record it now so a
+      // deleted log entry does not return as an unreviewed game. The local
+      // deletion still succeeds when the relay cannot be reached.
+      if (relayReady) {
+        const review = (async () => {
+          if (game.closedAt) {
+            await markGameReviewed(game.id);
+          } else {
+            await closeGame(game.id);
+          }
+        })().catch(() => {});
+        await Promise.race([
+          review,
+          new Promise<void>((resolve) =>
+            window.setTimeout(resolve, REVIEW_SYNC_TIMEOUT_MS),
+          ),
+        ]);
+      }
+
       const cached = await loadCachedGames(identity.publicKeyId);
       await saveCachedGames(
         identity.publicKeyId,
@@ -528,6 +560,7 @@ export function RemoteGameScreen({
       );
       onBack();
     } catch (caught) {
+      deletingRef.current = false;
       setError(caught instanceof Error ? caught.message : "Could not delete the game.");
       throw caught;
     } finally {
@@ -944,7 +977,7 @@ export function RemoteGameScreen({
             Forfeit
           </button>
         )}
-        {state.status !== "active" && !archived && !reviewedAt && (
+        {closedGame && !reviewedAt && (
           <button type="button" disabled={busy} onClick={() => void finishGame()}>
             Done
           </button>
