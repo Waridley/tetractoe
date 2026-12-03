@@ -8,6 +8,7 @@ import {
   getGame,
   getGameOffers,
   isRelayUnavailable,
+  markGameOver,
   markGameReviewed,
   matchBlockedMessage,
   postMatch,
@@ -175,6 +176,9 @@ export function RemoteGameScreen({
       const detail = await getGame(gameId);
       const peer = peerPubkeyFor(detail.game, identity.publicKeyId);
       const loaded = await loadGameState(detail, identity, peer);
+      if (loaded.state.status !== "active" && !detail.game.closedAt) {
+        void markGameOver(detail.game.id).catch(() => {});
+      }
       const fingerprint = await fingerprintFromJwk(JSON.parse(peer) as JsonWebKey);
       let remoteName = peerName;
       try {
@@ -363,6 +367,9 @@ export function RemoteGameScreen({
           ? "Move sent."
           : "Game over. Review the result, then press Done or Rematch.";
 
+      if (next.status !== "active") {
+        void markGameOver(game.id).catch(() => {});
+      }
       setState(next);
       setLatestEnvelope(envelope);
       setPendingPlacement(null);
@@ -408,6 +415,7 @@ export function RemoteGameScreen({
 
       const notice = "You forfeited. Press Done to confirm the result or Rematch to start a new game.";
 
+      void markGameOver(game.id).catch(() => {});
       setState(next);
       setLatestEnvelope(envelope);
       setPendingPlacement(null);

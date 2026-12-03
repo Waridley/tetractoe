@@ -631,6 +631,37 @@ app.post("/api/games/:id/review", async (request, reply) => {
   return { reviewedAt: markGameReviewed(params.id, pubkey) };
 });
 
+app.post("/api/games/:id/over", async (request, reply) => {
+  const pubkey = requireAuth(request, reply);
+  if (!pubkey) {
+    return;
+  }
+  if (!rateLimit(request, "game-over", 60)) {
+    return reply.code(429).send({ error: "too many game-over updates" });
+  }
+
+  const params = z.object({ id: z.string().min(1) }).parse(request.params);
+  let game = db.prepare("SELECT * FROM games WHERE id = ?").get(params.id) as unknown as GameRow | undefined;
+  if (!game) {
+    return reply.code(404).send({ error: "game not found" });
+  }
+  if (game.player_a !== pubkey && game.player_b !== pubkey) {
+    return reply.code(403).send({ error: "not a participant" });
+  }
+
+  if (!game.closed_at) {
+    db.prepare("UPDATE games SET closed_at = ? WHERE id = ?").run(
+      new Date().toISOString(),
+      params.id,
+    );
+    game = db.prepare("SELECT * FROM games WHERE id = ?").get(params.id) as unknown as GameRow;
+  }
+  ensureGameUnreviewed(params.id, game.player_a);
+  ensureGameUnreviewed(params.id, game.player_b);
+
+  return { game: publicGame(game, reviewedAtFor(params.id, pubkey)) };
+});
+
 app.post("/api/games/:id/close", async (request, reply) => {
   const pubkey = requireAuth(request, reply);
   if (!pubkey) {

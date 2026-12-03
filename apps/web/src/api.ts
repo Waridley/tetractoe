@@ -158,6 +158,10 @@ export async function getGame(id: string): Promise<GameDetail> {
   return request<GameDetail>(`/api/games/${encodeURIComponent(id)}`);
 }
 
+export async function markGameOver(id: string): Promise<void> {
+  await request(`/api/games/${encodeURIComponent(id)}/over`, { method: "POST" });
+}
+
 export async function markGameReviewed(id: string): Promise<string> {
   const data = await request<{ reviewedAt: string }>(
     `/api/games/${encodeURIComponent(id)}/review`,

@@ -7,6 +7,7 @@ import {
   getGames,
   getRestrictions,
   isRelayUnavailable,
+  markGameOver,
   type GameOffers,
   type MatchRestriction,
 } from "../api";
@@ -124,6 +125,9 @@ export function HomeScreen({
             const detail = await getGame(meta.id);
             const peer = peerPubkeyFor(meta, identity.publicKeyId);
             const { state } = await loadGameState(detail, identity, peer);
+            if (state.status !== "active" && !detail.game.closedAt) {
+              void markGameOver(meta.id).catch(() => {});
+            }
             const myIndex = playerIndexFor(meta, identity.publicKeyId);
             const existing = contacts.find((contact) => contact.pubkey === peer);
             const fingerprint = await fingerprintFromJwk(JSON.parse(peer) as JsonWebKey);
