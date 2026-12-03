@@ -133,7 +133,7 @@ export function LocalGameScreen({ viewMode, theme, showLabels, onBack }: LocalGa
             setHint(null);
           }}
         >
-          Reset practice game
+          Reset offline game
         </button>
       </div>
 
@@ -144,7 +144,7 @@ export function LocalGameScreen({ viewMode, theme, showLabels, onBack }: LocalGa
       )}
 
       <GameView
-        title="Local practice"
+        title="Offline Game"
         state={state}
         viewMode={viewMode}
         theme={theme}

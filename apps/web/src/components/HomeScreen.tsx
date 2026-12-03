@@ -559,7 +559,7 @@ export function HomeScreen({
       pendingLabel = "Refreshing game status…";
     }
   } else if (games.length === 0) {
-    statusText = error ? "" : "No games yet. Invite someone below, or start a local practice game.";
+    statusText = error ? "" : "No games yet. Invite someone below, or start an offline game.";
   }
 
   return (
@@ -573,7 +573,7 @@ export function HomeScreen({
         )}
         {offline ? (
           <div className="notice" role="status">
-            <p>You're offline. Showing your saved games; practice still works.</p>
+            <p>You're offline. Showing your saved games; offline games still work.</p>
             <button type="button" onClick={onRetryConnection}>
               Try again
             </button>
@@ -793,10 +793,12 @@ export function HomeScreen({
       </section>
 
       <section aria-labelledby="practice-heading">
-        <h2 id="practice-heading">Local practice</h2>
-        <p className="muted">Play both sides yourself to learn the rules.</p>
+        <h2 id="practice-heading">Offline Game</h2>
+        <p className="muted">
+          Play by passing the device back and forth, or practice solo.
+        </p>
         <button type="button" onClick={onPractice}>
-          Start practice game
+          Start offline game
         </button>
       </section>
 

@@ -808,8 +808,8 @@ test("3D renderer loads only after switching to 3D view", async ({ page }) => {
 
   await openPage(page, "/");
   await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
-  await page.getByRole("button", { name: "Start practice game" }).click();
-  await expect(page.getByRole("heading", { name: "Local practice" })).toBeVisible();
+  await page.getByRole("button", { name: "Start offline game" }).click();
+  await expect(page.getByRole("heading", { name: "Offline Game" })).toBeVisible();
 
   expect(requested.some((url) => url.includes("Board3D"))).toBe(false);
 
@@ -828,7 +828,7 @@ test("3D board renders solid and hollow tetrahedra and cylinder crosses without 
   page.on("pageerror", (error) => errors.push(error.message));
 
   await openPage(page, "/");
-  await page.getByRole("button", { name: "Start practice game" }).click();
+  await page.getByRole("button", { name: "Start offline game" }).click();
 
   await page.locator("summary").filter({ hasText: "Settings" }).click();
   await page.getByLabel("3D view").check();
@@ -868,7 +868,7 @@ test("3D board renders solid and hollow tetrahedra and cylinder crosses without 
 
 test("3D board rotates, pans and zooms without placing on drag", async ({ page }) => {
   await openPage(page, "/");
-  await page.getByRole("button", { name: "Start practice game" }).click();
+  await page.getByRole("button", { name: "Start offline game" }).click();
   await selectAndHand(page, "light big round hollow");
 
   await page.locator("summary").filter({ hasText: "Settings" }).click();
@@ -952,7 +952,7 @@ test("3D board rotates, pans and zooms without placing on drag", async ({ page }
 
 test("3D board supports touch rotate, two-finger pan and pinch zoom", async ({ page }) => {
   await openPage(page, "/");
-  await page.getByRole("button", { name: "Start practice game" }).click();
+  await page.getByRole("button", { name: "Start offline game" }).click();
   await page.locator("summary").filter({ hasText: "Settings" }).click();
   await page.getByLabel("3D view").check();
   await expect(page.locator(".board-3d canvas")).toBeVisible();
@@ -1929,8 +1929,8 @@ test("home and practice have no WCAG violations", async ({ page }) => {
 
   expect(await runAxe(page)).toEqual([]);
 
-  await page.getByRole("button", { name: "Start practice game" }).click();
-  const practiceHeading = page.getByRole("heading", { name: "Local practice" });
+  await page.getByRole("button", { name: "Start offline game" }).click();
+  const practiceHeading = page.getByRole("heading", { name: "Offline Game" });
   await expect(practiceHeading).toBeVisible();
   await expectAbove(page.getByRole("button", { name: "Back" }), practiceHeading);
   expect(await runAxe(page)).toEqual([]);
@@ -1946,8 +1946,8 @@ test("browser back from a match returns to the main menu", async ({ page }) => {
   await openPage(page, "/");
   await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
 
-  await page.getByRole("button", { name: "Start practice game" }).click();
-  await expect(page.getByRole("heading", { name: "Local practice" })).toBeVisible();
+  await page.getByRole("button", { name: "Start offline game" }).click();
+  await expect(page.getByRole("heading", { name: "Offline Game" })).toBeVisible();
   expect(await page.evaluate(() => window.location.search)).toBe("?screen=practice");
 
   await page.goBack();
@@ -1958,11 +1958,11 @@ test("reloading a sub-screen keeps it open and Back returns to the menu", async 
   await openPage(page, "/");
   await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
 
-  await page.getByRole("button", { name: "Start practice game" }).click();
-  await expect(page.getByRole("heading", { name: "Local practice" })).toBeVisible();
+  await page.getByRole("button", { name: "Start offline game" }).click();
+  await expect(page.getByRole("heading", { name: "Offline Game" })).toBeVisible();
 
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Local practice" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Offline Game" })).toBeVisible();
   expect(await page.evaluate(() => window.location.search)).toBe("?screen=practice");
 
   await page.goBack();
@@ -2004,7 +2004,7 @@ test("back from join and accepted-invite screens returns to the main menu", asyn
 test("local practice detects a winning line", async ({ page }) => {
   await openPage(page, "/");
   await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
-  await page.getByRole("button", { name: "Start practice game" }).click();
+  await page.getByRole("button", { name: "Start offline game" }).click();
 
   await selectAndHand(page, "light big round hollow");
   await page.getByRole("button", { name: "A1, empty" }).click();
@@ -2024,7 +2024,7 @@ test("local practice detects a winning line", async ({ page }) => {
 
 test("piece pool is a board-sized 4x4 grid with used pieces disabled", async ({ page }) => {
   await openPage(page, "/");
-  await page.getByRole("button", { name: "Start practice game" }).click();
+  await page.getByRole("button", { name: "Start offline game" }).click();
 
   await expect(page.getByRole("button", { name: "A1, empty" })).toHaveText("");
 
@@ -2049,7 +2049,7 @@ test("piece pool is a board-sized 4x4 grid with used pieces disabled", async ({ 
 
 test("big pieces are at least 50% larger than small pieces", async ({ page }) => {
   await openPage(page, "/");
-  await page.getByRole("button", { name: "Start practice game" }).click();
+  await page.getByRole("button", { name: "Start offline game" }).click();
 
   const diameters = await page.evaluate(() => {
     const measure = (label: string) => {
@@ -2082,7 +2082,7 @@ test("triangle hollow markers are triangles and hollow fills sit closer to mid l
   page,
 }) => {
   await openPage(page, "/");
-  await page.getByRole("button", { name: "Start practice game" }).click();
+  await page.getByRole("button", { name: "Start offline game" }).click();
 
   const hollowPieces = await page.evaluate(() => {
     const luminance = (color: string) => {
@@ -2139,7 +2139,7 @@ test("triangle hollow markers are triangles and hollow fills sit closer to mid l
 
 test("pending placement can be moved before handoff", async ({ page }) => {
   await openPage(page, "/");
-  await page.getByRole("button", { name: "Start practice game" }).click();
+  await page.getByRole("button", { name: "Start offline game" }).click();
 
   await selectAndHand(page, "light big round hollow");
   await page.getByRole("button", { name: "A1, empty" }).click();
@@ -2358,7 +2358,7 @@ test("no document-level horizontal overflow at 320px and extreme scales", async 
   await assertNoOverflow();
   await page.getByRole("button", { name: "Done" }).click();
   await assertNoOverflow();
-  await page.getByRole("button", { name: "Start practice game" }).click();
+  await page.getByRole("button", { name: "Start offline game" }).click();
   await assertNoOverflow();
 
   await page.getByRole("button", { name: "Select light big round hollow" }).click();
@@ -2373,7 +2373,7 @@ test("no document-level horizontal overflow at 320px and extreme scales", async 
 
 test("keyboard navigation and activation complete a practice turn", async ({ page }) => {
   await openPage(page, "/");
-  await page.getByRole("button", { name: "Start practice game" }).click();
+  await page.getByRole("button", { name: "Start offline game" }).click();
 
   const a1 = page.getByRole("button", { name: "A1, empty" });
   await a1.focus();

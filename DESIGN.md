@@ -415,7 +415,7 @@ Accessibility is a primary requirement, not a polish step.
 
 - Vite + PWA plugin; manifest and service worker.
 - Installable on Android Chrome.
-- Offline app shell and local practice mode.
+- Offline app shell and Offline Game mode.
 - Async games require network.
 - Request persistent storage and warn about key loss.
 
@@ -468,7 +468,7 @@ Accessibility is a primary requirement, not a polish step.
 1. **Scaffold** — React/Vite, PWA shell, CSP, accessibility tokens, shared types.
 2. **Rules engine** — pieces, turns, win/draw detection, tests.
 3. **Crypto and identity** — keypair, signed auth, ECDH/HKDF, invite links.
-4. **Accessible top-down client** — board, tray, turn flow, local practice.
+4. **Accessible top-down client** — board, tray, turn flow, offline play.
 5. **3D view** — lazy-loaded WebGL board, accessible DOM overlay, top-down fallback, reduced motion.
 6. **Encrypted relay** — games, encrypted moves, signatures, hash chain.
 7. **Async sync** — match list, polling/SSE, conflict recovery.
@@ -489,7 +489,7 @@ Accessibility is a primary requirement, not a polish step.
 
 The MVP described above is implemented:
 
-- Rules engine with opening handoff, placement, handoff, win/draw detection, and local practice.
+- Rules engine with opening handoff, placement, handoff, win/draw detection, and offline game mode.
 - P-256 identity, signed auth, signed invite links, local contact book, and identity backup/restore.
 - First-run onboarding with a generated word display name, custom name entry, and identity import.
 - E2EE game envelopes with ECDH/HKDF, AES-GCM, ECDSA signatures, and hash chaining.
