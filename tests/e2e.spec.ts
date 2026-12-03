@@ -2390,6 +2390,9 @@ test("contact details show the active game and log, and blocking moves the conta
 
   await pageA.locator(".contact-card .contact-open").first().click();
   await expect(pageA.getByRole("heading", { name: /^Contact: / })).toBeVisible();
+  const playerIdField = pageA.getByLabel("Player ID");
+  await expect(playerIdField).toHaveJSProperty("readOnly", true);
+  await expect(playerIdField).not.toHaveValue("");
   await expect(
     pageA.locator('section[aria-labelledby="contact-active-heading"] .card'),
   ).toHaveCount(1);

@@ -257,7 +257,18 @@ export function ContactScreen({
         </div>
 
         <h2 id="contact-heading">Contact: {contact.name}</h2>
-        <p className="player-id">Player ID: {contact.pubkey}</p>
+        <div className="player-id-field">
+          <label htmlFor="contact-player-id">Player ID</label>
+          <textarea
+            id="contact-player-id"
+            className="player-id-input"
+            value={contact.pubkey}
+            readOnly
+            rows={3}
+            spellCheck={false}
+            onFocus={(event) => event.currentTarget.select()}
+          />
+        </div>
         <p className="muted">
           Contact details are stored on this device. Games are end-to-end encrypted and relayed
           without exposing the game state to the relay.

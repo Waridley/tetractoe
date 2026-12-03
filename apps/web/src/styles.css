@@ -314,12 +314,31 @@ p {
   max-width: 100%;
 }
 
-.player-id {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+.player-id-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin: 0.75rem 0 1rem;
+}
+
+.player-id-field label {
+  font-weight: 700;
+}
+
+.player-id-input {
+  width: 100%;
+  min-height: 4.5rem;
+  padding: 0.65rem 0.75rem;
+  border: 2px solid var(--border);
+  border-radius: 0.6rem;
+  background: var(--surface-2);
   color: var(--muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 0.85rem;
   letter-spacing: 0.04em;
   overflow-wrap: anywhere;
+  word-break: break-all;
+  resize: vertical;
 }
 
 .player-suffix {
@@ -587,6 +606,7 @@ p {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
+  justify-content: center;
   gap: 0.15rem;
   padding: 0;
   border: 0;
@@ -600,6 +620,7 @@ p {
 }
 
 .contact-open strong {
+  font-size: 1.15rem;
   overflow-wrap: anywhere;
 }
 
