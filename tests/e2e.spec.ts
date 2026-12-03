@@ -2652,7 +2652,7 @@ test("game log entries can be deleted from the game screen after confirmation", 
   const deleteButton = pageA.getByRole("button", { name: "Delete", exact: true });
   await expect(deleteButton).toBeVisible();
   await expect(deleteButton).toHaveClass(/danger-button/);
-  await expect(pageA.getByRole("button", { name: "Done" })).toBeVisible();
+  await expect(pageA.getByRole("button", { name: "Done" })).toHaveCount(0);
   await expect(pageA.getByRole("button", { name: "Back" })).toBeVisible();
   await expect(pageA.getByRole("button", { name: "Rematch" })).toBeVisible();
 

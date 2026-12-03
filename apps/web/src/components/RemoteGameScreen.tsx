@@ -837,7 +837,9 @@ export function RemoteGameScreen({
   const archived = Boolean(game.closedAt && state.status === "active");
   const closedGame = Boolean(game.closedAt) || state.status !== "active";
   const activeGame = state.status === "active" && !archived;
-  const inGameLog = Boolean(cachedGameRef.current?.resultAcknowledgedAt) || archived;
+  const reviewedAt =
+    cachedGameRef.current?.resultAcknowledgedAt ?? game.reviewedAt ?? null;
+  const inGameLog = Boolean(reviewedAt) || archived;
   const pendingMatchGame =
     match?.status === "requested" && match.gameId === gameId && activeGame;
   const pendingRematchGame =
@@ -942,7 +944,7 @@ export function RemoteGameScreen({
             Forfeit
           </button>
         )}
-        {state.status !== "active" && !archived && (
+        {state.status !== "active" && !archived && !reviewedAt && (
           <button type="button" disabled={busy} onClick={() => void finishGame()}>
             Done
           </button>
