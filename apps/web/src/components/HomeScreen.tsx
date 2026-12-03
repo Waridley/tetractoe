@@ -8,6 +8,7 @@ import {
   getRestrictions,
   isRelayUnavailable,
   markGameOver,
+  markGameReviewed,
   type GameOffers,
   type MatchRestriction,
 } from "../api";
@@ -107,16 +108,25 @@ export function HomeScreen({
       }
 
       const metas = await getGames();
+      const metaById = new Map(metas.map((meta) => [meta.id, meta]));
       const cachedById = new Map(gamesRef.current.map((game) => [game.meta.id, game]));
-      // Active games are always pulled from the relay. Closed games are only
-      // refreshed when this device still has a cached copy; otherwise they
-      // were deleted locally and stay absent until restored from Settings.
-      const loadableMetas = metas.filter(
-        (meta) =>
-          meta.closedAt === null ||
-          meta.reviewedAt == null ||
-          cachedById.has(meta.id),
-      );
+      // Active games are always pulled from the relay. A closed game never
+      // changes again, so its cached state is reused unless the cached copy is
+      // stale (it was cached while the game was still active) or the game is
+      // uncached and still waiting for review.
+      const loadableMetas = metas.filter((meta) => {
+        if (meta.closedAt === null) {
+          return true;
+        }
+        const cached = cachedById.get(meta.id);
+        if (!cached) {
+          return meta.reviewedAt == null;
+        }
+        return (
+          cached.meta.lastSeq !== meta.lastSeq ||
+          cached.meta.lastHash !== meta.lastHash
+        );
+      });
       const results = await Promise.all(
         loadableMetas.map(async (meta) => {
           const cached = cachedById.get(meta.id);
@@ -167,17 +177,30 @@ export function HomeScreen({
       const unreadableIds = loadableMetas
         .filter((meta) => meta.closedAt !== null && !summaryIds.has(meta.id))
         .map((meta) => meta.id);
+      const attemptedIds = new Set(loadableMetas.map((meta) => meta.id));
       const serverIds = new Set(metas.map((game) => game.id));
       const merged: LoadedGame[] = [...summaries];
       for (const cached of gamesRef.current) {
         if (summaryIds.has(cached.meta.id)) {
           continue;
         }
-        const archived = cached.state.status !== "active" || Boolean(cached.meta.closedAt);
+        const serverMeta = attemptedIds.has(cached.meta.id)
+          ? undefined
+          : metaById.get(cached.meta.id);
+        const archived =
+          cached.state.status !== "active" ||
+          Boolean((serverMeta ?? cached.meta).closedAt);
         if (!archived && !serverIds.has(cached.meta.id)) {
           continue;
         }
-        merged.push({ ...cached, remoteName: null, offers: { rematch: null, match: null } });
+        merged.push({
+          ...cached,
+          meta: serverMeta ?? cached.meta,
+          resultAcknowledgedAt:
+            cached.resultAcknowledgedAt ?? serverMeta?.reviewedAt ?? null,
+          remoteName: null,
+          offers: { rematch: null, match: null },
+        });
       }
 
       if (requestId !== refreshRequestRef.current || owner !== ownerRef.current) {
@@ -294,6 +317,11 @@ export function HomeScreen({
     gamesRef.current = nextGames;
     setGames(nextGames);
     setUnreadableGameIds([]);
+    // These are finished but cannot be reviewed. Mark them reviewed in the
+    // background so they do not immediately return as awaiting review.
+    for (const id of ids) {
+      void markGameReviewed(id).catch(() => {});
+    }
   }
 
   async function keepUnreadableGames(ids: string[]) {
@@ -323,9 +351,14 @@ export function HomeScreen({
         }
         promptedUnreadableIdsRef.current = new Set(dismissedUnreadableIds);
         removedContactPubkeysRef.current = new Set(removedContacts);
-        gamesRef.current = cached;
-        setGames(cached);
-        if (cached.length > 0) {
+        const visibleCached = cached.map((game) => ({
+          ...game,
+          resultAcknowledgedAt:
+            game.resultAcknowledgedAt ?? game.meta.reviewedAt ?? null,
+        }));
+        gamesRef.current = visibleCached;
+        setGames(visibleCached);
+        if (visibleCached.length > 0) {
           setLoading(false);
         }
       } catch {

@@ -1562,6 +1562,7 @@ test("unreadable finished games prompt for deletion instead of a persistent warn
   };
   const finishedMeta = { ...base, id: finishedGameId, closedAt: now };
   const activeMeta = { ...base, id: activeGameId, closedAt: null };
+  let finishedReviewedAt: string | null = null;
   const detailFor = (meta: typeof finishedMeta | typeof activeMeta) => ({
     game: meta,
     moves: [
@@ -1577,6 +1578,34 @@ test("unreadable finished games prompt for deletion instead of a persistent warn
     ],
     profiles: [],
   });
+
+  await page.route("**/api/games", async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as { games?: unknown[] };
+    await route.fulfill({
+      response,
+      json: {
+        ...body,
+        games: [
+          ...(body.games ?? []),
+          { ...finishedMeta, reviewedAt: finishedReviewedAt },
+          activeMeta,
+        ],
+      },
+    });
+  });
+  await page.route(`**/api/games/${finishedGameId}/review`, async (route) => {
+    finishedReviewedAt = new Date().toISOString();
+    await route.fulfill({ json: { reviewedAt: finishedReviewedAt } });
+  });
+  for (const meta of [finishedMeta, activeMeta]) {
+    await page.route(`**/api/games/${meta.id}`, (route) =>
+      route.fulfill({ json: detailFor(meta) }),
+    );
+    await page.route(`**/api/games/${meta.id}/offers`, (route) =>
+      route.fulfill({ json: { rematch: null, match: null } }),
+    );
+  }
 
   await page.evaluate(
     async ({ owner, meta, state }) => {
@@ -1610,25 +1639,12 @@ test("unreadable finished games prompt for deletion instead of a persistent warn
       });
       database.close();
     },
-    { owner: publicKeyId, meta: finishedMeta, state: createInitialState() },
+    {
+      owner: publicKeyId,
+      meta: { ...finishedMeta, lastSeq: 0, lastHash: "stale-cache" },
+      state: createInitialState(),
+    },
   );
-
-  await page.route("**/api/games", async (route) => {
-    const response = await route.fetch();
-    const body = (await response.json()) as { games?: unknown[] };
-    await route.fulfill({
-      response,
-      json: { ...body, games: [...(body.games ?? []), finishedMeta, activeMeta] },
-    });
-  });
-  for (const meta of [finishedMeta, activeMeta]) {
-    await page.route(`**/api/games/${meta.id}`, (route) =>
-      route.fulfill({ json: detailFor(meta) }),
-    );
-    await page.route(`**/api/games/${meta.id}/offers`, (route) =>
-      route.fulfill({ json: { rematch: null, match: null } }),
-    );
-  }
 
   await page.reload();
   const dialog = page.getByRole("dialog");

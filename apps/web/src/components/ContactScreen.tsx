@@ -77,17 +77,25 @@ export function ContactScreen({
     setError(null);
     try {
       const serverGames = await getGames();
+      const metaById = new Map(serverGames.map((meta) => [meta.id, meta]));
       const cachedById = new Map(gamesRef.current.map((game) => [game.meta.id, game]));
       const metas = serverGames
         .filter(
           (meta) => meta.playerA === contact.pubkey || meta.playerB === contact.pubkey,
         )
-        .filter(
-          (meta) =>
-            meta.closedAt === null ||
-            meta.reviewedAt == null ||
-            cachedById.has(meta.id),
-        );
+        .filter((meta) => {
+          if (meta.closedAt === null) {
+            return true;
+          }
+          const cached = cachedById.get(meta.id);
+          if (!cached) {
+            return meta.reviewedAt == null;
+          }
+          return (
+            cached.meta.lastSeq !== meta.lastSeq ||
+            cached.meta.lastHash !== meta.lastHash
+          );
+        });
 
       const results = await Promise.all(
         metas.map(async (meta) => {
@@ -123,7 +131,13 @@ export function ContactScreen({
         if (summaryIds.has(cached.meta.id)) {
           continue;
         }
-        merged.push(cached);
+        const serverMeta = metaById.get(cached.meta.id);
+        merged.push({
+          ...cached,
+          meta: serverMeta ?? cached.meta,
+          resultAcknowledgedAt:
+            cached.resultAcknowledgedAt ?? serverMeta?.reviewedAt ?? null,
+        });
       }
 
       applyGames(merged);
@@ -162,7 +176,15 @@ export function ContactScreen({
         if (cancelled) {
           return;
         }
-        applyGames(cached.filter((game) => game.peer === contact.pubkey));
+        applyGames(
+          cached
+            .filter((game) => game.peer === contact.pubkey)
+            .map((game) => ({
+              ...game,
+              resultAcknowledgedAt:
+                game.resultAcknowledgedAt ?? game.meta.reviewedAt ?? null,
+            })),
+        );
       } catch {
         // The cache is optional; the relay refresh can populate the list.
         setLoading(false);
