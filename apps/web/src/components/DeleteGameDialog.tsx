@@ -64,9 +64,9 @@ export function DeleteGameDialog({
     >
       <h2 id="delete-dialog-title">Delete game with {peerName}?</h2>
       <p id="delete-dialog-description">
-        This removes the finished game from the game log on this device. You can restore
-        deleted games from Settings. The relay may keep the encrypted game until its
-        retention window ends, so it can still appear on another device.
+        This removes the finished game from your game history and this device. The relay
+        keeps the encrypted game until its retention window ends. You can restore deleted
+        games from Settings. It can still appear on another device.
       </p>
 
       <div className="delete-dialog-actions">

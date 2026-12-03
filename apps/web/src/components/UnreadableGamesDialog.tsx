@@ -79,9 +79,9 @@ export function UnreadableGamesDialog({
       </h2>
       <p id="unreadable-games-description">
         These {gameWord} were created before the rename and can no longer be decrypted on this
-        device. Deleting them hides them from this device&apos;s game history. You can restore
-        deleted games from Settings. The relay may keep the encrypted copies until its retention
-        window ends.
+        device. Deleting them removes them from your game history and this device. You can
+        restore deleted games from Settings. The relay keeps the encrypted copies until its
+        retention window ends.
       </p>
 
       {error && (
