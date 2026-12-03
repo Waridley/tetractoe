@@ -36,8 +36,17 @@ function game(id: string, status: "active" | "won", closedAt: string | null): Ca
 }
 
 describe("identity backup", () => {
-  it("names backup files with the export date", () => {
-    expect(backupFileName(new Date("2026-05-06T12:00:00Z"))).toBe(
+  it("names backup files with the display name and export date", () => {
+    expect(backupFileName("Alice", new Date("2026-05-06T12:00:00Z"))).toBe(
+      "tetractoe-backup-Alice-2026-05-06.json",
+    );
+  });
+
+  it("sanitizes unsafe characters in the display name", () => {
+    expect(backupFileName('  Alice / Bob: "test"  ', new Date("2026-05-06T12:00:00Z"))).toBe(
+      "tetractoe-backup-Alice-Bob-test-2026-05-06.json",
+    );
+    expect(backupFileName("   ", new Date("2026-05-06T12:00:00Z"))).toBe(
       "tetractoe-backup-2026-05-06.json",
     );
   });

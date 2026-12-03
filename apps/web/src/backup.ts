@@ -299,8 +299,17 @@ export function createBackupPayload(
   };
 }
 
-export function backupFileName(now = new Date()): string {
-  return `tetractoe-backup-${now.toISOString().slice(0, 10)}.json`;
+export function backupFileName(displayName: string, now = new Date()): string {
+  const label = displayName
+    .normalize("NFKC")
+    .trim()
+    .replace(/[\\/:*?"<>|\u0000-\u001f\u007f]+/g, "-")
+    .replace(/\s+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^[-.\s]+|[-.\s]+$/g, "")
+    .slice(0, 48)
+    .replace(/[-.\s]+$/g, "");
+  return `tetractoe-backup-${label ? `${label}-` : ""}${now.toISOString().slice(0, 10)}.json`;
 }
 
 export function parseBackup(input: string): ParsedBackup {

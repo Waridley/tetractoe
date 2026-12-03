@@ -1396,7 +1396,7 @@ test("onboarding imports an existing identity", async ({ browser, page: pageA })
 
   await pageA.locator("summary").filter({ hasText: "Settings" }).click();
   const backup = await downloadPlayerBackup(pageA);
-  expect(backup.name).toMatch(/^tetractoe-backup-\d{4}-\d{2}-\d{2}\.json$/);
+  expect(backup.name).toMatch(/^tetractoe-backup-Alice-\d{4}-\d{2}-\d{2}\.json$/);
 
   const contextB = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const pageB = await contextB.newPage();

@@ -814,7 +814,7 @@ export default function App() {
         loadCachedGames(identity.publicKeyId),
       ]);
       const payload = createBackupPayload(identity, latestContacts, cachedGames);
-      const name = backupFileName();
+      const name = backupFileName(identity.displayName);
       const blob = new Blob([JSON.stringify(payload, null, 2)], {
         type: "application/json",
       });
