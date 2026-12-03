@@ -1129,24 +1129,6 @@ p {
   font-size: 0.9rem;
 }
 
-.board-description {
-  margin-top: 1.25rem;
-}
-
-.board-description summary {
-  cursor: pointer;
-  font-weight: 700;
-}
-
-.board-description pre {
-  white-space: pre-wrap;
-  word-break: break-word;
-  padding: 1rem;
-  border: 2px solid var(--border);
-  border-radius: 0.6rem;
-  background: var(--surface-2);
-}
-
 .join-card {
   margin-top: 1.5rem;
   padding: 1rem;

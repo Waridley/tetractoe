@@ -1,4 +1,4 @@
-import { describeBoard, pieceDescription, squareName } from "@tetractoe/rules";
+import { pieceDescription, squareName } from "@tetractoe/rules";
 import type { GameState } from "@tetractoe/rules";
 import { Board } from "./Board";
 import { Tray } from "./Tray";
@@ -170,11 +170,6 @@ export function GameView({
           )}
         </div>
       </div>
-
-      <details className="board-description">
-        <summary>Describe board as text</summary>
-        <pre>{describeBoard(state)}</pre>
-      </details>
     </section>
   );
 }

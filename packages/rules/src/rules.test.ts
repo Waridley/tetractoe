@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   applyMove,
   createInitialState,
-  describeBoard,
   findWinningLine,
   legalMoves,
   pieceDescription,
@@ -149,15 +148,5 @@ describe("transitions", () => {
 
     const afterOpen = applyMove(initial, { place: null, handoff: 2 });
     expect(legalMoves(afterOpen).length).toBe(16 * 15);
-  });
-});
-
-describe("text description", () => {
-  it("describes the board as text", () => {
-    const state = createInitialState();
-    const text = describeBoard(state);
-    expect(text).toContain("Row A");
-    expect(text).toContain("A1: empty");
-    expect(text).toContain("Diagonal 1");
   });
 });

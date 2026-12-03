@@ -169,6 +169,5 @@ Web Push requires an installed PWA with an active service worker. On iOS this re
 - Redundant attribute cues: piece diameter for size, shape, hollow/solid, outlines, and optional text labels.
 - Screen-reader labels on every board cell and every piece.
 - Keyboard navigation with arrow keys, focus rings, and live status announcements.
-- “Describe board as text” view.
 - Optional 3D view; the top-down view is always available.
 - Reduced motion honored.

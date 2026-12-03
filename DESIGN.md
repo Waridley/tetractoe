@@ -389,7 +389,6 @@ Accessibility is a primary requirement, not a polish step.
 - Each cell announces coordinates and contents, e.g. “C2, big round dark solid.” Coordinates are exposed in accessible labels but are not printed visibly on the board.
 - The piece pool is a 4×4 grid of buttons matching the board cell size. Used pieces remain visible but are disabled and greyed out.
 - A live region announces turns, placements, handoffs, wins, and errors.
-- A “Describe board” view gives the full board as text, row by row and diagonal by diagonal.
 - All actions are keyboard-operable.
 - No hover-only affordances and no drag gestures.
 

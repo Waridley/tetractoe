@@ -353,28 +353,3 @@ export function squareName(index: number): string {
   const column = (index % 4) + 1;
   return `${row}${column}`;
 }
-
-export function describeBoard(state: GameState): string {
-  const rows = [0, 1, 2, 3].map((row) => {
-    const cells = [0, 1, 2, 3].map((column) => {
-      const index = row * 4 + column;
-      const piece = state.board[index];
-      return `${squareName(index)}: ${piece === null ? "empty" : pieceDescription(piece)}`;
-    });
-    return `Row ${String.fromCharCode(65 + row)} — ${cells.join("; ")}`;
-  });
-
-  const diagonals = [
-    [0, 5, 10, 15],
-    [3, 6, 9, 12],
-  ].map((line) =>
-    line
-      .map((index) => {
-        const piece = state.board[index];
-        return `${squareName(index)}: ${piece === null ? "empty" : pieceDescription(piece)}`;
-      })
-      .join("; "),
-  );
-
-  return [...rows, `Diagonal 1 — ${diagonals[0]}`, `Diagonal 2 — ${diagonals[1]}`].join("\n");
-}

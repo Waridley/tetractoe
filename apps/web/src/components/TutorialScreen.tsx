@@ -2,7 +2,6 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from
 import {
   applyMove,
   createInitialState,
-  describeBoard,
   findWinningLine,
   pieceDescription,
   squareName,
@@ -903,11 +902,6 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
           </span>
         </div>
       )}
-
-      <details className="board-description">
-        <summary>Describe board as text</summary>
-        <pre>{describeBoard(state)}</pre>
-      </details>
     </section>
   );
 }
