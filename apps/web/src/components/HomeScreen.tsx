@@ -591,7 +591,7 @@ export function HomeScreen({
             <li key={summary.meta.id}>
               <button
                 type="button"
-                className="card"
+                className="card card-active"
                 onClick={() => onOpenGame(summary.meta.id, summary.peerName)}
               >
                 <span className="card-title">Game with {summary.peerName}</span>

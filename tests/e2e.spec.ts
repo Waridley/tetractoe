@@ -546,6 +546,70 @@ test("tutorial action ring uses a bright color for each theme", async ({ page })
   await expect.poll(pieceTooltipColor).toBe("rgb(179, 0, 179)");
 });
 
+test("active game cards stand out from the status box in every theme", async ({
+  browser,
+  page: pageA,
+}) => {
+  await openPage(pageA, "/");
+  await pageA.getByRole("button", { name: "Create invite link" }).click();
+  const inviteLink = await pageA.locator("#invite-link").inputValue();
+
+  const contextB = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const pageB = await contextB.newPage();
+  await openPage(pageB, inviteLink);
+  await pageB.getByRole("button", { name: "Accept invite and start game" }).click();
+  await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
+
+  await pageA.reload();
+  await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
+  const activeCard = pageA.locator(
+    'section[aria-labelledby="games-heading"] .card-active',
+  );
+  await expect(activeCard).toHaveCount(1);
+  const statusBox = pageA.locator("p.notice.status-text");
+  await expect(statusBox).toBeVisible();
+
+  await pageA.locator("summary").filter({ hasText: "Settings" }).click();
+
+  const readColors = async () => {
+    const card = await activeCard.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return { border: style.borderTopColor, fill: style.backgroundColor };
+    });
+    const status = await statusBox.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return { border: style.borderTopColor, fill: style.backgroundColor };
+    });
+    return { card, status };
+  };
+
+  const themes = [
+    "light",
+    "dark",
+    "sanctuary",
+    "contrast-dark",
+    "contrast-light",
+  ];
+  const seenOutlines = new Set<string>();
+  const seenFills = new Set<string>();
+
+  for (const theme of themes) {
+    await pageA.locator("#theme").selectOption(theme);
+    await expect(pageA.locator("html")).toHaveAttribute("data-theme", theme);
+
+    const { card, status } = await readColors();
+    expect(card.border).not.toBe(status.border);
+    expect(card.fill).not.toBe(status.fill);
+    seenOutlines.add(card.border);
+    seenFills.add(card.fill);
+  }
+
+  expect(seenOutlines.size).toBe(themes.length);
+  expect(seenFills.size).toBe(themes.length);
+
+  await contextB.close();
+});
+
 test("interface scale dialog stays fixed while the page rescales", async ({ page }) => {
   await openPage(page, "/");
   await page.locator("summary").filter({ hasText: "Settings" }).click();

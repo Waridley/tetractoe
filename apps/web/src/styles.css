@@ -25,6 +25,8 @@
   --label-bg: rgba(240, 243, 246, 0.95);
   --label-fg: #0f172a;
   --tutorial-ring: #e0008c;
+  --active-outline: #047857;
+  --active-fill: #d1fae5;
 }
 
 html[data-theme="dark"] {
@@ -51,6 +53,8 @@ html[data-theme="dark"] {
   --label-bg: rgba(15, 23, 42, 0.92);
   --label-fg: #f8fafc;
   --tutorial-ring: #00ff00;
+  --active-outline: #34d399;
+  --active-fill: #12352b;
 }
 
 html[data-theme="sanctuary"] {
@@ -79,6 +83,8 @@ html[data-theme="sanctuary"] {
   --label-bg: rgba(43, 45, 47, 0.9);
   --label-fg: #f4e7d3;
   --tutorial-ring: #ffeb3b;
+  --active-outline: #e8b96a;
+  --active-fill: #4a3b2e;
 }
 
 html[data-theme="contrast-dark"] {
@@ -105,6 +111,8 @@ html[data-theme="contrast-dark"] {
   --label-bg: rgba(0, 0, 0, 0.95);
   --label-fg: #ffffff;
   --tutorial-ring: #ff00ff;
+  --active-outline: #00ffff;
+  --active-fill: #001a33;
 }
 
 html[data-theme="contrast-light"] {
@@ -131,6 +139,8 @@ html[data-theme="contrast-light"] {
   --label-bg: rgba(255, 255, 255, 0.95);
   --label-fg: #000000;
   --tutorial-ring: #b300b3;
+  --active-outline: #006600;
+  --active-fill: #e6f4e6;
 }
 
 html {
@@ -548,6 +558,15 @@ p {
   gap: 0.2rem;
   text-align: left;
   min-height: 4.25rem;
+}
+
+.card-active {
+  border-color: var(--active-outline);
+  background: var(--active-fill);
+}
+
+.card-active:hover {
+  border-color: var(--active-outline);
 }
 
 .card-title {
