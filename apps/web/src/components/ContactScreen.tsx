@@ -19,7 +19,6 @@ import {
   type StoredIdentity,
 } from "../storage";
 import {
-  opponentStats,
   recordGames,
   recordsForPeer,
   totalPlayerStats,
@@ -280,7 +279,6 @@ export function ContactScreen({
   const showRefresh = refreshing && !loadingGames;
   const peerRecords = statsStore ? recordsForPeer(statsStore, contact.pubkey) : [];
   const myStatsWithContact = totalPlayerStats(peerRecords);
-  const contactStats = opponentStats(peerRecords);
 
   async function blockContact() {
     await onBlock(contact);
@@ -342,17 +340,17 @@ export function ContactScreen({
       )}
 
       <section aria-labelledby="contact-stats-heading">
-        <h2 id="contact-stats-heading">Statistics with {contact.name}</h2>
+        <h2 id="contact-stats-heading">Your statistics with {contact.name}</h2>
         <p className="muted">
-          Counted only on this device from games between you. Nothing is sent to the server.
+          Your results in games against {contact.name}, counted only on this device.
+          Nothing is sent to the server.
         </p>
         <table className="stats-table">
           <caption className="sr-only">
-            Results for you and {contact.name} in games between you
+            Your results against {contact.name}
           </caption>
           <thead>
             <tr>
-              <th scope="col">Player</th>
               <th scope="col">Completed games</th>
               <th scope="col">Wins</th>
               <th scope="col">Losses</th>
@@ -361,18 +359,10 @@ export function ContactScreen({
           </thead>
           <tbody>
             <tr>
-              <th scope="row">You</th>
               <td>{myStatsWithContact.completedGames}</td>
               <td>{myStatsWithContact.wins}</td>
               <td>{myStatsWithContact.losses}</td>
               <td>{myStatsWithContact.draws}</td>
-            </tr>
-            <tr>
-              <th scope="row">{contact.name}</th>
-              <td>{contactStats.completedGames}</td>
-              <td>{contactStats.wins}</td>
-              <td>{contactStats.losses}</td>
-              <td>{contactStats.draws}</td>
             </tr>
           </tbody>
         </table>

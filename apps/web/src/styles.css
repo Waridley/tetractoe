@@ -643,17 +643,12 @@ p {
 
 .stats-table th,
 .stats-table td {
-  padding: 0.65rem 0.8rem;
-  border: 2px solid var(--border);
+  padding: 0.35rem 0.8rem;
   text-align: left;
 }
 
 .stats-table thead th {
-  background: var(--surface-2);
-}
-
-.stats-table tbody th {
-  background: var(--surface);
+  color: var(--muted);
 }
 
 .stats-table td {
