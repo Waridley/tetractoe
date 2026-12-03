@@ -25,6 +25,7 @@ interface ContactScreenProps {
   contact: Contact;
   offline: boolean;
   relayReady: boolean;
+  gamesVersion: number;
   onBack: () => void;
   onOpenGame: (gameId: string, peerName: string) => void;
   onCreateGame: (contact: Contact) => void;
@@ -42,6 +43,7 @@ export function ContactScreen({
   contact,
   offline,
   relayReady,
+  gamesVersion,
   onBack,
   onOpenGame,
   onCreateGame,
@@ -189,7 +191,7 @@ export function ContactScreen({
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [applyGames, contact.pubkey, identity.publicKeyId, refresh]);
+  }, [applyGames, contact.pubkey, gamesVersion, identity.publicKeyId, refresh]);
 
   const activeGame = games.find(isActiveGame) ?? null;
   const logGames = games.filter((game) => !isActiveGame(game));

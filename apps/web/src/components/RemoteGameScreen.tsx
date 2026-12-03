@@ -25,10 +25,8 @@ import {
 import type { GameMeta, MatchStatus, RematchStatus } from "../api";
 import {
   loadCachedGame,
-  loadCachedGames,
   loadDeletedGameIds,
   saveCachedGame,
-  saveCachedGames,
   saveDeletedGameIds,
   type CachedGame,
   type Contact,
@@ -480,16 +478,11 @@ export function RemoteGameScreen({
     setMessage(null);
 
     try {
-      const [deletedIds, cachedGames] = await Promise.all([
-        loadDeletedGameIds(identity.publicKeyId),
-        loadCachedGames(identity.publicKeyId),
-      ]);
+      const deletedIds = await loadDeletedGameIds(identity.publicKeyId);
       const nextIds = deletedIds.includes(game.id) ? deletedIds : [...deletedIds, game.id];
       await saveDeletedGameIds(identity.publicKeyId, nextIds);
-      await saveCachedGames(
-        identity.publicKeyId,
-        cachedGames.filter((item) => item.meta.id !== game.id),
-      );
+      // Keep the cached copy so restoring deleted games can bring it back
+      // without waiting for the relay or losing the acknowledged result.
       onBack();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not delete the game.");

@@ -13,14 +13,18 @@ import {
 } from "./api";
 import { parseInviteFromLocation, verifyInvite, type Invite, type VerifiedInvite } from "./invite";
 import {
+  loadArchivedGameIds,
   loadCachedGame,
   loadCachedGames,
   loadContacts,
+  loadDeletedGameIds,
   loadIdentity,
   loadRemovedContacts,
   requestPersistentStorage,
+  saveArchivedGameIds,
   saveCachedGames,
   saveContacts,
+  saveDeletedGameIds,
   saveIdentity,
   saveRemovedContacts,
   type CachedGame,
@@ -269,6 +273,9 @@ export default function App() {
   const [backupText, setBackupText] = useState<string | null>(null);
   const [backupInput, setBackupInput] = useState("");
   const [backupStatus, setBackupStatus] = useState<string | null>(null);
+  const [gamesVersion, setGamesVersion] = useState(0);
+  const [restoringGames, setRestoringGames] = useState(false);
+  const [restoreGamesStatus, setRestoreGamesStatus] = useState<string | null>(null);
   const [nameDraft, setNameDraft] = useState("");
   const [editingName, setEditingName] = useState(false);
   const [nameStatus, setNameStatus] = useState<{ message: string; error: boolean } | null>(null);
@@ -862,6 +869,47 @@ export default function App() {
     }
   }
 
+  async function restoreDeletedGames() {
+    if (!identity) {
+      return;
+    }
+
+    setRestoringGames(true);
+    setRestoreGamesStatus(null);
+    try {
+      const owner = identity.publicKeyId;
+      const deletedIds = await loadDeletedGameIds(owner);
+      if (deletedIds.length === 0) {
+        setRestoreGamesStatus("No deleted games to restore.");
+        return;
+      }
+
+      const serverGames = await getGames();
+      const closedDeletedIds = serverGames
+        .filter((meta) => meta.closedAt !== null && deletedIds.includes(meta.id))
+        .map((meta) => meta.id);
+      const archived = await loadArchivedGameIds(owner);
+      await Promise.all([
+        saveDeletedGameIds(owner, []),
+        saveArchivedGameIds(owner, [
+          ...new Set([...archived.ids, ...closedDeletedIds]),
+        ]),
+      ]);
+      setGamesVersion((version) => version + 1);
+      setRestoreGamesStatus(
+        closedDeletedIds.length > 0
+          ? `Restored ${closedDeletedIds.length} closed game${closedDeletedIds.length === 1 ? "" : "s"} from the server.`
+          : "No closed deleted games to restore.",
+      );
+    } catch (caught) {
+      setRestoreGamesStatus(
+        caught instanceof Error ? caught.message : "Could not restore deleted games.",
+      );
+    } finally {
+      setRestoringGames(false);
+    }
+  }
+
   async function acceptInvite() {
     if (!identity || screen.type !== "join") {
       return;
@@ -1036,6 +1084,7 @@ export default function App() {
             contacts={contacts}
             offline={offline}
             relayReady={sessionReady && !offline}
+            gamesVersion={gamesVersion}
             onContactsChange={(next) => void updateContacts(next)}
             onOpenContact={(contact) => navigate({ type: "contact", contact })}
             onOpenGame={(gameId, peerName) => navigate({ type: "game", gameId, peerName })}
@@ -1055,6 +1104,7 @@ export default function App() {
           contact={screen.contact}
           offline={offline}
           relayReady={sessionReady && !offline}
+          gamesVersion={gamesVersion}
           onBack={goBack}
           onOpenGame={(gameId, peerName) =>
             navigate({ type: "game", gameId, peerName }, { stack: true })
@@ -1167,6 +1217,21 @@ export default function App() {
             {backupStatus}
           </p>
         )}
+
+        <div className="setting-row">
+          <button
+            type="button"
+            onClick={() => void restoreDeletedGames()}
+            disabled={restoringGames}
+          >
+            {restoringGames ? "Restoring…" : "Restore deleted games from the server"}
+          </button>
+          {restoreGamesStatus && (
+            <p role="status" aria-live="polite">
+              {restoreGamesStatus}
+            </p>
+          )}
+        </div>
       </details>
     </div>
   );

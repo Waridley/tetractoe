@@ -2625,7 +2625,7 @@ test("game log entries can be deleted from the game screen after confirmation", 
   await deleteButton.click();
   const dialog = pageA.getByRole("dialog", { name: /^Delete game with / });
   await expect(dialog).toBeVisible();
-  await expect(dialog).toContainText("cannot be undone here");
+  await expect(dialog).toContainText("You can restore deleted games from Settings");
 
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(dialog).toHaveCount(0);
@@ -2644,6 +2644,38 @@ test("game log entries can be deleted from the game screen after confirmation", 
   await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
   await expect(pageA.locator(".game-log summary")).toContainText("Game log (0)");
   await expect(pageA.locator(".game-log .card")).toHaveCount(0);
+
+  // Drop the cached copy too, so only the relay and the restored-archive record
+  // can put this game back in the log.
+  await pageA.evaluate(async () => {
+    const database = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open("tetractoe", 1);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    await new Promise<void>((resolve, reject) => {
+      const transaction = database.transaction("kv", "readwrite");
+      transaction.objectStore("kv").delete("games");
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error);
+    });
+    database.close();
+  });
+
+  await pageA.locator("summary").filter({ hasText: "Settings" }).click();
+  await pageA.getByRole("button", { name: "Restore deleted games from the server" }).click();
+  await expect(
+    pageA.locator("p").filter({ hasText: "Restored 1 closed game from the server" }),
+  ).toBeVisible();
+
+  await pageA.locator(".game-log summary").click();
+  await expect(pageA.locator(".game-log .card")).toHaveCount(1);
+  await expect(pageA.locator(".game-log summary")).toContainText("Game log (1)");
+
+  await pageA.reload();
+  await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
+  await pageA.locator(".game-log summary").click();
+  await expect(pageA.locator(".game-log .card")).toHaveCount(1);
 
   expect(await runAxe(pageA)).toEqual([]);
   await contextB.close();

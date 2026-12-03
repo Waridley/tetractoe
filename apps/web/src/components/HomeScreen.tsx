@@ -14,6 +14,7 @@ import { fallbackDisplayName } from "../displayNames";
 import { loadGameState, loadPeerDisplayName, peerPubkeyFor, playerIndexFor } from "../game";
 import { createInvite, inviteUrl } from "../invite";
 import {
+  loadArchivedGameIds,
   loadCachedGames,
   loadDeletedGameIds,
   loadDismissedUnreadableGameIds,
@@ -21,6 +22,7 @@ import {
   saveCachedGames,
   saveDeletedGameIds,
   saveDismissedUnreadableGameIds,
+  type ArchivedGameIds,
   type CachedGame,
   type Contact,
   type StoredIdentity,
@@ -37,6 +39,7 @@ interface HomeScreenProps {
   contacts: Contact[];
   offline: boolean;
   relayReady: boolean;
+  gamesVersion: number;
   onContactsChange: (contacts: Contact[]) => void;
   onOpenContact: (contact: Contact) => void;
   onOpenGame: (gameId: string, peerName: string) => void;
@@ -55,6 +58,7 @@ export function HomeScreen({
   contacts,
   offline,
   relayReady,
+  gamesVersion,
   onContactsChange,
   onOpenContact,
   onOpenGame,
@@ -69,6 +73,8 @@ export function HomeScreen({
   const [offers, setOffers] = useState<Record<string, GameOffers>>({});
   const [restrictions, setRestrictions] = useState<MatchRestriction[]>([]);
   const gamesRef = useRef<CachedGame[]>([]);
+  const cachedGamesRef = useRef<CachedGame[]>([]);
+  const archivedGameIdsRef = useRef<ArchivedGameIds>({ ids: [], savedAt: "" });
   const deletedGameIdsRef = useRef<Set<string>>(new Set());
   const promptedUnreadableIdsRef = useRef<Set<string>>(new Set());
   const removedContactPubkeysRef = useRef<Set<string>>(new Set());
@@ -206,6 +212,7 @@ export function HomeScreen({
       const { names: canonicalNames, fingerprints: peerFingerprints } =
         resolvePeerNames(merged, contacts);
 
+      const archivedIds = new Set(archivedGameIdsRef.current.ids);
       const namedGames: CachedGame[] = merged.map((game) => ({
         meta: game.meta,
         state: game.state,
@@ -213,7 +220,9 @@ export function HomeScreen({
         peer: game.peer,
         peerName: canonicalNames.get(game.peer) ?? game.peerName,
         fingerprint: game.fingerprint || peerFingerprints.get(game.peer) || "",
-        resultAcknowledgedAt: game.resultAcknowledgedAt ?? null,
+        resultAcknowledgedAt:
+          game.resultAcknowledgedAt ??
+          (archivedIds.has(game.meta.id) ? archivedGameIdsRef.current.savedAt : null),
       }));
 
       gamesRef.current = namedGames;
@@ -226,8 +235,18 @@ export function HomeScreen({
       }
       setOffers(nextOffers);
       setLoading(false);
+
+      // Keep locally deleted games in the cache, hidden by their tombstone.
+      // Settings can then restore them with their acknowledged result intact.
+      const namedIds = new Set(namedGames.map((game) => game.meta.id));
+      const retainedDeletedGames = cachedGamesRef.current.filter(
+        (game) =>
+          deletedGameIdsRef.current.has(game.meta.id) && !namedIds.has(game.meta.id),
+      );
+      const cacheToSave = [...namedGames, ...retainedDeletedGames];
+      cachedGamesRef.current = cacheToSave;
       try {
-        await saveCachedGames(owner, namedGames);
+        await saveCachedGames(owner, cacheToSave);
       } catch {
         // Caching is best-effort; the UI can still use the current in-memory data.
       }
@@ -284,26 +303,14 @@ export function HomeScreen({
       const meta = byId.get(id);
       return meta !== undefined && meta.closedAt !== null;
     });
-    const removableIds = ids.filter((id) => !activeIds.includes(id));
 
-    const [deletedIds, cachedGames] = await Promise.all([
-      loadDeletedGameIds(owner),
-      loadCachedGames(owner),
-    ]);
+    const deletedIds = await loadDeletedGameIds(owner);
     const nextIds = [...new Set([...deletedIds, ...finishedIds])].filter(
       (id) => !activeIds.includes(id),
     );
     await saveDeletedGameIds(owner, nextIds);
     deletedGameIdsRef.current = new Set(nextIds);
-    await saveCachedGames(
-      owner,
-      cachedGames.filter((game) => !removableIds.includes(game.meta.id)),
-    );
-    const nextGames = gamesRef.current.filter(
-      (game) => !removableIds.includes(game.meta.id),
-    );
-    gamesRef.current = nextGames;
-    setGames(nextGames);
+    // Cached copies stay hidden but retained, so Settings can restore them.
     setUnreadableGameIds([]);
   }
 
@@ -323,24 +330,40 @@ export function HomeScreen({
 
     async function start() {
       try {
-        const [cached, deletedIds, dismissedUnreadableIds, removedContacts] =
-          await Promise.all([
-            loadCachedGames(identity.publicKeyId),
-            loadDeletedGameIds(identity.publicKeyId),
-            loadDismissedUnreadableGameIds(identity.publicKeyId),
-            loadRemovedContacts(identity.publicKeyId),
-          ]);
+        const [
+          cached,
+          deletedIds,
+          dismissedUnreadableIds,
+          archived,
+          removedContacts,
+        ] = await Promise.all([
+          loadCachedGames(identity.publicKeyId),
+          loadDeletedGameIds(identity.publicKeyId),
+          loadDismissedUnreadableGameIds(identity.publicKeyId),
+          loadArchivedGameIds(identity.publicKeyId),
+          loadRemovedContacts(identity.publicKeyId),
+        ]);
         if (cancelled) {
           return;
         }
         deletedGameIdsRef.current = new Set(deletedIds);
         promptedUnreadableIdsRef.current = new Set(dismissedUnreadableIds);
+        archivedGameIdsRef.current = archived;
         removedContactPubkeysRef.current = new Set(removedContacts);
-        const visibleCached = cached.filter(
-          (game) =>
-            (game.state.status === "active" && !game.meta.closedAt) ||
-            !deletedGameIdsRef.current.has(game.meta.id),
-        );
+        cachedGamesRef.current = cached;
+        const archivedIds = new Set(archived.ids);
+        const visibleCached = cached
+          .filter(
+            (game) =>
+              (game.state.status === "active" && !game.meta.closedAt) ||
+              !deletedGameIdsRef.current.has(game.meta.id),
+          )
+          .map((game) => ({
+            ...game,
+            resultAcknowledgedAt:
+              game.resultAcknowledgedAt ??
+              (archivedIds.has(game.meta.id) ? archived.savedAt : null),
+          }));
         gamesRef.current = visibleCached;
         setGames(visibleCached);
         if (visibleCached.length > 0) {
@@ -372,7 +395,7 @@ export function HomeScreen({
       window.clearInterval(timer);
       window.removeEventListener("focus", tick);
     };
-  }, [identity.publicKeyId, refresh]);
+  }, [gamesVersion, identity.publicKeyId, refresh]);
 
   async function handleInvite() {
     setCopyStatus(null);
