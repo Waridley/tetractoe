@@ -608,6 +608,58 @@ p {
   font-size: 0.8rem;
 }
 
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: 0.75rem;
+  margin: 0;
+}
+
+.stats-grid > div {
+  padding: 0.65rem 0.8rem;
+  border: 2px solid var(--border);
+  border-radius: 0.6rem;
+  background: var(--surface);
+}
+
+.stats-grid dt {
+  color: var(--muted);
+}
+
+.stats-grid dd {
+  margin: 0.25rem 0 0;
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+
+.stats-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.stats-table caption {
+  text-align: left;
+}
+
+.stats-table th,
+.stats-table td {
+  padding: 0.65rem 0.8rem;
+  border: 2px solid var(--border);
+  text-align: left;
+}
+
+.stats-table thead th {
+  background: var(--surface-2);
+}
+
+.stats-table tbody th {
+  background: var(--surface);
+}
+
+.stats-table td {
+  font-variant-numeric: tabular-nums;
+}
+
 .game-log {
   margin: 1.25rem 0;
   padding: 0.75rem;

@@ -1,6 +1,7 @@
 import type { Identity } from "@tetractoe/crypto";
 import type { GameState } from "@tetractoe/rules";
 import type { GameMeta } from "./api";
+import type { StatsStore } from "./stats";
 import { saveNotificationGames } from "./notificationStore";
 
 export interface StoredIdentity extends Identity {
@@ -50,6 +51,7 @@ const GAMES_KEY = "games";
 const LEGACY_DELETED_GAMES_KEY = "deletedGames";
 const REMOVED_CONTACTS_KEY = "removedContacts";
 const DISMISSED_UNREADABLE_GAMES_KEY = "dismissedUnreadableGames";
+const STATS_KEY = "stats";
 
 let databasePromise: Promise<IDBDatabase> | null = null;
 let gamesCacheRevision = 0;
@@ -185,6 +187,26 @@ export async function saveDismissedUnreadableGameIds(
   await setValue(DISMISSED_UNREADABLE_GAMES_KEY, {
     owner,
     ids,
+    savedAt: new Date().toISOString(),
+  });
+}
+
+/**
+ * Player and contact statistics are kept on this device only. They are
+ * derived from decrypted games and never sent to the relay.
+ */
+export async function loadStatsStore(owner: string): Promise<StatsStore> {
+  const store = await getValue<StatsStore>(STATS_KEY);
+  if (!store || store.owner !== owner) {
+    return { owner, games: {}, savedAt: new Date().toISOString() };
+  }
+  return store;
+}
+
+export async function saveStatsStore(owner: string, store: StatsStore): Promise<void> {
+  await setValue(STATS_KEY, {
+    owner,
+    games: store.games,
     savedAt: new Date().toISOString(),
   });
 }

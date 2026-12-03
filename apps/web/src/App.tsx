@@ -32,6 +32,7 @@ import { backupFileName, createBackupPayload, parseBackup } from "./backup";
 import { createProfileEnvelope, peerPubkeyFor } from "./game";
 import { restoreClosedGames } from "./restoreGames";
 import { generateDisplayName } from "./displayNames";
+import { recordGames } from "./stats";
 import { HomeScreen } from "./components/HomeScreen";
 import { ContactScreen } from "./components/ContactScreen";
 import { LocalGameScreen } from "./components/LocalGameScreen";
@@ -39,6 +40,7 @@ import { RemoteGameScreen } from "./components/RemoteGameScreen";
 import { JoinScreen } from "./components/JoinScreen";
 import { OnboardingScreen } from "./components/OnboardingScreen";
 import { RulesOverviewScreen } from "./components/RulesOverviewScreen";
+import { StatsScreen } from "./components/StatsScreen";
 import { TutorialScreen } from "./components/TutorialScreen";
 import { DisplaySettingsControls } from "./components/DisplaySettingsControls";
 import { NotificationSettings } from "./components/NotificationSettings";
@@ -49,6 +51,7 @@ type Screen =
   | { type: "home" }
   | { type: "practice" }
   | { type: "rules" }
+  | { type: "stats" }
   | { type: "tutorial" }
   | { type: "contact"; contact: Contact }
   | { type: "game"; gameId: string; peerName: string }
@@ -146,7 +149,7 @@ function loadSettings(): DisplaySettings {
 interface LocationRoute {
   invite: Invite | null;
   gameId: string | null;
-  screen: "practice" | "rules" | "tutorial" | "contact" | null;
+  screen: "practice" | "rules" | "stats" | "tutorial" | "contact" | null;
   contactPeer: string | null;
 }
 
@@ -156,6 +159,7 @@ function readLocationRoute(): LocationRoute {
   const screen =
     screenValue === "practice" ||
     screenValue === "rules" ||
+    screenValue === "stats" ||
     screenValue === "tutorial" ||
     screenValue === "contact"
       ? screenValue
@@ -179,6 +183,7 @@ function urlForScreen(screen: Screen): string {
   switch (screen.type) {
     case "practice":
     case "rules":
+    case "stats":
     case "tutorial":
       url.searchParams.set("screen", screen.type);
       break;
@@ -242,7 +247,13 @@ async function restoreIdentityFromBackup(input: string): Promise<RestoreOutcome>
         importedGames += 1;
       }
     }
-    await saveCachedGames(restored.publicKeyId, [...byId.values()]);
+    const restoredGames = [...byId.values()];
+    await saveCachedGames(restored.publicKeyId, restoredGames);
+    try {
+      await recordGames(restored.publicKeyId, statsInputsForGames(restoredGames));
+    } catch {
+      // Statistics are best-effort; the restored games are still usable.
+    }
   }
 
   return { identity: restored, contacts: parsed.contacts, importedGames };
@@ -255,6 +266,15 @@ async function publishGameProfile(
 ): Promise<void> {
   const profile = await createProfileEnvelope(game, identity, peerPubkey);
   await postProfile(game.id, profile);
+}
+
+function statsInputsForGames(games: CachedGame[]) {
+  return games.map((game) => ({
+    gameId: game.meta.id,
+    peer: game.peer,
+    myIndex: game.myIndex,
+    state: game.state,
+  }));
 }
 
 export default function App() {
@@ -1094,6 +1114,7 @@ export default function App() {
             onCreateGame={(contact) => void createGameWith(contact)}
             onPractice={() => navigate({ type: "practice" })}
             onRulesOverview={() => navigate({ type: "rules" })}
+            onStats={() => navigate({ type: "stats" })}
             onTutorial={() => navigate({ type: "tutorial" })}
             onRetryConnection={() => void retryConnection()}
             onRelayUnavailable={markRelayUnavailable}
@@ -1132,6 +1153,16 @@ export default function App() {
         <RulesOverviewScreen
           onBack={goBack}
           onTutorial={() => navigate({ type: "tutorial" })}
+        />
+      )}
+
+      {screen.type === "stats" && (
+        <StatsScreen
+          identity={identity}
+          offline={offline}
+          relayReady={sessionReady && !offline}
+          onBack={goBack}
+          onRelayUnavailable={markRelayUnavailable}
         />
       )}
 

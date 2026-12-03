@@ -35,6 +35,7 @@ import {
   type Contact,
   type StoredIdentity,
 } from "../storage";
+import { recordGames } from "../stats";
 import { GameView } from "./GameView";
 import { DeclineMatchDialog } from "./DeclineMatchDialog";
 import { DeleteGameDialog } from "./DeleteGameDialog";
@@ -90,6 +91,7 @@ export function RemoteGameScreen({
   const [peerDisplayName, setPeerDisplayName] = useState(peerName);
   const [peerFingerprint, setPeerFingerprint] = useState<string | null>(null);
   const cachedGameRef = useRef<CachedGame | null>(null);
+  const historyRef = useRef<GameState[] | null>(null);
   const refreshRequestRef = useRef(0);
   const offerRequestRef = useRef(0);
   const initialRefreshDoneRef = useRef(false);
@@ -240,11 +242,26 @@ export function RemoteGameScreen({
       setPeerFingerprint(fingerprint);
       setState(loaded.state);
       setLatestEnvelope(loaded.latestEnvelope);
+      historyRef.current = loaded.history[0]?.seq === 0 ? loaded.history : null;
       setPendingPlacement(null);
       setSelectedPiece(null);
       setError(null);
       await refreshOffers();
       await persistGame(detail.game, loaded.state, peer, remoteName, fingerprint);
+
+      try {
+        await recordGames(identity.publicKeyId, [
+          {
+            gameId: detail.game.id,
+            peer,
+            myIndex: playerIndexFor(detail.game, identity.publicKeyId),
+            state: loaded.state,
+            history: historyRef.current ?? undefined,
+          },
+        ]);
+      } catch {
+        // Statistics are a local convenience; the game remains usable.
+      }
     } catch (caught) {
       if (requestId !== refreshRequestRef.current) {
         return;
@@ -444,6 +461,28 @@ export function RemoteGameScreen({
       markOfferAcceptedByMove();
       maybeOfferMoveNotifications();
       await persistGame(game, next, peerPubkey, peerDisplayName, peerFingerprint);
+
+      if (
+        historyRef.current &&
+        historyRef.current[historyRef.current.length - 1]?.seq === state.seq
+      ) {
+        historyRef.current = [...historyRef.current, next];
+      } else {
+        historyRef.current = null;
+      }
+      try {
+        await recordGames(identity.publicKeyId, [
+          {
+            gameId: game.id,
+            peer: peerPubkey,
+            myIndex: playerIndexFor(game, identity.publicKeyId),
+            state: next,
+            history: historyRef.current ?? undefined,
+          },
+        ]);
+      } catch {
+        // Statistics are a local convenience; the move remains committed.
+      }
     } catch (caught) {
       if (caught instanceof ApiError && caught.status === 409) {
         setMessage("Another move arrived first. Refreshing the game.");
@@ -488,6 +527,28 @@ export function RemoteGameScreen({
       setSelectedPiece(null);
       setMessage(notice);
       await persistGame(game, next, peerPubkey, peerDisplayName, peerFingerprint);
+
+      if (
+        historyRef.current &&
+        historyRef.current[historyRef.current.length - 1]?.seq === state.seq
+      ) {
+        historyRef.current = [...historyRef.current, next];
+      } else {
+        historyRef.current = null;
+      }
+      try {
+        await recordGames(identity.publicKeyId, [
+          {
+            gameId: game.id,
+            peer: peerPubkey,
+            myIndex: playerIndexFor(game, identity.publicKeyId),
+            state: next,
+            history: historyRef.current ?? undefined,
+          },
+        ]);
+      } catch {
+        // Statistics are a local convenience; the forfeit remains committed.
+      }
     } catch (caught) {
       if (caught instanceof ApiError && caught.status === 409) {
         setMessage("Another move arrived first. Refreshing the game.");

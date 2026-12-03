@@ -103,17 +103,23 @@ export async function loadGameState(
   detail: GameDetail,
   identity: StoredIdentity,
   peerPubkey: string,
-): Promise<{ state: GameState; latestEnvelope: MoveEnvelope | null }> {
+): Promise<{
+  state: GameState;
+  latestEnvelope: MoveEnvelope | null;
+  history: GameState[];
+}> {
   const game = detail.game;
 
   if (detail.moves.length === 0) {
-    return { state: createInitialState(), latestEnvelope: null };
+    const initial = createInitialState();
+    return { state: initial, latestEnvelope: null, history: [initial] };
   }
 
   const peerJwk = JSON.parse(peerPubkey) as JsonWebKey;
   const decrypt = await gameDecryptor(game, identity, peerJwk);
 
   let previous = createInitialState();
+  const history: GameState[] = [previous];
   let previousHash = game.genesisHash;
 
   for (const move of detail.moves) {
@@ -144,12 +150,14 @@ export async function loadGameState(
     }
 
     previous = decrypted;
+    history.push(decrypted);
     previousHash = await hashEnvelope(move);
   }
 
   return {
     state: previous,
     latestEnvelope: detail.moves[detail.moves.length - 1],
+    history,
   };
 }
 

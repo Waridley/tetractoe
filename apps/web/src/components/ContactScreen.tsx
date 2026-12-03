@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { GameState } from "@tetractoe/rules";
 import {
   getGame,
   getGames,
@@ -17,6 +18,14 @@ import {
   type Contact,
   type StoredIdentity,
 } from "../storage";
+import {
+  opponentStats,
+  recordGames,
+  recordsForPeer,
+  totalPlayerStats,
+  type GameStatsInput,
+  type StatsStore,
+} from "../stats";
 import { ContactActionDialog, type ContactActionKind } from "./ContactActionDialog";
 import { Throbber } from "./Throbber";
 
@@ -38,6 +47,15 @@ function gameTimestamp(summary: CachedGame): string {
   return summary.meta.closedAt ?? summary.meta.updatedAt;
 }
 
+function statsInputsForGames(games: CachedGame[]): GameStatsInput[] {
+  return games.map((game) => ({
+    gameId: game.meta.id,
+    peer: game.peer,
+    myIndex: game.myIndex,
+    state: game.state,
+  }));
+}
+
 export function ContactScreen({
   identity,
   contact,
@@ -52,6 +70,7 @@ export function ContactScreen({
   onRelayUnavailable,
 }: ContactScreenProps) {
   const [games, setGames] = useState<CachedGame[]>([]);
+  const [statsStore, setStatsStore] = useState<StatsStore | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -112,17 +131,20 @@ export function ContactScreen({
             const detail = await getGame(meta.id);
             const loaded = await loadGameState(detail, identity, contact.pubkey);
             return {
-              meta: detail.game,
-              state: loaded.state,
-              myIndex: playerIndexFor(detail.game, identity.publicKeyId),
-              peer: contact.pubkey,
-              peerName: contact.name,
-              fingerprint: contact.fingerprint,
-              resultAcknowledgedAt:
-                cachedById.get(meta.id)?.resultAcknowledgedAt ??
-                meta.reviewedAt ??
-                null,
-            } as CachedGame;
+              summary: {
+                meta: detail.game,
+                state: loaded.state,
+                myIndex: playerIndexFor(detail.game, identity.publicKeyId),
+                peer: contact.pubkey,
+                peerName: contact.name,
+                fingerprint: contact.fingerprint,
+                resultAcknowledgedAt:
+                  cachedById.get(meta.id)?.resultAcknowledgedAt ??
+                  meta.reviewedAt ??
+                  null,
+              } as CachedGame,
+              history: loaded.history as GameState[],
+            };
           } catch {
             return null;
           }
@@ -133,7 +155,11 @@ export function ContactScreen({
         return;
       }
 
-      const summaries = results.filter((game): game is CachedGame => game !== null);
+      const summaries = results
+        .filter(
+          (item): item is { summary: CachedGame; history: GameState[] } => item !== null,
+        )
+        .map((item) => item.summary);
       const summaryIds = new Set(summaries.map((game) => game.meta.id));
       const merged = [...summaries];
       for (const cached of gamesRef.current) {
@@ -157,6 +183,26 @@ export function ContactScreen({
         } catch {
           // The detail screen can still use the in-memory data.
         }
+      }
+
+      try {
+        const loaded = results.filter(
+          (item): item is { summary: CachedGame; history: GameState[] } =>
+            item !== null,
+        );
+        const entries: GameStatsInput[] = loaded.map((item) => ({
+          gameId: item.summary.meta.id,
+          peer: contact.pubkey,
+          myIndex: item.summary.myIndex,
+          state: item.summary.state,
+          history: item.history,
+        }));
+        const store = await recordGames(identity.publicKeyId, entries);
+        if (requestId === refreshRequestRef.current) {
+          setStatsStore(store);
+        }
+      } catch {
+        // Statistics are a local convenience; game loading still succeeds.
       }
     } catch (caught) {
       if (requestId !== refreshRequestRef.current) {
@@ -185,15 +231,21 @@ export function ContactScreen({
         if (cancelled) {
           return;
         }
-        applyGames(
-          cached
-            .filter((game) => game.peer === contact.pubkey)
-            .map((game) => ({
-              ...game,
-              resultAcknowledgedAt:
-                game.resultAcknowledgedAt ?? game.meta.reviewedAt ?? null,
-            })),
+        const peerGames = cached
+          .filter((game) => game.peer === contact.pubkey)
+          .map((game) => ({
+            ...game,
+            resultAcknowledgedAt:
+              game.resultAcknowledgedAt ?? game.meta.reviewedAt ?? null,
+          }));
+        applyGames(peerGames);
+        const store = await recordGames(
+          identity.publicKeyId,
+          statsInputsForGames(peerGames),
         );
+        if (!cancelled) {
+          setStatsStore(store);
+        }
       } catch {
         // The cache is optional; the relay refresh can populate the list.
         setLoading(false);
@@ -226,6 +278,9 @@ export function ContactScreen({
   ).length;
   const loadingGames = loading && games.length === 0;
   const showRefresh = refreshing && !loadingGames;
+  const peerRecords = statsStore ? recordsForPeer(statsStore, contact.pubkey) : [];
+  const myStatsWithContact = totalPlayerStats(peerRecords);
+  const contactStats = opponentStats(peerRecords);
 
   async function blockContact() {
     await onBlock(contact);
@@ -285,6 +340,43 @@ export function ContactScreen({
           {error}
         </p>
       )}
+
+      <section aria-labelledby="contact-stats-heading">
+        <h2 id="contact-stats-heading">Statistics with {contact.name}</h2>
+        <p className="muted">
+          Counted only on this device from games between you. Nothing is sent to the server.
+        </p>
+        <table className="stats-table">
+          <caption className="sr-only">
+            Results for you and {contact.name} in games between you
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col">Player</th>
+              <th scope="col">Completed games</th>
+              <th scope="col">Wins</th>
+              <th scope="col">Losses</th>
+              <th scope="col">Draws</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">You</th>
+              <td>{myStatsWithContact.completedGames}</td>
+              <td>{myStatsWithContact.wins}</td>
+              <td>{myStatsWithContact.losses}</td>
+              <td>{myStatsWithContact.draws}</td>
+            </tr>
+            <tr>
+              <th scope="row">{contact.name}</th>
+              <td>{contactStats.completedGames}</td>
+              <td>{contactStats.wins}</td>
+              <td>{contactStats.losses}</td>
+              <td>{contactStats.draws}</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
 
       <section aria-labelledby="contact-active-heading">
         <h2 id="contact-active-heading">Active game</h2>

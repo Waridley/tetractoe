@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { GameState } from "@tetractoe/rules";
 import { fingerprintFromJwk } from "@tetractoe/crypto";
 import {
   deleteRestriction,
@@ -28,6 +29,7 @@ import {
 } from "../storage";
 import { compareGamesByEndedDesc, gameStatus, isActiveGame } from "../gameSummary";
 import { syncAcknowledgedReviews } from "../reviewSync";
+import { recordGames, type GameStatsInput } from "../stats";
 import { StatusIndicator, type StatusIndicatorState } from "./StatusIndicator";
 import { UnreadableGamesDialog } from "./UnreadableGamesDialog";
 import { useDelayedFlag } from "../useDelayedFlag";
@@ -51,12 +53,16 @@ interface HomeScreenProps {
   onCreateGame: (contact: Contact) => void;
   onPractice: () => void;
   onRulesOverview: () => void;
+  onStats: () => void;
   onTutorial: () => void;
   onRetryConnection: () => void;
   onRelayUnavailable: () => void;
 }
 
-type LoadedGame = GameWithRemoteName & { offers: GameOffers };
+type LoadedGame = GameWithRemoteName & {
+  offers: GameOffers;
+  history?: GameState[];
+};
 
 export function HomeScreen({
   identity,
@@ -70,6 +76,7 @@ export function HomeScreen({
   onCreateGame,
   onPractice,
   onRulesOverview,
+  onStats,
   onTutorial,
   onRetryConnection,
   onRelayUnavailable,
@@ -141,7 +148,7 @@ export function HomeScreen({
           try {
             const detail = await getGame(meta.id);
             const peer = peerPubkeyFor(meta, identity.publicKeyId);
-            const { state } = await loadGameState(detail, identity, peer);
+            const { state, history } = await loadGameState(detail, identity, peer);
             if (state.status !== "active" && !detail.game.closedAt) {
               void markGameOver(meta.id).catch(() => {});
             }
@@ -172,6 +179,7 @@ export function HomeScreen({
               resultAcknowledgedAt: cached?.resultAcknowledgedAt ?? meta.reviewedAt ?? null,
               remoteName,
               offers: gameOffers ?? { rematch: null, match: null },
+              history,
             } as LoadedGame;
           } catch {
             return null;
@@ -267,6 +275,19 @@ export function HomeScreen({
         }
       } catch {
         // Caching is best-effort; the UI can still use the current in-memory data.
+      }
+
+      try {
+        const entries: GameStatsInput[] = summaries.map((summary) => ({
+          gameId: summary.meta.id,
+          peer: summary.peer,
+          myIndex: summary.myIndex,
+          state: summary.state,
+          history: summary.history,
+        }));
+        await recordGames(owner, entries);
+      } catch {
+        // Statistics are a local convenience; game loading still succeeds.
       }
 
       const updatedContacts = [...contacts];
@@ -663,6 +684,16 @@ export function HomeScreen({
             </ul>
           )}
         </details>
+      </section>
+
+      <section aria-labelledby="home-stats-heading">
+        <h2 id="home-stats-heading">Your statistics</h2>
+        <p className="muted">
+          Results and move counts are kept only on this device. Nothing is sent to the server.
+        </p>
+        <button type="button" onClick={onStats}>
+          Open stats
+        </button>
       </section>
 
       <section aria-labelledby="contacts-heading">
