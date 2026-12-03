@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fingerprintFromJwk } from "@tetractoe/crypto";
 import {
-  ApiError,
-  deleteGameOnRelay,
   deleteRestriction,
   getGame,
   getGameOffers,
@@ -16,13 +14,12 @@ import { fallbackDisplayName } from "../displayNames";
 import { loadGameState, loadPeerDisplayName, peerPubkeyFor, playerIndexFor } from "../game";
 import { createInvite, inviteUrl } from "../invite";
 import {
-  loadArchivedGameIds,
+  getGamesCacheRevision,
   loadCachedGames,
   loadDismissedUnreadableGameIds,
   loadRemovedContacts,
   saveCachedGames,
   saveDismissedUnreadableGameIds,
-  type ArchivedGameIds,
   type CachedGame,
   type Contact,
   type StoredIdentity,
@@ -73,7 +70,6 @@ export function HomeScreen({
   const [offers, setOffers] = useState<Record<string, GameOffers>>({});
   const [restrictions, setRestrictions] = useState<MatchRestriction[]>([]);
   const gamesRef = useRef<CachedGame[]>([]);
-  const archivedGameIdsRef = useRef<ArchivedGameIds>({ ids: [], savedAt: "" });
   const promptedUnreadableIdsRef = useRef<Set<string>>(new Set());
   const removedContactPubkeysRef = useRef<Set<string>>(new Set());
   const refreshRequestRef = useRef(0);
@@ -96,6 +92,7 @@ export function HomeScreen({
 
     const owner = identity.publicKeyId;
     const requestId = ++refreshRequestRef.current;
+    const cacheRevisionAtStart = getGamesCacheRevision();
     setRefreshing(true);
     setError(null);
     try {
@@ -108,26 +105,16 @@ export function HomeScreen({
         // Restrictions are advisory; game loading should continue without them.
       }
 
-      const { games: metas, deletedGameIds } = await getGames();
-      const serverDeletedIds = new Set(deletedGameIds);
-      if (deletedGameIds.length > 0) {
-        try {
-          const stored = await loadCachedGames(owner);
-          await saveCachedGames(
-            owner,
-            stored.filter((game) => !serverDeletedIds.has(game.meta.id)),
-          );
-        } catch {
-          // The relay list already omits these games; cache cleanup is best-effort.
-        }
-      }
-      const cachedById = new Map(
-        gamesRef.current
-          .filter((game) => !serverDeletedIds.has(game.meta.id))
-          .map((game) => [game.meta.id, game]),
+      const metas = await getGames();
+      const cachedById = new Map(gamesRef.current.map((game) => [game.meta.id, game]));
+      // Active games are always pulled from the relay. Closed games are only
+      // refreshed when this device still has a cached copy; otherwise they
+      // were deleted locally and stay absent until restored from Settings.
+      const loadableMetas = metas.filter(
+        (meta) => meta.closedAt === null || cachedById.has(meta.id),
       );
       const results = await Promise.all(
-        metas.map(async (meta) => {
+        loadableMetas.map(async (meta) => {
           const cached = cachedById.get(meta.id);
 
           try {
@@ -170,13 +157,13 @@ export function HomeScreen({
 
       const summaries = results.filter((summary): summary is LoadedGame => summary !== null);
       const summaryIds = new Set(summaries.map((summary) => summary.meta.id));
-      const unreadableIds = metas
+      const unreadableIds = loadableMetas
         .filter((meta) => meta.closedAt !== null && !summaryIds.has(meta.id))
         .map((meta) => meta.id);
       const serverIds = new Set(metas.map((game) => game.id));
       const merged: LoadedGame[] = [...summaries];
       for (const cached of gamesRef.current) {
-        if (summaryIds.has(cached.meta.id) || serverDeletedIds.has(cached.meta.id)) {
+        if (summaryIds.has(cached.meta.id)) {
           continue;
         }
         const archived = cached.state.status !== "active" || Boolean(cached.meta.closedAt);
@@ -204,7 +191,6 @@ export function HomeScreen({
       const { names: canonicalNames, fingerprints: peerFingerprints } =
         resolvePeerNames(merged, contacts);
 
-      const archivedIds = new Set(archivedGameIdsRef.current.ids);
       const namedGames: CachedGame[] = merged.map((game) => ({
         meta: game.meta,
         state: game.state,
@@ -212,9 +198,7 @@ export function HomeScreen({
         peer: game.peer,
         peerName: canonicalNames.get(game.peer) ?? game.peerName,
         fingerprint: game.fingerprint || peerFingerprints.get(game.peer) || "",
-        resultAcknowledgedAt:
-          game.resultAcknowledgedAt ??
-          (archivedIds.has(game.meta.id) ? archivedGameIdsRef.current.savedAt : null),
+        resultAcknowledgedAt: game.resultAcknowledgedAt ?? null,
       }));
 
       gamesRef.current = namedGames;
@@ -229,7 +213,21 @@ export function HomeScreen({
       setLoading(false);
 
       try {
-        await saveCachedGames(owner, namedGames);
+        if (getGamesCacheRevision() === cacheRevisionAtStart) {
+          const namedIds = new Set(namedGames.map((game) => game.meta.id));
+          const stored = await loadCachedGames(owner);
+          if (getGamesCacheRevision() === cacheRevisionAtStart) {
+            // Keep standalone closed games (restored or device-only archives)
+            // that this particular refresh did not load.
+            const preserved = stored.filter(
+              (game) => !namedIds.has(game.meta.id) && game.meta.closedAt !== null,
+            );
+            await saveCachedGames(
+              owner,
+              preserved.length > 0 ? [...namedGames, ...preserved] : namedGames,
+            );
+          }
+        }
       } catch {
         // Caching is best-effort; the UI can still use the current in-memory data.
       }
@@ -277,47 +275,18 @@ export function HomeScreen({
 
   async function deleteUnreadableGames(ids: string[]) {
     const owner = identity.publicKeyId;
-    // Re-check the relay before deleting. Only finished games can be removed,
-    // and the relay enforces that rule as well.
-    const { games: serverGames } = await getGames();
-    const byId = new Map(serverGames.map((meta) => [meta.id, meta]));
-    const finishedIds = ids.filter((id) => {
-      const meta = byId.get(id);
-      return meta !== undefined && meta.closedAt !== null;
-    });
-
-    const results = await Promise.allSettled(
-      finishedIds.map((id) => deleteGameOnRelay(id)),
+    refreshRequestRef.current += 1;
+    const cached = await loadCachedGames(owner);
+    await saveCachedGames(
+      owner,
+      cached.filter((game) => !ids.includes(game.meta.id)),
     );
-    const succeeded = (index: number): boolean => {
-      const result = results[index];
-      if (result.status === "fulfilled") {
-        return true;
-      }
-      // A game the relay no longer has cannot be restored, so dropping the
-      // local copy is safe.
-      return result.reason instanceof ApiError && result.reason.status === 404;
-    };
-    const deletedIds = finishedIds.filter((_id, index) => succeeded(index));
-    const failedIds = finishedIds.filter((_id, index) => !succeeded(index));
-
-    if (deletedIds.length > 0) {
-      const cached = await loadCachedGames(owner);
-      await saveCachedGames(
-        owner,
-        cached.filter((game) => !deletedIds.includes(game.meta.id)),
-      );
-      const nextGames = gamesRef.current.filter(
-        (game) => !deletedIds.includes(game.meta.id),
-      );
-      gamesRef.current = nextGames;
-      setGames(nextGames);
-    }
-
-    setUnreadableGameIds(failedIds);
-    if (failedIds.length > 0) {
-      throw new Error("Some games could not be deleted from the server.");
-    }
+    const nextGames = gamesRef.current.filter(
+      (game) => !ids.includes(game.meta.id),
+    );
+    gamesRef.current = nextGames;
+    setGames(nextGames);
+    setUnreadableGameIds([]);
   }
 
   async function keepUnreadableGames(ids: string[]) {
@@ -336,29 +305,20 @@ export function HomeScreen({
 
     async function start() {
       try {
-        const [cached, dismissedUnreadableIds, archived, removedContacts] =
+        const [cached, dismissedUnreadableIds, removedContacts] =
           await Promise.all([
             loadCachedGames(identity.publicKeyId),
             loadDismissedUnreadableGameIds(identity.publicKeyId),
-            loadArchivedGameIds(identity.publicKeyId),
             loadRemovedContacts(identity.publicKeyId),
           ]);
         if (cancelled) {
           return;
         }
         promptedUnreadableIdsRef.current = new Set(dismissedUnreadableIds);
-        archivedGameIdsRef.current = archived;
         removedContactPubkeysRef.current = new Set(removedContacts);
-        const archivedIds = new Set(archived.ids);
-        const visibleCached = cached.map((game) => ({
-          ...game,
-          resultAcknowledgedAt:
-            game.resultAcknowledgedAt ??
-            (archivedIds.has(game.meta.id) ? archived.savedAt : null),
-        }));
-        gamesRef.current = visibleCached;
-        setGames(visibleCached);
-        if (visibleCached.length > 0) {
+        gamesRef.current = cached;
+        setGames(cached);
+        if (cached.length > 0) {
           setLoading(false);
         }
       } catch {
@@ -384,6 +344,7 @@ export function HomeScreen({
 
     return () => {
       cancelled = true;
+      refreshRequestRef.current += 1;
       window.clearInterval(timer);
       window.removeEventListener("focus", tick);
     };

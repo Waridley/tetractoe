@@ -42,12 +42,6 @@ interface DismissedUnreadableGamesCache {
   savedAt: string;
 }
 
-interface ArchivedGamesCache {
-  owner: string;
-  ids: string[];
-  savedAt: string;
-}
-
 const DB_NAME = "tetractoe";
 const STORE_NAME = "kv";
 const IDENTITY_KEY = "identity";
@@ -56,9 +50,13 @@ const GAMES_KEY = "games";
 const LEGACY_DELETED_GAMES_KEY = "deletedGames";
 const REMOVED_CONTACTS_KEY = "removedContacts";
 const DISMISSED_UNREADABLE_GAMES_KEY = "dismissedUnreadableGames";
-const ARCHIVED_GAMES_KEY = "archivedGames";
 
 let databasePromise: Promise<IDBDatabase> | null = null;
+let gamesCacheRevision = 0;
+
+export function getGamesCacheRevision(): number {
+  return gamesCacheRevision;
+}
 
 function openDatabase(): Promise<IDBDatabase> {
   if (databasePromise) {
@@ -140,6 +138,7 @@ export async function saveCachedGames(owner: string, games: CachedGame[]): Promi
     games,
     savedAt: new Date().toISOString(),
   });
+  gamesCacheRevision += 1;
 
   try {
     await saveNotificationGames(games);
@@ -184,27 +183,6 @@ export async function saveDismissedUnreadableGameIds(
   ids: string[],
 ): Promise<void> {
   await setValue(DISMISSED_UNREADABLE_GAMES_KEY, {
-    owner,
-    ids,
-    savedAt: new Date().toISOString(),
-  });
-}
-
-export interface ArchivedGameIds {
-  ids: string[];
-  savedAt: string;
-}
-
-export async function loadArchivedGameIds(owner: string): Promise<ArchivedGameIds> {
-  const cache = await getValue<ArchivedGamesCache>(ARCHIVED_GAMES_KEY);
-  if (!cache || cache.owner !== owner) {
-    return { ids: [], savedAt: "" };
-  }
-  return { ids: cache.ids ?? [], savedAt: cache.savedAt };
-}
-
-export async function saveArchivedGameIds(owner: string, ids: string[]): Promise<void> {
-  await setValue(ARCHIVED_GAMES_KEY, {
     owner,
     ids,
     savedAt: new Date().toISOString(),

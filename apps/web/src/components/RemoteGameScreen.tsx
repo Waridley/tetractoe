@@ -5,7 +5,6 @@ import { fingerprintFromJwk, hashEnvelope, type MoveEnvelope } from "@tetractoe/
 import {
   ApiError,
   closeGame,
-  deleteGameOnRelay,
   getGame,
   getGameOffers,
   isRelayUnavailable,
@@ -479,7 +478,6 @@ export function RemoteGameScreen({
     setMessage(null);
 
     try {
-      await deleteGameOnRelay(game.id);
       const cached = await loadCachedGames(identity.publicKeyId);
       await saveCachedGames(
         identity.publicKeyId,

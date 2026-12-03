@@ -1,4 +1,5 @@
 import { expect, test, type BrowserContext } from "@playwright/test";
+import { createInitialState } from "@tetractoe/rules";
 import path from "node:path";
 
 const AXE_PATH = path.resolve("node_modules/axe-core/axe.min.js");
@@ -1577,6 +1578,41 @@ test("unreadable finished games prompt for deletion instead of a persistent warn
     profiles: [],
   });
 
+  await page.evaluate(
+    async ({ owner, meta, state }) => {
+      const database = await new Promise<IDBDatabase>((resolve, reject) => {
+        const request = indexedDB.open("tetractoe", 1);
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      await new Promise<void>((resolve, reject) => {
+        const transaction = database.transaction("kv", "readwrite");
+        transaction.objectStore("kv").put(
+          {
+            owner,
+            games: [
+              {
+                meta,
+                state,
+                myIndex: 0,
+                peer: owner,
+                peerName: "Unreadable game",
+                fingerprint: "0000-0000",
+                resultAcknowledgedAt: null,
+              },
+            ],
+            savedAt: new Date().toISOString(),
+          },
+          "games",
+        );
+        transaction.oncomplete = () => resolve();
+        transaction.onerror = () => reject(transaction.error);
+      });
+      database.close();
+    },
+    { owner: publicKeyId, meta: finishedMeta, state: createInitialState() },
+  );
+
   await page.route("**/api/games", async (route) => {
     const response = await route.fetch();
     const body = (await response.json()) as { games?: unknown[] };
@@ -1683,14 +1719,6 @@ test("legacy local deletion markers cannot hide active games", async ({ browser,
   }, gameId);
 
   expect(stillDeleted).toBe(false);
-
-  const deleteStatus = await pageA.evaluate(async (id) => {
-    const response = await fetch(`/api/games/${encodeURIComponent(id)}`, {
-      method: "DELETE",
-    });
-    return response.status;
-  }, gameId);
-  expect(deleteStatus).toBe(409);
   await expect(pageA.getByRole("button", { name: /^Game with / }).first()).toBeVisible();
 
   await contextB.close();
@@ -2635,8 +2663,7 @@ test("game log entries can be deleted from the game screen after confirmation", 
   await expect(pageA.locator(".game-log summary")).toContainText("Game log (0)");
   await expect(pageA.locator(".game-log .card")).toHaveCount(0);
 
-  // Drop the cached copy too, so only the relay and the restored-archive record
-  // can put this game back in the log.
+  // Drop the cached copy too, so restoring must bring it back from the relay.
   await pageA.evaluate(async () => {
     const database = await new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open("tetractoe", 1);
@@ -2794,6 +2821,9 @@ test("Done does not answer a rematch request and a decline blocks another reques
   await openPage(pageB, inviteLink);
   await pageB.getByRole("button", { name: "Accept invite and start game" }).click();
   await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
+  await expect(pageA.getByRole("button", { name: /^Game with / }).first()).toBeVisible({
+    timeout: 15_000,
+  });
 
   await pageB.getByRole("button", { name: "Forfeit" }).click();
   await pageB.getByRole("button", { name: "Rematch" }).click();

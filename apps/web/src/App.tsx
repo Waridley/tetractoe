@@ -9,20 +9,17 @@ import {
   isRelayUnavailable,
   matchBlockedMessage,
   postProfile,
-  restoreDeletedGamesOnRelay,
   type GameMeta,
 } from "./api";
 import { parseInviteFromLocation, verifyInvite, type Invite, type VerifiedInvite } from "./invite";
 import {
   clearLegacyDeletedGames,
-  loadArchivedGameIds,
   loadCachedGame,
   loadCachedGames,
   loadContacts,
   loadIdentity,
   loadRemovedContacts,
   requestPersistentStorage,
-  saveArchivedGameIds,
   saveCachedGames,
   saveContacts,
   saveIdentity,
@@ -33,6 +30,7 @@ import {
 } from "./storage";
 import { createBackupPayload, parseBackup } from "./backup";
 import { createProfileEnvelope, peerPubkeyFor } from "./game";
+import { restoreClosedGames } from "./restoreGames";
 import { generateDisplayName } from "./displayNames";
 import { HomeScreen } from "./components/HomeScreen";
 import { ContactScreen } from "./components/ContactScreen";
@@ -620,7 +618,7 @@ export default function App() {
 
   async function publishDisplayName(updated: StoredIdentity): Promise<boolean> {
     try {
-      const { games } = await getGames();
+      const games = await getGames();
       const participantGames = games.filter(
         (game) =>
           game.playerA === updated.publicKeyId || game.playerB === updated.publicKeyId,
@@ -881,21 +879,19 @@ export default function App() {
     setRestoringGames(true);
     setRestoreGamesStatus(null);
     try {
-      const owner = identity.publicKeyId;
-      const restoredIds = await restoreDeletedGamesOnRelay();
-      if (restoredIds.length === 0) {
-        setRestoreGamesStatus("No deleted games to restore.");
-        return;
-      }
-
-      const archived = await loadArchivedGameIds(owner);
-      await saveArchivedGameIds(owner, [
-        ...new Set([...archived.ids, ...restoredIds]),
-      ]);
+      const { restored, skipped } = await restoreClosedGames(identity, contacts);
       setGamesVersion((version) => version + 1);
-      setRestoreGamesStatus(
-        `Restored ${restoredIds.length} closed game${restoredIds.length === 1 ? "" : "s"} from the server.`,
-      );
+      if (restored > 0) {
+        setRestoreGamesStatus(
+          `Restored ${restored} closed game${restored === 1 ? "" : "s"} from the server.${
+            skipped > 0 ? ` ${skipped} could not be opened.` : ""
+          }`,
+        );
+      } else if (skipped > 0) {
+        setRestoreGamesStatus(`${skipped} closed game${skipped === 1 ? "" : "s"} could not be opened.`);
+      } else {
+        setRestoreGamesStatus("No closed games to restore.");
+      }
     } catch (caught) {
       setRestoreGamesStatus(
         caught instanceof Error ? caught.message : "Could not restore deleted games.",

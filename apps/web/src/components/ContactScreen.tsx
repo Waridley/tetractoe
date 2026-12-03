@@ -76,16 +76,13 @@ export function ContactScreen({
     setRefreshing(true);
     setError(null);
     try {
-      const { games: serverGames, deletedGameIds } = await getGames();
-      const deletedIds = new Set(deletedGameIds);
-      const metas = serverGames.filter(
-        (meta) => meta.playerA === contact.pubkey || meta.playerB === contact.pubkey,
-      );
-      const cachedById = new Map(
-        gamesRef.current
-          .filter((game) => !deletedIds.has(game.meta.id))
-          .map((game) => [game.meta.id, game]),
-      );
+      const serverGames = await getGames();
+      const cachedById = new Map(gamesRef.current.map((game) => [game.meta.id, game]));
+      const metas = serverGames
+        .filter(
+          (meta) => meta.playerA === contact.pubkey || meta.playerB === contact.pubkey,
+        )
+        .filter((meta) => meta.closedAt === null || cachedById.has(meta.id));
 
       const results = await Promise.all(
         metas.map(async (meta) => {
@@ -115,7 +112,7 @@ export function ContactScreen({
       const summaryIds = new Set(summaries.map((game) => game.meta.id));
       const merged = [...summaries];
       for (const cached of gamesRef.current) {
-        if (summaryIds.has(cached.meta.id) || deletedIds.has(cached.meta.id)) {
+        if (summaryIds.has(cached.meta.id)) {
           continue;
         }
         merged.push(cached);

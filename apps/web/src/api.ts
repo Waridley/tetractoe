@@ -148,28 +148,9 @@ export async function ensureSession(identity: {
   });
 }
 
-export interface GameList {
-  games: GameMeta[];
-  deletedGameIds: string[];
-}
-
-export async function getGames(): Promise<GameList> {
-  const data = await request<{ games: GameMeta[]; deletedGameIds?: string[] }>("/api/games");
-  return {
-    games: data.games,
-    deletedGameIds: data.deletedGameIds ?? [],
-  };
-}
-
-export async function deleteGameOnRelay(id: string): Promise<void> {
-  await request(`/api/games/${encodeURIComponent(id)}`, { method: "DELETE" });
-}
-
-export async function restoreDeletedGamesOnRelay(): Promise<string[]> {
-  const data = await request<{ restored: string[] }>("/api/games/restore-deleted", {
-    method: "POST",
-  });
-  return data.restored;
+export async function getGames(): Promise<GameMeta[]> {
+  const data = await request<{ games: GameMeta[] }>("/api/games");
+  return data.games;
 }
 
 export async function getGame(id: string): Promise<GameDetail> {

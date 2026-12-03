@@ -1,0 +1,76 @@
+import { fingerprintFromJwk } from "@tetractoe/crypto";
+import { getGame, getGames } from "./api";
+import { fallbackDisplayName } from "./displayNames";
+import {
+  loadGameState,
+  loadPeerDisplayName,
+  peerPubkeyFor,
+  playerIndexFor,
+} from "./game";
+import {
+  loadCachedGames,
+  saveCachedGames,
+  type CachedGame,
+  type Contact,
+  type StoredIdentity,
+} from "./storage";
+
+export interface RestoreGamesResult {
+  restored: number;
+  skipped: number;
+}
+
+/**
+ * Fetches every closed game still retained by the relay and stores it locally.
+ * Restored games are marked acknowledged so they appear in the game log rather
+ * than "Finished games to review".
+ */
+export async function restoreClosedGames(
+  identity: StoredIdentity,
+  contacts: Contact[],
+): Promise<RestoreGamesResult> {
+  const closedMetas = (await getGames()).filter((meta) => meta.closedAt !== null);
+  const owner = identity.publicKeyId;
+  const cached = await loadCachedGames(owner);
+  const byId = new Map(cached.map((game) => [game.meta.id, game]));
+  const acknowledgedAt = new Date().toISOString();
+  let restored = 0;
+  let skipped = 0;
+
+  for (const meta of closedMetas) {
+    try {
+      const detail = await getGame(meta.id);
+      const peer = peerPubkeyFor(meta, owner);
+      const { state } = await loadGameState(detail, identity, peer);
+      const myIndex = playerIndexFor(meta, owner);
+      const fingerprint = await fingerprintFromJwk(JSON.parse(peer) as JsonWebKey);
+      const contact = contacts.find((item) => item.pubkey === peer);
+      let remoteName: string | null = null;
+      try {
+        remoteName = await loadPeerDisplayName(detail, identity, peer);
+      } catch {
+        // Fall back to the local contact name if the profile cannot be read.
+      }
+
+      const summary: CachedGame = {
+        meta: detail.game,
+        state,
+        myIndex,
+        peer,
+        peerName: remoteName ?? contact?.name ?? fallbackDisplayName(fingerprint),
+        fingerprint,
+        resultAcknowledgedAt: acknowledgedAt,
+      };
+      byId.set(summary.meta.id, summary);
+      restored += 1;
+    } catch {
+      skipped += 1;
+    }
+  }
+
+  if (restored > 0) {
+    await saveCachedGames(owner, [...byId.values()]);
+  }
+
+  return { restored, skipped };
+}
