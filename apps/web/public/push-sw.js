@@ -2,11 +2,22 @@
 // Imported by the generated Workbox service worker via Workbox's
 // `importScripts` option. The relay sends only a game ID and a generic
 // message, never board state or player names. Opponent names are looked up in
-// a small local index the app fills after decrypting a game profile.
+// a small local index the app fills after decrypting a game profile. When the
+// game has ended, the worker decrypts the final move with the identity this
+// device already stores, so the notification can show the result without the
+// relay learning it.
 
 const NOTIFICATION_DB_NAME = "tetractoe-notifications";
 const NOTIFICATION_DB_VERSION = 1;
 const NOTIFICATION_STORE = "games";
+
+const APP_DB_NAME = "tetractoe";
+const APP_DB_VERSION = 1;
+const APP_DB_STORE = "kv";
+const APP_IDENTITY_KEY = "identity";
+
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
 
 function openNotificationDatabase() {
   return new Promise((resolve, reject) => {
@@ -28,17 +39,31 @@ function openNotificationDatabase() {
   });
 }
 
-/** Read the locally cached opponent name for a game, if this device has one. */
-async function lookupNotificationPeerName(gameId) {
+function openAppDatabase() {
+  return new Promise((resolve, reject) => {
+    if (!("indexedDB" in self)) {
+      resolve(null);
+      return;
+    }
+
+    const request = indexedDB.open(APP_DB_NAME, APP_DB_VERSION);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+    request.onblocked = () => resolve(null);
+  });
+}
+
+/** Read the locally cached game label and any stored result, if this device has them. */
+async function lookupNotificationGame(gameId) {
   if (typeof gameId !== "string" || !gameId) {
-    return null;
+    return { peerName: null, result: null };
   }
 
   let database = null;
   try {
     database = await openNotificationDatabase();
     if (!database || !database.objectStoreNames.contains(NOTIFICATION_STORE)) {
-      return null;
+      return { peerName: null, result: null };
     }
 
     return await new Promise((resolve) => {
@@ -48,8 +73,42 @@ async function lookupNotificationPeerName(gameId) {
         const record = request.result;
         const name =
           record && typeof record.peerName === "string" ? record.peerName.trim() : "";
-        resolve(name && name !== "your opponent" ? name : null);
+        const result =
+          record && typeof record.result === "string" ? record.result.trim() : "";
+        resolve({
+          peerName: name && name !== "your opponent" ? name : null,
+          result: result || null,
+        });
       };
+      request.onerror = () => resolve({ peerName: null, result: null });
+    });
+  } catch {
+    return { peerName: null, result: null };
+  } finally {
+    if (database) {
+      database.close();
+    }
+  }
+}
+
+async function lookupNotificationPeerName(gameId) {
+  const game = await lookupNotificationGame(gameId);
+  return game.peerName;
+}
+
+/** Read the identity this device already keeps for decrypting games. */
+async function lookupIdentity() {
+  let database = null;
+  try {
+    database = await openAppDatabase();
+    if (!database || !database.objectStoreNames.contains(APP_DB_STORE)) {
+      return null;
+    }
+
+    return await new Promise((resolve) => {
+      const transaction = database.transaction(APP_DB_STORE, "readonly");
+      const request = transaction.objectStore(APP_DB_STORE).get(APP_IDENTITY_KEY);
+      request.onsuccess = () => resolve(request.result ?? null);
       request.onerror = () => resolve(null);
     });
   } catch {
@@ -61,18 +120,245 @@ async function lookupNotificationPeerName(gameId) {
   }
 }
 
+function toBase64(bytes) {
+  let binary = "";
+  for (const byte of bytes) {
+    binary += String.fromCharCode(byte);
+  }
+  return btoa(binary);
+}
+
+function fromBase64(value) {
+  const binary = atob(value);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index);
+  }
+  return bytes;
+}
+
+function canonicalize(value) {
+  if (Array.isArray(value)) {
+    return value.map(canonicalize);
+  }
+  if (value && typeof value === "object") {
+    const source = value;
+    const result = {};
+    for (const key of Object.keys(source).sort()) {
+      result[key] = canonicalize(source[key]);
+    }
+    return result;
+  }
+  return value;
+}
+
+function canonicalJson(value) {
+  return JSON.stringify(canonicalize(value));
+}
+
+async function sha256Base64(text) {
+  const digest = await crypto.subtle.digest("SHA-256", encoder.encode(text));
+  return toBase64(new Uint8Array(digest));
+}
+
+async function importPrivateJwk(jwk, algorithm, usages) {
+  const clean = { ...jwk };
+  delete clean.key_ops;
+  return crypto.subtle.importKey(
+    "jwk",
+    clean,
+    { name: algorithm, namedCurve: "P-256" },
+    false,
+    usages,
+  );
+}
+
+async function importPublicJwk(jwk, algorithm) {
+  const clean = { ...jwk };
+  delete clean.key_ops;
+  return crypto.subtle.importKey(
+    "jwk",
+    clean,
+    { name: algorithm, namedCurve: "P-256" },
+    true,
+    algorithm === "ECDSA" ? ["verify"] : [],
+  );
+}
+
+async function deriveSharedSecret(privateJwk, peerJwk) {
+  const privateKey = await importPrivateJwk(privateJwk, "ECDH", ["deriveBits"]);
+  const publicKey = await importPublicJwk(peerJwk, "ECDH");
+  const bits = await crypto.subtle.deriveBits(
+    { name: "ECDH", public: publicKey },
+    privateKey,
+    256,
+  );
+  return new Uint8Array(bits);
+}
+
+async function deriveGameKey(privateJwk, peerJwk, gameSaltBase64, gameId, domain) {
+  const shared = await deriveSharedSecret(privateJwk, peerJwk);
+  const hkdfKey = await crypto.subtle.importKey("raw", shared, { name: "HKDF" }, false, [
+    "deriveBits",
+  ]);
+  const bits = await crypto.subtle.deriveBits(
+    {
+      name: "HKDF",
+      hash: "SHA-256",
+      salt: fromBase64(gameSaltBase64),
+      info: encoder.encode(`${domain}:${gameId}`),
+    },
+    hkdfKey,
+    256,
+  );
+  return crypto.subtle.importKey("raw", bits, { name: "AES-GCM" }, false, ["decrypt"]);
+}
+
+async function decryptState(ciphertext, iv, gameKey, aad) {
+  const plaintext = await crypto.subtle.decrypt(
+    { name: "AES-GCM", iv: fromBase64(iv), additionalData: encoder.encode(aad) },
+    gameKey,
+    fromBase64(ciphertext),
+  );
+  return JSON.parse(decoder.decode(plaintext));
+}
+
+async function legacyGenesisHash(gameId) {
+  return sha256Base64(`tetralattice:genesis:${gameId}`);
+}
+
+async function decryptLatestState(game, identity, peerJwk, move) {
+  const aad = canonicalJson({
+    gameId: move.gameId,
+    seq: move.seq,
+    actorPubkey: move.actorPubkey,
+    prevHash: move.prevHash,
+  });
+
+  const legacy = game.genesisHash === (await legacyGenesisHash(game.id));
+  const primaryDomain = legacy ? "tetralattice:v1" : "tetractoe:v1";
+  const fallbackDomain = legacy ? "tetractoe:v1" : "tetralattice:v1";
+
+  try {
+    const key = await deriveGameKey(
+      identity.privateJwk,
+      peerJwk,
+      game.gameSalt,
+      game.id,
+      primaryDomain,
+    );
+    return await decryptState(move.ciphertext, move.iv, key, aad);
+  } catch (primaryError) {
+    const key = await deriveGameKey(
+      identity.privateJwk,
+      peerJwk,
+      game.gameSalt,
+      game.id,
+      fallbackDomain,
+    );
+    return await decryptState(move.ciphertext, move.iv, key, aad);
+  }
+}
+
+function resultForState(state, myIndex, peerName) {
+  if (!state || typeof state !== "object") {
+    return null;
+  }
+
+  const name = peerName || "Your opponent";
+
+  if (state.status === "forfeit") {
+    return state.forfeitBy === myIndex ? `${name} won by forfeit` : "You won by forfeit";
+  }
+  if (state.status === "won") {
+    return state.turn === myIndex ? "You won" : `${name} won`;
+  }
+  if (state.status === "draw") {
+    return "Draw";
+  }
+  return null;
+}
+
+/**
+ * Fetch the encrypted game and decrypt only its latest move. The relay never
+ * sees the plaintext or the result; this device already holds the game key.
+ */
+async function lookupRemoteGameResult(gameId, peerName) {
+  if (typeof gameId !== "string" || !gameId) {
+    return null;
+  }
+
+  const identity = await lookupIdentity();
+  if (
+    !identity ||
+    typeof identity.publicKeyId !== "string" ||
+    !identity.privateJwk
+  ) {
+    return null;
+  }
+
+  let detail = null;
+  try {
+    const response = await fetch(`/api/games/${encodeURIComponent(gameId)}`, {
+      credentials: "include",
+      headers: { accept: "application/json" },
+    });
+    if (!response.ok) {
+      return null;
+    }
+    detail = await response.json();
+  } catch {
+    return null;
+  }
+
+  const game = detail && detail.game;
+  const moves = detail && detail.moves;
+  if (!game || !Array.isArray(moves) || moves.length === 0) {
+    return null;
+  }
+
+  const myIndex =
+    game.playerA === identity.publicKeyId
+      ? 0
+      : game.playerB === identity.publicKeyId
+        ? 1
+        : null;
+  if (myIndex === null) {
+    return null;
+  }
+
+  const peerPubkey = myIndex === 0 ? game.playerB : game.playerA;
+  let peerJwk = null;
+  try {
+    peerJwk = JSON.parse(peerPubkey);
+  } catch {
+    return null;
+  }
+
+  try {
+    const state = await decryptLatestState(game, identity, peerJwk, moves[moves.length - 1]);
+    return resultForState(state, myIndex, peerName);
+  } catch {
+    return null;
+  }
+}
+
 function gameUrl(gameId) {
   return gameId
     ? new URL(`/?game=${encodeURIComponent(gameId)}`, self.registration.scope).href
     : new URL("/", self.registration.scope).href;
 }
 
-function buildNotificationContent(payload, peerName) {
+function buildNotificationContent(payload, peerName, result) {
   const fallbackTitle = typeof payload.title === "string" ? payload.title : "Tetractoe";
   const fallbackBody =
     typeof payload.body === "string"
       ? payload.body
-      : "Your opponent made a move. Open the game to see the board.";
+      : "Open the game to see the latest move or result.";
+
+  if (result) {
+    return { title: result, body: "Tap to open the game." };
+  }
 
   if (!peerName) {
     return { title: fallbackTitle, body: fallbackBody };
@@ -96,8 +382,15 @@ self.addEventListener("push", (event) => {
 
   event.waitUntil(
     (async () => {
-      const peerName = await lookupNotificationPeerName(gameId);
-      const content = buildNotificationContent(payload, peerName);
+      const cached = await lookupNotificationGame(gameId);
+      const peerName = cached.peerName;
+      let result = cached.result;
+
+      if (!result) {
+        result = await lookupRemoteGameResult(gameId, peerName);
+      }
+
+      const content = buildNotificationContent(payload, peerName, result);
       const target = gameUrl(gameId);
 
       await self.registration.showNotification(content.title, {
@@ -105,7 +398,7 @@ self.addEventListener("push", (event) => {
         tag: gameId ? `game-${gameId}` : "tetractoe",
         icon: "/icon-192.png",
         badge: "/icon-192.png",
-        data: { url: target, gameId, peerName },
+        data: { url: target, gameId, peerName, result },
       });
     })(),
   );

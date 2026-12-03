@@ -1151,6 +1151,7 @@ test("PWA install criteria are available from the production build", async ({ br
   expect(serviceWorkerAssets.pushText).toContain('addEventListener("push"');
   expect(serviceWorkerAssets.pushText).toContain('addEventListener("notificationclick"');
   expect(serviceWorkerAssets.pushText).toContain("lookupNotificationPeerName");
+  expect(serviceWorkerAssets.pushText).toContain("lookupRemoteGameResult");
 
   // The app stores decrypted opponent names locally so the push worker can
   // name the mover without the relay ever seeing the name.
@@ -1191,20 +1192,24 @@ test("PWA install criteria are available from the production build", async ({ br
       buildNotificationContent: (
         payload: { title?: string; body?: string },
         peerName: string | null,
+        result?: string | null,
       ) => { title: string; body: string };
       gameUrl: (gameId: string | null) => string;
     };
     const peerName = await worker.lookupNotificationPeerName("notification-test-game");
-    const content = worker.buildNotificationContent({}, peerName);
+    const moveContent = worker.buildNotificationContent({}, peerName, null);
+    const resultContent = worker.buildNotificationContent({}, peerName, "Amber Badger won");
     return {
       peerName,
-      ...content,
+      ...resultContent,
+      moveTitle: moveContent.title,
       url: worker.gameUrl("notification-test-game"),
     };
   });
   expect(notificationCopy.peerName).toBe("Amber Badger");
-  expect(notificationCopy.title).toBe("Amber Badger made a move");
+  expect(notificationCopy.title).toBe("Amber Badger won");
   expect(notificationCopy.body).toContain("open the game");
+  expect(notificationCopy.moveTitle).toBe("Amber Badger made a move");
   expect(notificationCopy.url).toBe(`${installUrl}?game=notification-test-game`);
 
   const cdp = await context.newCDPSession(page);

@@ -105,7 +105,7 @@ export function RulesOverviewScreen({ onBack, onTutorial }: RulesOverviewScreenP
             <p>
               You do not need to be online at the same time as your opponent. Games are saved and
               updated when you return. The main menu shows whose turn it is, and optional move
-              notifications can alert you when your opponent plays. After a game ends, the loser
+              notifications can alert you when your opponent plays or a game ends. After a game ends, the loser
               opens the rematch so the winner does not keep the first-move advantage.
             </p>
           </li>

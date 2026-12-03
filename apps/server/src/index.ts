@@ -241,7 +241,7 @@ function ensureGameUnreviewed(gameId: string, pubkey: string): void {
 async function notifyOtherParticipant(
   game: GameRow,
   actorPubkey: string,
-  body = "Your opponent made a move. Open the game to see the board.",
+  body = "Open the game to see the latest move or result.",
 ): Promise<void> {
   const otherPubkey = game.player_a === actorPubkey ? game.player_b : game.player_a;
   if (!otherPubkey || otherPubkey === actorPubkey) {

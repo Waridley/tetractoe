@@ -155,7 +155,7 @@ For players outside the tailnet, use `tailscale funnel` or a public reverse prox
 
 ## Move notifications
 
-Open “Settings” and press **Enable move notifications** on each device where you want alerts. The first time you send a move to another player, the game also offers to enable notifications. The browser requests notification permission. When an opponent posts a move, the relay sends a generic Web Push message containing the game ID. The service worker looks up the opponent name this device already decrypted, shows “Name made a move”, and clicking the notification opens that game. Use the same button to disable notifications.
+Open “Settings” and press **Enable move notifications** on each device where you want alerts. The first time you send a move to another player, the game also offers to enable notifications. The browser requests notification permission. When an opponent posts a move, the relay sends a generic Web Push message containing the game ID. The service worker looks up the opponent name this device already decrypted, shows “Name made a move” for an ongoing game, and decrypts the final move locally to show the result when the game has ended. Clicking the notification opens that game. Use the same button to disable notifications.
 
 Web Push requires an installed PWA with an active service worker. On iOS this requires iOS 16.4 or later and the app added to the Home Screen. The relay generates and persists VAPID keys in SQLite unless `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` are set.
 

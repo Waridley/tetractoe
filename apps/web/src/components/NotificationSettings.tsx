@@ -79,7 +79,7 @@ export function NotificationSettings({ relayReady }: NotificationSettingsProps) 
         <strong>Move notifications</strong>
       </p>
       <p className="hint">
-        Get a notification when your opponent makes a move.
+        Get a notification when your opponent moves or a game ends.
       </p>
       {!state.supported ? (
         <p className="muted">
