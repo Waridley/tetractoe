@@ -62,7 +62,7 @@ npm run typecheck
 npm run build
 ```
 
-The Playwright suite starts/reuses the relay and web dev server, then tests the invite flow, asynchronous sync, a full game to a winning line, keyboard play, narrow-screen scaling, rematches, and WCAG checks with axe-core.
+The Playwright suite starts an isolated relay on port `3100` with its own database (`apps/server/data/e2e.db`), plus a dedicated web dev server, then tests the invite flow, asynchronous sync, a full game to a winning line, keyboard play, narrow-screen scaling, rematches, and WCAG checks with axe-core. Tests never touch the production database.
 
 ## Configuration
 

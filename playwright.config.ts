@@ -1,30 +1,38 @@
+import path from "node:path";
 import { defineConfig } from "@playwright/test";
+
+const relayPort = 3100;
+const webPort = 5174;
+const previewPort = 4173;
+const relayUrl = `http://127.0.0.1:${relayPort}`;
+const webUrl = `http://127.0.0.1:${webPort}`;
+const databasePath = path.resolve("apps/server/data/e2e.db");
 
 export default defineConfig({
   testDir: "./tests",
   timeout: 60_000,
   fullyParallel: false,
   use: {
-    baseURL: "http://127.0.0.1:5173",
+    baseURL: webUrl,
     trace: "on-first-retry",
   },
   webServer: [
     {
-      command: "npm --workspace apps/server run dev",
-      url: "http://127.0.0.1:3000/api/health",
-      reuseExistingServer: true,
+      command: `PORT=${relayPort} DB_PATH="${databasePath}" npm --workspace apps/server run dev`,
+      url: `${relayUrl}/api/health`,
+      reuseExistingServer: false,
       timeout: 120_000,
     },
     {
-      command: "npm --workspace apps/web run dev -- --host 127.0.0.1",
-      url: "http://127.0.0.1:5173",
-      reuseExistingServer: true,
+      command: `API_PROXY_TARGET=${relayUrl} npm --workspace apps/web run dev -- --host 127.0.0.1 --port ${webPort} --strictPort`,
+      url: webUrl,
+      reuseExistingServer: false,
       timeout: 120_000,
     },
     {
-      command: "npm run build && npm --workspace apps/web run preview -- --host 127.0.0.1 --port 4173",
-      url: "http://127.0.0.1:4173/",
-      reuseExistingServer: true,
+      command: `npm run build && npm --workspace apps/web run preview -- --host 127.0.0.1 --port ${previewPort} --strictPort`,
+      url: `http://127.0.0.1:${previewPort}/`,
+      reuseExistingServer: false,
       timeout: 120_000,
     },
   ],

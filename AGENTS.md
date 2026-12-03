@@ -36,17 +36,13 @@ Expected results:
 
 Do not skip a failing suite. Fix the cause and rerun the suite.
 
-## Relay and Playwright caveat
+## Relay and Playwright isolation
 
-`playwright.config.ts` uses `reuseExistingServer: true`. If a production relay is already running on port `3000`, Playwright will reuse it instead of starting the development relay.
+Playwright never reuses the production relay or its database. It starts an isolated relay on port `3100` with `apps/server/data/e2e.db`, and the test web server proxies to that relay. `npm run test:e2e` deletes the E2E database first, so every run starts clean.
 
-Therefore:
+The production relay stays on port `3000` with `apps/server/data/tetractoe.db` and is untouched by tests.
 
-- If server code changed, stop the relay on port `3000` before `npm run test:e2e`, or restart it with the current code first. Otherwise the E2E suite may test stale server behavior.
-- If only client code changed, reusing the existing relay is normally fine.
-- After E2E, restart the production relay so the published app uses the current code.
-
-Example restart:
+After E2E, restart the production relay so the published app uses the current build:
 
 ```bash
 if lsof -ti tcp:3000 >/dev/null 2>&1; then
