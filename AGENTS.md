@@ -134,7 +134,7 @@ https://x570.gecko-anaconda.ts.net
 
 ## UI copy
 
-Write player-facing copy. Do not expose implementation details or security mechanisms in the interface. Players care about playing the game, not how it is built or protected.
+Write player-facing copy: the text shown in the interface, such as buttons, headings, hints, and messages. Do not expose implementation details or security mechanisms in the interface. Players care about playing the game, not how it is built or protected.
 
 Avoid terms such as relay, server, encryption, decryption, ciphertext, keys, PWA, Web Crypto, IndexedDB, local storage, cached, sync, signed, and Tailnet. Encryption is an anti-MitM and anti-cheat safeguard, not a selling point players need to understand.
 
