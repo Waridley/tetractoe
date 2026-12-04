@@ -1554,16 +1554,16 @@ test("identity backup restores the same player on another device", async ({ brow
   await expect(pageC.getByRole("heading", { name: "Your games" })).toBeVisible();
 
   await pageC.locator("summary").filter({ hasText: "Settings" }).click();
+  const restoreDialog = pageC.waitForEvent("dialog");
   await pageC.locator("#backup-file").setInputFiles({
     name: backup.name,
     mimeType: "application/json",
     buffer: backup.buffer,
   });
-  await expect(pageC.locator(".settings .hint").filter({ hasText: "Selected:" })).toContainText(
-    backup.name,
-  );
-  pageC.once("dialog", (dialog) => void dialog.accept());
-  await pageC.getByRole("button", { name: "Restore player" }).click();
+  const dialog = await restoreDialog;
+  expect(dialog.message()).toContain("Are you sure?");
+  expect(dialog.message()).toContain("overwrite your existing player identity");
+  await dialog.accept();
   await expect(pageC.locator(".identity-name strong")).toHaveText("Alice");
   await expect(
     pageC.locator(".settings p").filter({ hasText: "Backup restored" }),

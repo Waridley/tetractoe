@@ -288,7 +288,6 @@ export default function App() {
   const [joinError, setJoinError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [settings, setSettings] = useState<DisplaySettings>(loadSettings);
-  const [backupFile, setBackupFile] = useState<{ name: string; text: string } | null>(null);
   const [backupFileInputKey, setBackupFileInputKey] = useState(0);
   const [backupStatus, setBackupStatus] = useState<string | null>(null);
   const [gamesVersion, setGamesVersion] = useState(0);
@@ -855,30 +854,30 @@ export default function App() {
 
   async function selectBackupFile(file: File | undefined) {
     if (!file) {
-      setBackupFile(null);
       return;
     }
 
+    let text: string;
     try {
-      const text = await file.text();
-      setBackupFile({ name: file.name, text });
-      setBackupStatus(null);
+      text = await file.text();
     } catch {
-      setBackupFile(null);
       setBackupStatus("Could not read the backup file.");
-    }
-  }
-
-  async function restoreBackup() {
-    if (!backupFile) {
       return;
     }
-    if (!window.confirm("Replace your current player with this backup? Games for the current player will not be accessible.")) {
+
+    setBackupStatus(null);
+
+    if (
+      !window.confirm(
+        "Are you sure? Restoring this backup will overwrite your existing player identity. Games for the current player will not be accessible.",
+      )
+    ) {
+      setBackupFileInputKey((key) => key + 1);
       return;
     }
 
     try {
-      const result = await restoreIdentityFromBackup(backupFile.text);
+      const result = await restoreIdentityFromBackup(text);
 
       setIdentity(result.identity);
       if (result.contacts !== undefined) {
@@ -892,8 +891,6 @@ export default function App() {
         setOffline(true);
       }
       setSessionReady(true);
-      setBackupFile(null);
-      setBackupFileInputKey((key) => key + 1);
       setBackupStatus(
         result.importedGames > 0
           ? `Backup restored. Imported ${result.importedGames} saved game${result.importedGames === 1 ? "" : "s"}.`
@@ -901,6 +898,8 @@ export default function App() {
       );
     } catch (caught) {
       setBackupStatus(caught instanceof Error ? caught.message : "Could not restore the backup.");
+    } finally {
+      setBackupFileInputKey((key) => key + 1);
     }
   }
 
@@ -1215,18 +1214,14 @@ export default function App() {
 
         <NotificationSettings relayReady={sessionReady && !offline} />
 
-        <div className="setting-row">
+        <div className="invite-box">
+          <label htmlFor="backup-file">Player backup file</label>
           <button type="button" onClick={() => void exportBackup()}>
             Download player backup
           </button>
-        </div>
-        <p className="hint">
-          The downloaded file contains your private key. Anyone with it can play as you.
-        </p>
-
-        <div className="invite-box">
-          <p className="muted">Restore this player from a downloaded backup file.</p>
-          <label htmlFor="backup-file">Player backup file</label>
+          <p className="hint">
+            The downloaded file contains your private key. Anyone with it can play as you.
+          </p>
           <input
             key={backupFileInputKey}
             id="backup-file"
@@ -1234,14 +1229,10 @@ export default function App() {
             accept="application/json,.json"
             onChange={(event) => void selectBackupFile(event.currentTarget.files?.[0])}
           />
-          {backupFile && <p className="hint">Selected: {backupFile.name}</p>}
-          <button
-            type="button"
-            onClick={() => void restoreBackup()}
-            disabled={!backupFile}
-          >
-            Restore player
-          </button>
+          <p className="muted">
+            Choose a backup file to restore this player. You will be asked to confirm before your
+            current player is replaced.
+          </p>
         </div>
 
         {backupStatus && (
