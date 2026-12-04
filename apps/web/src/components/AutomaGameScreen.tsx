@@ -9,29 +9,29 @@ import {
   winningLineLocation,
   type GameState,
 } from "@tetractoe/rules";
-import { chooseAiMove } from "../ai";
+import { chooseAutomaMove } from "../automa";
 import { GameView } from "./GameView";
 import type { Theme, ViewMode } from "../types";
 
-const AI_PLAYER = 1 as const;
+const AUTOMA_PLAYER = 1 as const;
 const HUMAN_PLAYER = 0 as const;
 
-interface AIGameScreenProps {
+interface AutomaGameScreenProps {
   viewMode: ViewMode;
   theme: Theme;
   showLabels: boolean;
   onBack: () => void;
 }
 
-function aiStatus(
+function automaStatus(
   state: GameState,
   pendingPlacement: number | null,
   selectedPiece: number | null,
-  aiThinking: boolean,
+  automaThinking: boolean,
 ): string {
   if (state.status === "won") {
-    const winner = state.turn === AI_PLAYER ? "The AI" : "You";
-    const verb = state.turn === AI_PLAYER ? "wins" : "win";
+    const winner = state.turn === AUTOMA_PLAYER ? "The Automa" : "You";
+    const verb = state.turn === AUTOMA_PLAYER ? "wins" : "win";
     const attribute = winningAttributeValue(state) ?? state.winnerAttribute;
     const location = winningLineLocation(state.winnerLine);
     return `Game over. ${winner} ${verb} with a ${attribute} line${location ? ` ${location}` : ""}.`;
@@ -45,53 +45,53 @@ function aiStatus(
     return "Game over. The game ended in a forfeit.";
   }
 
-  if (state.turn === AI_PLAYER || aiThinking) {
-    return "AI is thinking…";
+  if (state.turn === AUTOMA_PLAYER || automaThinking) {
+    return "The Automa is thinking…";
   }
 
   if (state.currentPiece === null) {
     if (selectedPiece !== null) {
-      return `Your turn. Selected ${pieceDescription(selectedPiece)}. Press the ↑Send button to give it to the AI.`;
+      return `Your turn. Selected ${pieceDescription(selectedPiece)}. Press the ↑Send button to give it to the Automa.`;
     }
-    return "Your turn. Select an opening piece for the AI, then press the ↑Send button.";
+    return "Your turn. Select an opening piece for the Automa, then press the ↑Send button.";
   }
 
   if (pendingPlacement === null) {
-    return "Your turn. Place the piece the AI handed you on an empty square.";
+    return "Your turn. Place the piece the Automa handed you on an empty square.";
   }
 
   if (selectedPiece !== null) {
-    return `Your turn. Piece placed at ${squareName(pendingPlacement)}; you can move it to another empty square. Press the ↑Send button to send ${pieceDescription(selectedPiece)} to the AI.`;
+    return `Your turn. Piece placed at ${squareName(pendingPlacement)}; you can move it to another empty square. Press the ↑Send button to send ${pieceDescription(selectedPiece)} to the Automa.`;
   }
 
-  return `Your turn. Piece placed at ${squareName(pendingPlacement)}; you can move it to another empty square. Select a piece, then press the ↑Send button to send it to the AI.`;
+  return `Your turn. Piece placed at ${squareName(pendingPlacement)}; you can move it to another empty square. Select a piece, then press the ↑Send button to send it to the Automa.`;
 }
 
-export function AIGameScreen({
+export function AutomaGameScreen({
   viewMode,
   theme,
   showLabels,
   onBack,
-}: AIGameScreenProps) {
+}: AutomaGameScreenProps) {
   const [state, setState] = useState<GameState>(() => createInitialState());
   const [pendingPlacement, setPendingPlacement] = useState<number | null>(null);
   const [selectedPiece, setSelectedPiece] = useState<number | null>(null);
   const [hint, setHint] = useState<string | null>(null);
-  const [aiMessage, setAiMessage] = useState<string | null>(null);
-  const [aiThinking, setAiThinking] = useState(false);
+  const [automaMessage, setAutomaMessage] = useState<string | null>(null);
+  const [automaThinking, setAutomaThinking] = useState(false);
 
   useEffect(() => {
-    if (state.status !== "active" || state.turn !== AI_PLAYER) {
-      setAiThinking(false);
+    if (state.status !== "active" || state.turn !== AUTOMA_PLAYER) {
+      setAutomaThinking(false);
       return;
     }
 
     let cancelled = false;
-    setAiThinking(true);
+    setAutomaThinking(true);
 
     const timer = window.setTimeout(() => {
       try {
-        const move = chooseAiMove(state);
+        const move = chooseAutomaMove(state);
         const placedPiece = state.currentPiece;
         const next = applyMove(state, move);
 
@@ -103,26 +103,26 @@ export function AIGameScreen({
         setHint(null);
 
         if (move.place !== null && placedPiece !== null) {
-          const placement = `The AI placed ${pieceDescription(placedPiece)} at ${squareName(move.place)}`;
-          if (next.status === "won" && next.turn === AI_PLAYER) {
-            setAiMessage(`${placement} and won.`);
+          const placement = `The Automa placed ${pieceDescription(placedPiece)} at ${squareName(move.place)}`;
+          if (next.status === "won" && next.turn === AUTOMA_PLAYER) {
+            setAutomaMessage(`${placement} and won.`);
           } else if (next.status === "draw") {
-            setAiMessage(`${placement}; the board is full.`);
+            setAutomaMessage(`${placement}; the board is full.`);
           } else if (next.currentPiece !== null) {
-            setAiMessage(
+            setAutomaMessage(
               `${placement} and handed you ${pieceDescription(next.currentPiece)}.`,
             );
           } else {
-            setAiMessage(`${placement}.`);
+            setAutomaMessage(`${placement}.`);
           }
         }
       } catch (error) {
         if (!cancelled) {
-          setHint(error instanceof Error ? error.message : "The AI could not move.");
+          setHint(error instanceof Error ? error.message : "The Automa could not move.");
         }
       } finally {
         if (!cancelled) {
-          setAiThinking(false);
+          setAutomaThinking(false);
         }
       }
     }, 120);
@@ -138,8 +138,8 @@ export function AIGameScreen({
     setPendingPlacement(null);
     setSelectedPiece(null);
     setHint(null);
-    setAiMessage(null);
-    setAiThinking(false);
+    setAutomaMessage(null);
+    setAutomaThinking(false);
   }
 
   function commit(place: number | null, handoff: number | null) {
@@ -149,7 +149,7 @@ export function AIGameScreen({
       setPendingPlacement(null);
       setSelectedPiece(null);
       setHint(null);
-      setAiMessage(null);
+      setAutomaMessage(null);
     } catch (error) {
       setHint(error instanceof Error ? error.message : "That move is not legal.");
     }
@@ -224,8 +224,8 @@ export function AIGameScreen({
       </div>
 
       <p className="muted">
-        You play first. Select an opening piece to hand to the AI. The AI moves
-        automatically after each of your turns.
+        You play first. Select an opening piece to hand to the Automa. The Automa
+        moves automatically after each of your turns.
       </p>
 
       {hint && (
@@ -235,25 +235,30 @@ export function AIGameScreen({
       )}
 
       <GameView
-        title="Practice vs. AI"
+        title="Practice vs. Automa"
         state={state}
         viewMode={viewMode}
         theme={theme}
         showLabels={showLabels}
-        statusText={aiStatus(state, pendingPlacement, selectedPiece, aiThinking)}
-        indicator={aiThinking ? "spinner" : "none"}
+        statusText={automaStatus(
+          state,
+          pendingPlacement,
+          selectedPiece,
+          automaThinking,
+        )}
+        indicator={automaThinking ? "spinner" : "none"}
         pendingPlacement={pendingPlacement}
         selectedPiece={selectedPiece}
         myTurn={state.status === "active" && state.turn === HUMAN_PLAYER}
         onPlace={handlePlace}
         onSelect={handleSelect}
         onSubmit={handleSubmit}
-        busy={aiThinking}
+        busy={automaThinking}
       />
 
-      {aiMessage && state.status === "active" && !aiThinking && (
+      {automaMessage && state.status === "active" && !automaThinking && (
         <p className="muted" role="status" aria-live="polite">
-          {aiMessage}
+          {automaMessage}
         </p>
       )}
     </>

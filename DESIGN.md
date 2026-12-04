@@ -488,7 +488,7 @@ Accessibility is a primary requirement, not a polish step.
 
 The MVP described above is implemented:
 
-- Rules engine with opening handoff, placement, handoff, win/draw detection, offline game mode, and a local practice opponent.
+- Rules engine with opening handoff, placement, handoff, win/draw detection, offline game mode, and a local Automa practice opponent.
 - P-256 identity, signed auth, signed invite links, local contact book, and identity backup/restore.
 - First-run onboarding with a generated word display name, custom name entry, and identity import.
 - E2EE game envelopes with ECDH/HKDF, AES-GCM, ECDSA signatures, and hash chaining.

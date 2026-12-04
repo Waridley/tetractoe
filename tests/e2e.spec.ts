@@ -1947,29 +1947,33 @@ test("home and practice have no WCAG violations", async ({ page }) => {
   expect(await runAxe(page)).toEqual([]);
 });
 
-test("practice against AI is a separate mode and the AI replies automatically", async ({
+test("practice against the Automa is a separate mode and it replies automatically", async ({
   page,
 }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
 
   await openPage(page, "/");
-  const aiHeading = page.getByRole("heading", { name: "Practice vs. AI" });
-  await expect(aiHeading).toBeVisible();
-  await expect(page.getByRole("button", { name: "Play against AI" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Learn the game" })).toBeVisible();
+  const automaButton = page.getByRole("button", { name: "Play against Automa" });
+  await expect(automaButton).toBeVisible();
+  await expect(
+    page.locator('section[aria-labelledby="learn-heading"]'),
+  ).toContainText("practice against the Automa");
 
-  await page.getByRole("button", { name: "Play against AI" }).click();
-  await expect(page.getByRole("heading", { name: "Practice vs. AI" })).toBeVisible();
-  expect(await page.evaluate(() => window.location.search)).toBe("?screen=ai");
-  await expectAbove(page.getByRole("button", { name: "Back" }), aiHeading);
+  await automaButton.click();
+  const automaHeading = page.getByRole("heading", { name: "Practice vs. Automa" });
+  await expect(automaHeading).toBeVisible();
+  expect(await page.evaluate(() => window.location.search)).toBe("?screen=automa");
+  await expectAbove(page.getByRole("button", { name: "Back" }), automaHeading);
   await expect(page.getByRole("button", { name: "New game" })).toBeVisible();
   await expect(
-    page.getByText("You play first. Select an opening piece to hand to the AI."),
+    page.getByText("You play first. Select an opening piece to hand to the Automa."),
   ).toBeVisible();
   expect(await runAxe(page)).toEqual([]);
 
-  // The human opens by handing the AI a piece. The AI then places it and
-  // hands one back without any additional user action.
+  // The human opens by handing the Automa a piece. The Automa then places it
+  // and hands one back without any additional user action.
   await page.getByRole("button", { name: "Select Light Big Round Hollow" }).click();
   await page.getByRole("button", { name: "↑Send: Light Big Round Hollow" }).click();
 
@@ -1978,20 +1982,22 @@ test("practice against AI is a separate mode and the AI replies automatically", 
       timeout: 15_000,
     })
     .toContain("Your turn");
-  await expect(page.locator(".status")).toContainText("Place the piece the AI handed you");
+  await expect(page.locator(".status")).toContainText(
+    "Place the piece the Automa handed you",
+  );
   await expect(
     page.getByRole("button", { name: /, Light Big Round Hollow$/ }),
   ).toHaveCount(1);
   await expect(page.getByRole("button", { name: "Used Light Big Round Hollow" })).toBeDisabled();
   await expect(page.locator(".tray .piece-button")).toHaveCount(16);
-  await expect(page.locator(".muted").filter({ hasText: "The AI placed" })).toContainText(
-    "The AI placed Light Big Round Hollow",
-  );
+  await expect(
+    page.locator(".muted").filter({ hasText: "The Automa placed" }),
+  ).toContainText("The Automa placed Light Big Round Hollow");
   expect(await runAxe(page)).toEqual([]);
 
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Practice vs. AI" })).toBeVisible();
-  expect(await page.evaluate(() => window.location.search)).toBe("?screen=ai");
+  await expect(page.getByRole("heading", { name: "Practice vs. Automa" })).toBeVisible();
+  expect(await page.evaluate(() => window.location.search)).toBe("?screen=automa");
 
   await page.getByRole("button", { name: "Back" }).click();
   await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();

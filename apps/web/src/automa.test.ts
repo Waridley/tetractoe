@@ -5,7 +5,7 @@ import {
   findWinningLine,
   type GameState,
 } from "@tetractoe/rules";
-import { chooseAiMove } from "./ai";
+import { chooseAutomaMove } from "./automa";
 
 function stateWith(
   board: Array<number | null>,
@@ -29,7 +29,7 @@ function stateWith(
   };
 }
 
-describe("AI opponent", () => {
+describe("Automa opponent", () => {
   it("takes an immediate winning placement", () => {
     const board: Array<number | null> = Array.from({ length: 16 }, () => null);
     board[0] = 2; // Light Big Round Hollow
@@ -37,7 +37,7 @@ describe("AI opponent", () => {
     board[2] = 6; // Light Big Triangle Hollow
     const state = stateWith(board, 7, 1, 3); // Dark Big Triangle Hollow
 
-    const move = chooseAiMove(state);
+    const move = chooseAutomaMove(state);
     expect(move).toEqual({ place: 3, handoff: null });
 
     const next = applyMove(state, move);
@@ -60,7 +60,7 @@ describe("AI opponent", () => {
     board[6] = 7; // Dark Big Triangle Hollow
 
     const state = stateWith(board, 9, 1, 6); // Dark Small Round Solid
-    const move = chooseAiMove(state);
+    const move = chooseAutomaMove(state);
 
     expect(move.place).not.toBeNull();
     expect(move.handoff).not.toBeNull();
@@ -68,7 +68,7 @@ describe("AI opponent", () => {
     const next = applyMove(state, move);
     expect(next.status).toBe("active");
 
-    // The human cannot win immediately with the piece the AI handed over.
+    // The human cannot win immediately with the piece the Automa handed over.
     const humanBoard = [...next.board];
     for (let place = 0; place < 16; place += 1) {
       if (humanBoard[place] !== null || next.currentPiece === null) {
@@ -83,7 +83,7 @@ describe("AI opponent", () => {
   it("returns a legal move while the game is active", () => {
     const game = applyMove(createInitialState(), { place: null, handoff: 4 });
 
-    const move = chooseAiMove(game);
+    const move = chooseAutomaMove(game);
     const after = applyMove(game, move);
     expect(after.seq).toBe(game.seq + 1);
     expect(after.status === "active" || after.status === "won" || after.status === "draw").toBe(

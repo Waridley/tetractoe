@@ -52,7 +52,7 @@ interface HomeScreenProps {
   onOpenGame: (gameId: string, peerName: string) => void;
   onCreateGame: (contact: Contact) => void;
   onPractice: () => void;
-  onPracticeAI: () => void;
+  onPracticeAutoma: () => void;
   onRulesOverview: () => void;
   onStats: () => void;
   onTutorial: () => void;
@@ -76,7 +76,7 @@ export function HomeScreen({
   onOpenGame,
   onCreateGame,
   onPractice,
-  onPracticeAI,
+  onPracticeAutoma,
   onRulesOverview,
   onStats,
   onTutorial,
@@ -812,8 +812,8 @@ export function HomeScreen({
       <section aria-labelledby="learn-heading">
         <h2 id="learn-heading">Learn the game</h2>
         <p className="muted">
-          Read a rules overview, or play a short scripted tutorial that ends with a winning
-          line.
+          Read a rules overview, play a short scripted tutorial that ends with a winning line,
+          or practice against the Automa.
         </p>
         <div className="toolbar">
           <button type="button" onClick={onRulesOverview}>
@@ -822,17 +822,10 @@ export function HomeScreen({
           <button type="button" onClick={onTutorial}>
             Start tutorial
           </button>
+          <button type="button" onClick={onPracticeAutoma}>
+            Play against Automa
+          </button>
         </div>
-      </section>
-
-      <section aria-labelledby="ai-practice-heading">
-        <h2 id="ai-practice-heading">Practice vs. AI</h2>
-        <p className="muted">
-          Play against the computer. You move first, and the AI replies automatically.
-        </p>
-        <button type="button" onClick={onPracticeAI}>
-          Play against AI
-        </button>
       </section>
 
       <section aria-labelledby="practice-heading">

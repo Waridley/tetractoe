@@ -9,7 +9,7 @@ import {
   type Move,
 } from "@tetractoe/rules";
 
-const AI_PLAYER = 1 as const;
+const AUTOMA_PLAYER = 1 as const;
 const HUMAN_PLAYER = 0 as const;
 const WIN_SCORE = 1_000_000;
 const MAX_SEARCH_DEPTH = 3;
@@ -23,7 +23,7 @@ interface SearchContext {
 
 function terminalScore(state: GameState, depth: number): number | null {
   if (state.status === "won") {
-    return state.turn === AI_PLAYER
+    return state.turn === AUTOMA_PLAYER
       ? WIN_SCORE + depth * 100
       : -WIN_SCORE - depth * 100;
   }
@@ -31,7 +31,7 @@ function terminalScore(state: GameState, depth: number): number | null {
     return 0;
   }
   if (state.status === "forfeit") {
-    return state.forfeitBy === AI_PLAYER
+    return state.forfeitBy === AUTOMA_PLAYER
       ? -WIN_SCORE - depth * 100
       : WIN_SCORE + depth * 100;
   }
@@ -62,7 +62,7 @@ function canWinWithCurrentPiece(state: GameState, player: number): boolean {
 }
 
 /**
- * Static position score from the AI's perspective. Lines that are one piece
+ * Static position score from the Automa's perspective. Lines that are one piece
  * away from sharing an attribute are worth more than looser two-piece lines.
  * The score is symmetric on the board because either player can complete a
  * line with the piece they are handed; whose turn it is decides who can win
@@ -74,7 +74,7 @@ function evaluate(state: GameState): number {
     return terminal;
   }
 
-  if (canWinWithCurrentPiece(state, AI_PLAYER)) {
+  if (canWinWithCurrentPiece(state, AUTOMA_PLAYER)) {
     return WIN_SCORE - 100;
   }
   if (canWinWithCurrentPiece(state, HUMAN_PLAYER)) {
@@ -160,7 +160,7 @@ function minimax(
     return evaluate(state);
   }
 
-  const maximize = state.turn === AI_PLAYER;
+  const maximize = state.turn === AUTOMA_PLAYER;
   let best = maximize ? Number.NEGATIVE_INFINITY : Number.POSITIVE_INFINITY;
 
   for (const move of moves) {
@@ -217,28 +217,28 @@ function searchRoot(state: GameState, depth: number, context: SearchContext): Ro
 }
 
 /**
- * Pick the AI's next move. The AI is the second player (index 1), so it always
- * has the piece handed to it. Search deepens while the game narrows; if the
- * node budget runs out, the best result from the previous completed depth is
- * used.
+ * Pick the Automa's next move. The Automa is the second player (index 1), so it
+ * always has the piece handed to it. Search deepens while the game narrows; if
+ * the node budget runs out, the best result from the previous completed depth
+ * is used.
  */
-export function chooseAiMove(state: GameState): Move {
+export function chooseAutomaMove(state: GameState): Move {
   if (state.status !== "active") {
     throw new Error("The game is not active");
   }
-  if (state.turn !== AI_PLAYER) {
-    throw new Error("It is not the AI's turn");
+  if (state.turn !== AUTOMA_PLAYER) {
+    throw new Error("It is not the Automa's turn");
   }
 
   const moves = legalMoves(state);
   if (moves.length === 0) {
-    throw new Error("The AI has no legal move");
+    throw new Error("The Automa has no legal move");
   }
 
   // Always take an immediate win.
   for (const move of moves) {
     const next = applyMove(state, move);
-    if (next.status === "won" && next.turn === AI_PLAYER) {
+    if (next.status === "won" && next.turn === AUTOMA_PLAYER) {
       return move;
     }
   }
