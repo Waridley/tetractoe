@@ -35,6 +35,7 @@ import { generateDisplayName } from "./displayNames";
 import { recordGames } from "./stats";
 import { HomeScreen } from "./components/HomeScreen";
 import { ContactScreen } from "./components/ContactScreen";
+import { AIGameScreen } from "./components/AIGameScreen";
 import { LocalGameScreen } from "./components/LocalGameScreen";
 import { RemoteGameScreen } from "./components/RemoteGameScreen";
 import { JoinScreen } from "./components/JoinScreen";
@@ -50,6 +51,7 @@ import type { DisplaySettings, Theme } from "./types";
 type Screen =
   | { type: "home" }
   | { type: "practice" }
+  | { type: "ai" }
   | { type: "rules" }
   | { type: "stats" }
   | { type: "tutorial" }
@@ -149,7 +151,7 @@ function loadSettings(): DisplaySettings {
 interface LocationRoute {
   invite: Invite | null;
   gameId: string | null;
-  screen: "practice" | "rules" | "stats" | "tutorial" | "contact" | null;
+  screen: "practice" | "ai" | "rules" | "stats" | "tutorial" | "contact" | null;
   contactPeer: string | null;
 }
 
@@ -158,6 +160,7 @@ function readLocationRoute(): LocationRoute {
   const screenValue = params.get("screen");
   const screen =
     screenValue === "practice" ||
+    screenValue === "ai" ||
     screenValue === "rules" ||
     screenValue === "stats" ||
     screenValue === "tutorial" ||
@@ -182,6 +185,7 @@ function urlForScreen(screen: Screen): string {
   const url = new URL(baseUrl());
   switch (screen.type) {
     case "practice":
+    case "ai":
     case "rules":
     case "stats":
     case "tutorial":
@@ -1112,6 +1116,7 @@ export default function App() {
             onOpenGame={(gameId, peerName) => navigate({ type: "game", gameId, peerName })}
             onCreateGame={(contact) => void createGameWith(contact)}
             onPractice={() => navigate({ type: "practice" })}
+            onPracticeAI={() => navigate({ type: "ai" })}
             onRulesOverview={() => navigate({ type: "rules" })}
             onStats={() => navigate({ type: "stats" })}
             onTutorial={() => navigate({ type: "tutorial" })}
@@ -1141,6 +1146,15 @@ export default function App() {
 
       {screen.type === "practice" && (
         <LocalGameScreen
+          viewMode={settings.viewMode}
+          theme={settings.theme}
+          showLabels={settings.showLabels}
+          onBack={goBack}
+        />
+      )}
+
+      {screen.type === "ai" && (
+        <AIGameScreen
           viewMode={settings.viewMode}
           theme={settings.theme}
           showLabels={settings.showLabels}

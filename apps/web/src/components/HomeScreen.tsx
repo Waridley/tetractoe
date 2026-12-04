@@ -52,6 +52,7 @@ interface HomeScreenProps {
   onOpenGame: (gameId: string, peerName: string) => void;
   onCreateGame: (contact: Contact) => void;
   onPractice: () => void;
+  onPracticeAI: () => void;
   onRulesOverview: () => void;
   onStats: () => void;
   onTutorial: () => void;
@@ -75,6 +76,7 @@ export function HomeScreen({
   onOpenGame,
   onCreateGame,
   onPractice,
+  onPracticeAI,
   onRulesOverview,
   onStats,
   onTutorial,
@@ -821,6 +823,16 @@ export function HomeScreen({
             Start tutorial
           </button>
         </div>
+      </section>
+
+      <section aria-labelledby="ai-practice-heading">
+        <h2 id="ai-practice-heading">Practice vs. AI</h2>
+        <p className="muted">
+          Play against the computer. You move first, and the AI replies automatically.
+        </p>
+        <button type="button" onClick={onPracticeAI}>
+          Play against AI
+        </button>
       </section>
 
       <section aria-labelledby="practice-heading">

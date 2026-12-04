@@ -1947,6 +1947,58 @@ test("home and practice have no WCAG violations", async ({ page }) => {
   expect(await runAxe(page)).toEqual([]);
 });
 
+test("practice against AI is a separate mode and the AI replies automatically", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+
+  await openPage(page, "/");
+  const aiHeading = page.getByRole("heading", { name: "Practice vs. AI" });
+  await expect(aiHeading).toBeVisible();
+  await expect(page.getByRole("button", { name: "Play against AI" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Play against AI" }).click();
+  await expect(page.getByRole("heading", { name: "Practice vs. AI" })).toBeVisible();
+  expect(await page.evaluate(() => window.location.search)).toBe("?screen=ai");
+  await expectAbove(page.getByRole("button", { name: "Back" }), aiHeading);
+  await expect(page.getByRole("button", { name: "New game" })).toBeVisible();
+  await expect(
+    page.getByText("You play first. Select an opening piece to hand to the AI."),
+  ).toBeVisible();
+  expect(await runAxe(page)).toEqual([]);
+
+  // The human opens by handing the AI a piece. The AI then places it and
+  // hands one back without any additional user action.
+  await page.getByRole("button", { name: "Select Light Big Round Hollow" }).click();
+  await page.getByRole("button", { name: "↑Send: Light Big Round Hollow" }).click();
+
+  await expect
+    .poll(async () => (await page.locator(".status").textContent()) ?? "", {
+      timeout: 15_000,
+    })
+    .toContain("Your turn");
+  await expect(page.locator(".status")).toContainText("Place the piece the AI handed you");
+  await expect(
+    page.getByRole("button", { name: /, Light Big Round Hollow$/ }),
+  ).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Used Light Big Round Hollow" })).toBeDisabled();
+  await expect(page.locator(".tray .piece-button")).toHaveCount(16);
+  await expect(page.locator(".muted").filter({ hasText: "The AI placed" })).toContainText(
+    "The AI placed Light Big Round Hollow",
+  );
+  expect(await runAxe(page)).toEqual([]);
+
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Practice vs. AI" })).toBeVisible();
+  expect(await page.evaluate(() => window.location.search)).toBe("?screen=ai");
+
+  await page.getByRole("button", { name: "Back" }).click();
+  await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
+
+  expect(errors).toEqual([]);
+});
+
 test("browser back from a match returns to the main menu", async ({ page }) => {
   await openPage(page, "/");
   await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
