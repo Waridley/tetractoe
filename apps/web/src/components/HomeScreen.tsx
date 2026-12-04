@@ -694,7 +694,7 @@ export function HomeScreen({
           Your results and move counts are saved with your player.
         </p>
         <button type="button" onClick={onStats}>
-          Open stats
+          Stats
         </button>
       </section>
 
@@ -817,13 +817,13 @@ export function HomeScreen({
         </p>
         <div className="toolbar">
           <button type="button" onClick={onRulesOverview}>
-            Open rules overview
+            Rules
           </button>
           <button type="button" onClick={onTutorial}>
-            Start tutorial
+            Tutorial
           </button>
           <button type="button" onClick={onPracticeAutoma}>
-            Play against Automa
+            Vs. Automa
           </button>
         </div>
       </section>
@@ -834,7 +834,7 @@ export function HomeScreen({
           Play by passing the device back and forth, or practice solo.
         </p>
         <button type="button" onClick={onPractice}>
-          Start offline game
+          Play
         </button>
       </section>
 
