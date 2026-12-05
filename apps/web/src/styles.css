@@ -608,6 +608,12 @@ p {
   font-size: 0.8rem;
 }
 
+.card-empty {
+  min-height: 4.25rem;
+  display: flex;
+  align-items: center;
+}
+
 .stats-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
@@ -616,6 +622,7 @@ p {
 }
 
 .stats-grid > div {
+  min-height: 5.5rem;
   padding: 0.65rem 0.8rem;
   border: 2px solid var(--border);
   border-radius: 0.6rem;

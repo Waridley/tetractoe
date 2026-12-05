@@ -1169,7 +1169,6 @@ export default function App() {
           key={screen.contact.pubkey}
           identity={identity}
           contact={screen.contact}
-          offline={offline}
           relayReady={sessionReady && !offline}
           gamesVersion={gamesVersion}
           onBack={goBack}
@@ -1211,7 +1210,6 @@ export default function App() {
       {screen.type === "stats" && (
         <StatsScreen
           identity={identity}
-          offline={offline}
           relayReady={sessionReady && !offline}
           onBack={goBack}
           onRelayUnavailable={markRelayUnavailable}

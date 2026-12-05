@@ -33,12 +33,13 @@ import {
 } from "../stats";
 import { ContactActionDialog, type ContactActionKind } from "./ContactActionDialog";
 import { StatValue } from "./StatValue";
-import { Throbber } from "./Throbber";
+import { ScreenStatus } from "./ScreenStatus";
+import { FeedbackSlot } from "./FeedbackSlot";
+import { CardSkeleton } from "./LoadingSkeleton";
 
 interface ContactScreenProps {
   identity: StoredIdentity;
   contact: Contact;
-  offline: boolean;
   relayReady: boolean;
   gamesVersion: number;
   onBack: () => void;
@@ -78,7 +79,6 @@ function downloadJson(text: string, fileName: string): void {
 export function ContactScreen({
   identity,
   contact,
-  offline,
   relayReady,
   gamesVersion,
   onBack,
@@ -422,18 +422,21 @@ export function ContactScreen({
           Contact details are saved here. Games with your contacts stay between the two of you.
         </p>
 
-        {offline && (
-          <p className="notice" role="status">
-            You're offline. Showing saved game information.
-          </p>
-        )}
+        <ScreenStatus
+          indicator={loadingGames || showRefresh ? "spinner" : relayReady ? "check" : "none"}
+          text={
+            loadingGames
+              ? "Loading games…"
+              : showRefresh
+                ? "Refreshing game status…"
+                : relayReady
+                  ? "Games with this contact are up to date."
+                  : ""
+          }
+        />
       </section>
 
-      {error && (
-        <p className="alert" role="alert">
-          {error}
-        </p>
-      )}
+      <FeedbackSlot error={error} />
 
       <section aria-labelledby="contact-stats-heading">
         <h2 id="contact-stats-heading">Statistics</h2>
@@ -491,22 +494,13 @@ export function ContactScreen({
           The file sent to {contact.name} can only be opened by them. The shared file can be
           read by anyone who receives it.
         </p>
-        {shareStatus && (
-          <p role="status" aria-live="polite">
-            {shareStatus}
-          </p>
-        )}
-        {shareError && (
-          <p className="alert" role="alert">
-            {shareError}
-          </p>
-        )}
+        <FeedbackSlot error={shareError} message={shareStatus} className="inline-feedback" />
       </section>
 
       <section aria-labelledby="contact-active-heading">
         <h2 id="contact-active-heading">Active game</h2>
         {loadingGames ? (
-          <Throbber label="Loading games…" />
+          <CardSkeleton />
         ) : activeGame ? (
           <ul className="card-list">
             <li>
@@ -524,9 +518,8 @@ export function ContactScreen({
             </li>
           </ul>
         ) : (
-          <p>No active game with {contact.name}.</p>
+          <p className="card-empty">No active game with {contact.name}.</p>
         )}
-        {showRefresh && <Throbber label="Refreshing game status…" />}
       </section>
 
       <section aria-labelledby="contact-log-heading">

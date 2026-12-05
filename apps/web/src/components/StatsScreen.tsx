@@ -9,11 +9,12 @@ import {
   type PlayerStats,
 } from "../stats";
 import { StatValue } from "./StatValue";
-import { Throbber } from "./Throbber";
+import { ScreenStatus } from "./ScreenStatus";
+import { FeedbackSlot } from "./FeedbackSlot";
+import { StatsSkeleton } from "./LoadingSkeleton";
 
 interface StatsScreenProps {
   identity: StoredIdentity;
-  offline: boolean;
   relayReady: boolean;
   onBack: () => void;
   onRelayUnavailable: () => void;
@@ -31,7 +32,6 @@ function statsInputsForGames(games: CachedGame[]): GameStatsInput[] {
 
 export function StatsScreen({
   identity,
-  offline,
   relayReady,
   onBack,
   onRelayUnavailable,
@@ -137,20 +137,22 @@ export function StatsScreen({
           Your results and move counts are saved with your player.
         </p>
 
-        {offline && (
-          <p className="notice" role="status">
-            You're offline. Showing saved statistics.
-          </p>
-        )}
-
-        {error && (
-          <p className="alert" role="alert">
-            {error}
-          </p>
-        )}
+        <FeedbackSlot error={error} />
+        <ScreenStatus
+          indicator={loading || refreshing ? "spinner" : relayReady ? "check" : "none"}
+          text={
+            loading
+              ? "Loading statistics…"
+              : refreshing
+                ? "Updating statistics from saved games…"
+                : relayReady
+                  ? "Statistics are up to date."
+                  : ""
+          }
+        />
 
         {loading ? (
-          <Throbber label="Loading statistics…" />
+          <StatsSkeleton />
         ) : (
           <dl className="stats-grid">
             <StatValue label="Completed games" value={stats?.completedGames ?? 0} />
@@ -159,8 +161,6 @@ export function StatsScreen({
             <StatValue label="Draws" value={stats?.draws ?? 0} />
           </dl>
         )}
-
-        {refreshing && <Throbber label="Updating statistics from saved games…" />}
       </section>
     </div>
   );
