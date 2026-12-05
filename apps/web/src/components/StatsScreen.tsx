@@ -26,6 +26,7 @@ function statsInputsForGames(games: CachedGame[]): GameStatsInput[] {
     peer: game.peer,
     myIndex: game.myIndex,
     state: game.state,
+    ...(game.history ? { history: game.history } : {}),
     savedAt: game.meta.updatedAt,
   }));
 }
@@ -72,6 +73,8 @@ export function StatsScreen({
 
       try {
         const metas = await getGames();
+        const cached = await loadCachedGames(identity.publicKeyId);
+        const cachedById = new Map(cached.map((game) => [game.meta.id, game]));
         const entries: GameStatsInput[] = [];
 
         await Promise.all(
@@ -79,7 +82,12 @@ export function StatsScreen({
             try {
               const detail = await getGame(meta.id);
               const peer = peerPubkeyFor(detail.game, identity.publicKeyId);
-              const loaded = await loadGameState(detail, identity, peer);
+              const loaded = await loadGameState(
+                detail,
+                identity,
+                peer,
+                cachedById.get(meta.id)?.history,
+              );
               entries.push({
                 gameId: detail.game.id,
                 peer,

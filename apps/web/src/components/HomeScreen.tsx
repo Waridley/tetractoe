@@ -28,6 +28,7 @@ import {
   type StoredIdentity,
 } from "../storage";
 import { compareGamesByEndedDesc, gameStatus, isActiveGame } from "../gameSummary";
+import { mergeHistory } from "../history";
 import { syncAcknowledgedReviews } from "../reviewSync";
 import { recordGames, type GameStatsInput } from "../stats";
 import { peerDigestsFromGames, repairPeerStatsFromDigests } from "../statsRepair";
@@ -155,7 +156,9 @@ export function HomeScreen({
           try {
             const detail = await getGame(meta.id);
             const peer = peerPubkeyFor(meta, identity.publicKeyId);
-            const { state, history } = await loadGameState(detail, identity, peer);
+            const loaded = await loadGameState(detail, identity, peer, cached?.history);
+            const { state } = loaded;
+            const history = mergeHistory(cached?.history, loaded.history, state);
             if (state.status !== "active" && !detail.game.closedAt) {
               void markGameOver(meta.id).catch(() => {});
             }
@@ -250,6 +253,7 @@ export function HomeScreen({
       const namedGames: CachedGame[] = merged.map((game) => ({
         meta: game.meta,
         state: game.state,
+        ...(game.history ? { history: game.history } : {}),
         myIndex: game.myIndex,
         peer: game.peer,
         peerName: canonicalNames.get(game.peer) ?? game.peerName,

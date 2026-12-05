@@ -10,6 +10,7 @@ import {
   playerIndexFor,
 } from "../game";
 import { compareGamesByEndedDesc, gameResult, isActiveGame } from "../gameSummary";
+import { mergeHistory } from "../history";
 import { syncAcknowledgedReviews } from "../reviewSync";
 import {
   buildContactSharePayload,
@@ -61,6 +62,7 @@ function statsInputsForGames(games: CachedGame[]): GameStatsInput[] {
     peer: game.peer,
     myIndex: game.myIndex,
     state: game.state,
+    ...(game.history ? { history: game.history } : {}),
     savedAt: game.meta.updatedAt,
   }));
 }
@@ -153,11 +155,20 @@ export function ContactScreen({
         metas.map(async (meta) => {
           try {
             const detail = await getGame(meta.id);
-            const loaded = await loadGameState(detail, identity, contact.pubkey);
+            const loaded = await loadGameState(
+              detail,
+              identity,
+              contact.pubkey,
+              cachedById.get(meta.id)?.history,
+            );
+            const history =
+              mergeHistory(cachedById.get(meta.id)?.history, loaded.history, loaded.state) ??
+              loaded.history;
             return {
               summary: {
                 meta: detail.game,
                 state: loaded.state,
+                history,
                 myIndex: playerIndexFor(detail.game, identity.publicKeyId),
                 peer: contact.pubkey,
                 peerName: contact.name,
@@ -167,7 +178,7 @@ export function ContactScreen({
                   meta.reviewedAt ??
                   null,
               } as CachedGame,
-              history: loaded.history as GameState[],
+              history,
             };
           } catch {
             return null;

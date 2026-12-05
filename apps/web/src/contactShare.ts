@@ -6,8 +6,9 @@ import {
   type ContactShareEnvelope,
 } from "@tetractoe/crypto";
 import { ATTRIBUTES } from "@tetractoe/rules";
-import { parseGameMeta, parseGameState } from "./backup";
+import { parseCachedHistory, parseGameMeta, parseGameState } from "./backup";
 import { peerPubkeyFor, playerIndexFor } from "./game";
+import { mergeHistory } from "./history";
 import {
   normalizeStatsTimestamp,
   recordGames,
@@ -252,6 +253,7 @@ async function parseContactSharePayload(value: unknown): Promise<ContactSharePay
     if (!meta || !state) {
       continue;
     }
+    const history = parseCachedHistory(raw.history, state);
 
     const isSenderPlayer =
       meta.playerA === sender.publicKeyId || meta.playerB === sender.publicKeyId;
@@ -266,13 +268,15 @@ async function parseContactSharePayload(value: unknown): Promise<ContactSharePay
 
     const myIndex = playerIndexFor(meta, sender.publicKeyId);
     const existing = gamesById.get(meta.id);
-    if (existing && existing.state.seq >= state.seq) {
+    if (existing && existing.state.seq > state.seq) {
       continue;
     }
 
+    const mergedHistory = mergeHistory(existing?.history, history, state);
     gamesById.set(meta.id, {
       meta,
       state,
+      ...(mergedHistory ? { history: mergedHistory } : {}),
       myIndex,
       peer: contact.publicKeyId,
       peerName: contact.displayName,
@@ -457,6 +461,7 @@ export async function applyContactShare(
   const existingGames = await loadCachedGames(identity.publicKeyId);
   const byId = new Map(existingGames.map((game) => [game.meta.id, game]));
   let importedGames = 0;
+  let gamesChanged = false;
 
   for (const source of payload.games) {
     const meta = source.meta;
@@ -468,13 +473,25 @@ export async function applyContactShare(
     }
 
     const local = byId.get(meta.id);
-    if (local && local.state.seq >= source.state.seq) {
+    if (local && local.state.seq === source.state.seq) {
+      // An equally current local copy can still gain history it was missing,
+      // for example when this device restored only the final state.
+      const history = mergeHistory(local.history, source.history, source.state);
+      if (history && history !== local.history) {
+        byId.set(meta.id, { ...local, history });
+        gamesChanged = true;
+      }
+      continue;
+    }
+    if (local && local.state.seq > source.state.seq) {
       continue;
     }
 
+    const history = mergeHistory(local?.history, source.history, source.state);
     byId.set(meta.id, {
       meta,
       state: source.state,
+      ...(history ? { history } : {}),
       myIndex: playerIndexFor(meta, identity.publicKeyId),
       peer: peerPubkeyFor(meta, identity.publicKeyId),
       peerName: payload.sender.displayName,
@@ -483,9 +500,10 @@ export async function applyContactShare(
         source.resultAcknowledgedAt ?? meta.reviewedAt ?? null,
     });
     importedGames += 1;
+    gamesChanged = true;
   }
 
-  if (importedGames > 0) {
+  if (gamesChanged) {
     await saveCachedGames(identity.publicKeyId, [...byId.values()]);
   }
 
@@ -535,15 +553,23 @@ export async function applyContactShare(
   }
 
   // Games without an exported statistics record still get a local
-  // approximation from their final state.
-  if (importedGames > 0) {
-    const entries = payload.games.map((game) => ({
-      gameId: game.meta.id,
-      peer: payload.sender.publicKeyId,
-      myIndex: playerIndexFor(game.meta, identity.publicKeyId),
-      state: game.state,
-      savedAt: game.meta.updatedAt,
-    }));
+  // approximation from their final state, upgraded to exact when the shared
+  // move history is complete.
+  if (gamesChanged) {
+    const entries = payload.games.flatMap((game) => {
+      const local = byId.get(game.meta.id);
+      if (!local) {
+        return [];
+      }
+      return [{
+        gameId: local.meta.id,
+        peer: payload.sender.publicKeyId,
+        myIndex: playerIndexFor(local.meta, identity.publicKeyId),
+        state: local.state,
+        ...(local.history ? { history: local.history } : {}),
+        savedAt: local.meta.updatedAt,
+      }];
+    });
     await recordGames(identity.publicKeyId, entries);
   }
 

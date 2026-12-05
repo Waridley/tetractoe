@@ -19,6 +19,7 @@ The repository directory is named `quarto`, but the product name is **Tetractoe*
 - End-to-end encrypted game state; the relay cannot read the board.
 - Contact book stored locally for rematches.
 - Active, review, and archived game lists cached locally so they survive reloads and relay outages; closed games are removed from the relay after a configurable retention window.
+- Every move is kept in the local game history. Histories are never posted to the relay, but they ride along in contact exports, shares, and identity backups so exact statistics and review survive a new device or a relay purge.
 - Identity backup download and file restore, including contacts and device-only archived games, so the same identity can be used from multiple devices. Active games and relay-retained archived games sync from the relay; device-only archives are copied in the backup and ignored by the relay if absent.
 - First-run onboarding: choose a display name, accept or regenerate a human-readable generated name, or import an existing identity backup file. Display names can be edited later from the header; contact details show the full player ID, and a short suffix of it disambiguates contacts that share a display name.
 - Contact game history export: from a contact's details, send a signed, pairwise-encrypted history that only that contact can import, or use the share action to export a plain file for anyone. Imported histories add missing games and overwrite local statistics for the shared games with newer timestamped records; game logs are never shared automatically.

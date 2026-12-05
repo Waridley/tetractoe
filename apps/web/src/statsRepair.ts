@@ -1,7 +1,14 @@
 import { getGame } from "./api";
 import { loadGameState, playerIndexFor } from "./game";
+import { isCompleteHistory } from "./history";
 import { peerStatsDigest, recordGames } from "./stats";
-import { loadCachedGames, loadStatsStore, type CachedGame, type StoredIdentity } from "./storage";
+import {
+  loadCachedGames,
+  loadStatsStore,
+  saveCachedGame,
+  type CachedGame,
+  type StoredIdentity,
+} from "./storage";
 
 /**
  * Guards against overlapping repairs while the game list polls, and remembers
@@ -55,17 +62,34 @@ async function repairPeerStats(identity: StoredIdentity, peer: string): Promise<
   let repaired = 0;
   for (const game of candidates) {
     try {
+      if (isCompleteHistory(game.history, game.state)) {
+        await recordGames(owner, [
+          {
+            gameId: game.meta.id,
+            peer,
+            myIndex: playerIndexFor(game.meta, owner),
+            state: game.state,
+            history: game.history,
+            savedAt: game.meta.updatedAt,
+          },
+        ]);
+        repaired += 1;
+        continue;
+      }
+
       const detail = await getGame(game.meta.id);
-      const loaded = await loadGameState(detail, identity, peer);
+      const loaded = await loadGameState(detail, identity, peer, game.history);
       const { history } = loaded;
-      const complete =
-        history.length > 0 &&
-        history[0].seq === 0 &&
-        history[history.length - 1].seq === loaded.state.seq;
-      if (!complete) {
+      if (!isCompleteHistory(history, loaded.state)) {
         unrepairableGames.add(game.meta.id);
         continue;
       }
+      await saveCachedGame(owner, {
+        ...game,
+        meta: detail.game,
+        state: loaded.state,
+        history,
+      });
       await recordGames(owner, [
         {
           gameId: game.meta.id,

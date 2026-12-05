@@ -36,6 +36,7 @@ import {
   type Contact,
   type StoredIdentity,
 } from "../storage";
+import { mergeHistory } from "../history";
 import { recordGames } from "../stats";
 import { repairPeerStatsFromDigests } from "../statsRepair";
 import { GameView } from "./GameView";
@@ -138,6 +139,7 @@ export function RemoteGameScreen({
     peer: string,
     name: string,
     fingerprint: string | null,
+    history?: GameState[] | null,
     acknowledgedAt?: string | null,
   ): Promise<void> {
     if (deletingRef.current) {
@@ -147,9 +149,11 @@ export function RemoteGameScreen({
     }
     const peerFingerprint =
       fingerprint ?? (await fingerprintFromJwk(JSON.parse(peer) as JsonWebKey));
+    const nextHistory = history === null ? undefined : history ?? cachedGameRef.current?.history;
     const summary: CachedGame = {
       meta: gameMeta,
       state: nextState,
+      ...(nextHistory ? { history: nextHistory } : {}),
       myIndex: playerIndexFor(gameMeta, identity.publicKeyId),
       peer,
       peerName: name,
@@ -204,7 +208,7 @@ export function RemoteGameScreen({
     try {
       const detail = await getGame(gameId);
       const peer = peerPubkeyFor(detail.game, identity.publicKeyId);
-      const loaded = await loadGameState(detail, identity, peer);
+      const loaded = await loadGameState(detail, identity, peer, cachedGameRef.current?.history);
       if (loaded.state.status !== "active" && !detail.game.closedAt) {
         void markGameOver(detail.game.id).catch(() => {});
       }
@@ -248,12 +252,20 @@ export function RemoteGameScreen({
       setPeerFingerprint(fingerprint);
       setState(loaded.state);
       setLatestEnvelope(loaded.latestEnvelope);
-      historyRef.current = loaded.history[0]?.seq === 0 ? loaded.history : null;
+      historyRef.current =
+        mergeHistory(cachedGameRef.current?.history, loaded.history, loaded.state) ?? null;
       setPendingPlacement(null);
       setSelectedPiece(null);
       setError(null);
       await refreshOffers();
-      await persistGame(detail.game, loaded.state, peer, remoteName, fingerprint);
+      await persistGame(
+        detail.game,
+        loaded.state,
+        peer,
+        remoteName,
+        fingerprint,
+        historyRef.current,
+      );
 
       try {
         await recordGames(identity.publicKeyId, [
@@ -475,8 +487,6 @@ export function RemoteGameScreen({
       setMessage(notice);
       markOfferAcceptedByMove();
       maybeOfferMoveNotifications();
-      await persistGame(game, next, peerPubkey, peerDisplayName, peerFingerprint);
-
       if (
         historyRef.current &&
         historyRef.current[historyRef.current.length - 1]?.seq === state.seq
@@ -485,6 +495,15 @@ export function RemoteGameScreen({
       } else {
         historyRef.current = null;
       }
+      await persistGame(
+        game,
+        next,
+        peerPubkey,
+        peerDisplayName,
+        peerFingerprint,
+        historyRef.current,
+      );
+
       try {
         await recordGames(identity.publicKeyId, [
           {
@@ -546,8 +565,6 @@ export function RemoteGameScreen({
       setPendingPlacement(null);
       setSelectedPiece(null);
       setMessage(notice);
-      await persistGame(game, next, peerPubkey, peerDisplayName, peerFingerprint);
-
       if (
         historyRef.current &&
         historyRef.current[historyRef.current.length - 1]?.seq === state.seq
@@ -556,6 +573,15 @@ export function RemoteGameScreen({
       } else {
         historyRef.current = null;
       }
+      await persistGame(
+        game,
+        next,
+        peerPubkey,
+        peerDisplayName,
+        peerFingerprint,
+        historyRef.current,
+      );
+
       try {
         await recordGames(identity.publicKeyId, [
           {
@@ -615,6 +641,7 @@ export function RemoteGameScreen({
         peerPubkey,
         peerDisplayName,
         peerFingerprint,
+        historyRef.current,
         new Date().toISOString(),
       );
       // Reviewing and closing are best-effort background writes. The player
@@ -693,6 +720,7 @@ export function RemoteGameScreen({
         peerPubkey,
         peerDisplayName,
         peerFingerprint,
+        historyRef.current,
         new Date().toISOString(),
       );
       void markGameReviewed(game.id).catch(() => {});
@@ -726,6 +754,7 @@ export function RemoteGameScreen({
         peerPubkey,
         peerDisplayName,
         peerFingerprint,
+        historyRef.current,
         new Date().toISOString(),
       );
       void markGameReviewed(game.id).catch(() => {});

@@ -25,6 +25,7 @@ import {
   type MoveEnvelope,
 } from "@tetractoe/crypto";
 import { postProfile, type GameDetail, type GameMeta, type ProfileEnvelope } from "./api";
+import { normalizeHistory } from "./history";
 import { peerStatsDigest } from "./stats";
 import type { StoredIdentity } from "./storage";
 
@@ -104,6 +105,7 @@ export async function loadGameState(
   detail: GameDetail,
   identity: StoredIdentity,
   peerPubkey: string,
+  localHistory?: GameState[],
 ): Promise<{
   state: GameState;
   latestEnvelope: MoveEnvelope | null;
@@ -119,19 +121,36 @@ export async function loadGameState(
   const peerJwk = JSON.parse(peerPubkey) as JsonWebKey;
   const decrypt = await gameDecryptor(game, identity, peerJwk);
 
-  let previous = createInitialState();
-  const history: GameState[] = [previous];
-  let previousHash = game.genesisHash;
+  const firstMove = detail.moves[0];
+  const statesBySeq = new Map((localHistory ?? []).map((state) => [state.seq, state]));
+  const savedPrevious =
+    firstMove.seq === 1 ? createInitialState() : statesBySeq.get(firstMove.seq - 1) ?? null;
+
+  let previous: GameState | null = savedPrevious;
+  let history: GameState[];
+  if (savedPrevious) {
+    const prefix = (localHistory ?? []).filter((state) => state.seq <= savedPrevious.seq);
+    history = normalizeHistory(prefix, savedPrevious) ?? [savedPrevious];
+  } else {
+    history = [];
+  }
+
+  // A full response starts at the genesis hash. When the relay returns only
+  // the newest snapshots, the local prefix supplies the previous state but not
+  // its envelope hash, so that one link is trusted until the next move.
+  let previousHash: string | null = firstMove.seq === 1 ? game.genesisHash : null;
 
   for (const move of detail.moves) {
     if (move.gameId !== game.id) {
       throw new Error("Move belongs to a different game");
     }
-    if (move.seq !== previous.seq + 1) {
-      throw new Error("Move sequence is out of order");
-    }
-    if (move.prevHash !== previousHash) {
-      throw new Error("Move hash chain is broken");
+    if (previous) {
+      if (move.seq !== previous.seq + 1) {
+        throw new Error("Move sequence is out of order");
+      }
+      if (previousHash !== null && move.prevHash !== previousHash) {
+        throw new Error("Move hash chain is broken");
+      }
     }
 
     const actorJwk = JSON.parse(move.actorPubkey) as JsonWebKey;
@@ -146,8 +165,12 @@ export async function loadGameState(
     )) as GameState;
     const decrypted: GameState = { ...decryptedRaw, forfeitBy: decryptedRaw.forfeitBy ?? null };
 
-    if (!validateTransition(previous, decrypted)) {
-      throw new Error("Move is not a valid transition");
+    if (previous) {
+      if (!validateTransition(previous, decrypted)) {
+        throw new Error("Move is not a valid transition");
+      }
+    } else if (decrypted.seq !== move.seq) {
+      throw new Error("Move state does not match its sequence");
     }
 
     previous = decrypted;
@@ -155,10 +178,11 @@ export async function loadGameState(
     previousHash = await hashEnvelope(move);
   }
 
+  const state = previous as GameState;
   return {
-    state: previous,
+    state,
     latestEnvelope: detail.moves[detail.moves.length - 1],
-    history,
+    history: normalizeHistory(history, state) ?? [state],
   };
 }
 

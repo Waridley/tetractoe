@@ -42,7 +42,7 @@ export async function restoreClosedGames(
     try {
       const detail = await getGame(meta.id);
       const peer = peerPubkeyFor(meta, owner);
-      const { state } = await loadGameState(detail, identity, peer);
+      const { state, history } = await loadGameState(detail, identity, peer);
       const myIndex = playerIndexFor(meta, owner);
       const fingerprint = await fingerprintFromJwk(JSON.parse(peer) as JsonWebKey);
       const contact = contacts.find((item) => item.pubkey === peer);
@@ -56,6 +56,7 @@ export async function restoreClosedGames(
       const summary: CachedGame = {
         meta: detail.game,
         state,
+        history,
         myIndex,
         peer,
         peerName: remoteName ?? contact?.name ?? fallbackDisplayName(fingerprint),

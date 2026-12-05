@@ -237,9 +237,10 @@ The server does not inspect plaintext, validate moves, or determine winners.
 
 ### Client sync
 
-- Fetch latest encrypted state.
+- Fetch the newest encrypted snapshots; older move snapshots are not retained by the relay.
+- Append every decrypted state to the device’s local game history.
 - Decrypt with the derived game key.
-- Validate signatures and hash chain.
+- Validate signatures and hash chain; use the local history as the previous state when the relay returns only the newest snapshot.
 - Validate rules against the previous state.
 - Render.
 - On move: encrypt new state, sign, post with expected sequence.
@@ -317,6 +318,8 @@ CREATE TABLE moves (
 
 No plaintext board, pieces, turn, or result is stored.
 
+The `moves` table is a sync buffer, not the game log. The relay keeps the two newest encrypted snapshots for each game so a client can validate the latest transition, and drops older snapshots after every move. The complete move history lives in each client’s local game cache and travels only in exports, shares, and identity backups.
+
 ## 10. Client architecture
 
 ### Main screens
@@ -335,7 +338,8 @@ No plaintext board, pieces, turn, or result is stored.
 - Local UI state: React.
 - Server state: TanStack Query or a small custom cache.
 - Contact book and private key: IndexedDB.
-- Game state: decrypted locally, held in memory; encrypted snapshots come from the server.
+- Game state: decrypted locally; the current state and every locally observed move are kept in IndexedDB so review, statistics, exports, and backups do not depend on the relay retaining old moves.
+- Move history is device-only data. It is never uploaded to the relay, but travels in contact exports, shares, and identity backups.
 
 ### Rendering
 

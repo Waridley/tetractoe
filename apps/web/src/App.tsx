@@ -31,6 +31,7 @@ import { backupFileName, createBackupPayload, parseBackup } from "./backup";
 import { applyContactShare, readContactShareFile } from "./contactShare";
 import { publishProfile, peerPubkeyFor } from "./game";
 import { restoreClosedGames } from "./restoreGames";
+import { mergeHistory } from "./history";
 import { generateDisplayName } from "./displayNames";
 import { recordGames } from "./stats";
 import { HomeScreen } from "./components/HomeScreen";
@@ -246,9 +247,13 @@ async function restoreIdentityFromBackup(input: string): Promise<RestoreOutcome>
     const byId = new Map<string, CachedGame>(existing.map((game) => [game.meta.id, game]));
     for (const game of parsed.games) {
       const local = byId.get(game.meta.id);
-      if (!local || game.state.seq > local.state.seq) {
-        byId.set(game.meta.id, game);
-        importedGames += 1;
+      const history = mergeHistory(local?.history, game.history, game.state);
+      if (!local || game.state.seq >= local.state.seq) {
+        const historyChanged = history !== undefined && history !== local?.history;
+        if (!local || game.state.seq > local.state.seq || historyChanged) {
+          byId.set(game.meta.id, history ? { ...game, history } : game);
+          importedGames += 1;
+        }
       }
     }
     const restoredGames = [...byId.values()];
@@ -277,6 +282,7 @@ function statsInputsForGames(games: CachedGame[]) {
     peer: game.peer,
     myIndex: game.myIndex,
     state: game.state,
+    ...(game.history ? { history: game.history } : {}),
     savedAt: game.meta.updatedAt,
   }));
 }

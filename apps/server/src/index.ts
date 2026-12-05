@@ -102,6 +102,22 @@ function purgeClosedGames(): void {
   db.prepare("DELETE FROM games WHERE closed_at IS NOT NULL AND closed_at <= ?").run(cutoff);
 }
 
+/**
+ * Clients keep the full move log locally and only need the newest snapshot to
+ * sync. Retain the last two encrypted states so a client can still validate a
+ * move when it missed the previous fetch, and drop everything older to keep
+ * relay storage bounded by the number of games rather than moves played.
+ */
+function pruneMoveHistory(): void {
+  const games = db
+    .prepare("SELECT game_id, MAX(seq) AS latest FROM moves GROUP BY game_id")
+    .all() as unknown as Array<{ game_id: string; latest: number }>;
+  const prune = db.prepare("DELETE FROM moves WHERE game_id = ? AND seq < ?");
+  for (const game of games) {
+    prune.run(game.game_id, Math.max(1, game.latest - 1));
+  }
+}
+
 function purgeExpiredRestrictions(): void {
   db.prepare("DELETE FROM match_restrictions WHERE expires_at IS NOT NULL AND expires_at <= ?").run(
     new Date().toISOString(),
@@ -156,6 +172,7 @@ function matchBlockedReply(
 
 purgeClosedGames();
 purgeExpiredRestrictions();
+pruneMoveHistory();
 
 const cleanupTimer = setInterval(() => {
   const now = Date.now();
@@ -172,6 +189,7 @@ const cleanupTimer = setInterval(() => {
   db.prepare("DELETE FROM sessions WHERE expires <= ?").run(now);
   purgeClosedGames();
   purgeExpiredRestrictions();
+  pruneMoveHistory();
 }, 60 * 60 * 1000);
 cleanupTimer.unref();
 
@@ -599,8 +617,14 @@ app.get("/api/games/:id", async (request, reply) => {
     return reply.code(403).send({ error: "not a participant" });
   }
 
+  // The client keeps the full log; the relay only returns the newest snapshots
+  // needed to sync and validate the latest transition.
   const moves = db
-    .prepare("SELECT * FROM moves WHERE game_id = ? ORDER BY seq ASC")
+    .prepare(
+      `SELECT * FROM (
+         SELECT * FROM moves WHERE game_id = ? ORDER BY seq DESC LIMIT 2
+       ) ORDER BY seq ASC`,
+    )
     .all(params.id) as unknown as MoveRow[];
   const profiles = db
     .prepare("SELECT * FROM game_profiles WHERE game_id = ? ORDER BY actor_pubkey ASC")
@@ -1150,6 +1174,12 @@ app.post("/api/games/:id/moves", async (request, reply) => {
       hash,
       now,
       params.id,
+    );
+
+    // Keep the newest two snapshots; the move log itself lives on clients.
+    db.prepare("DELETE FROM moves WHERE game_id = ? AND seq < ?").run(
+      params.id,
+      Math.max(1, envelope.seq - 1),
     );
 
     // A move from the player who did not request the rematch accepts it.

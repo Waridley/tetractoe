@@ -69,6 +69,7 @@ describe("contact sharing", () => {
     const cachedGame: CachedGame = {
       meta,
       state: createInitialState(0),
+      history: [createInitialState(0)],
       myIndex: 0,
       peer: bob.publicKeyId,
       peerName: "Bob",
@@ -107,6 +108,7 @@ describe("contact sharing", () => {
     );
 
     expect(payload.games.map((game) => game.meta.id)).toEqual(["game-1"]);
+    expect(payload.games[0]?.history?.map((state) => state.seq)).toEqual([0]);
     expect(payload.stats.map((item) => item.gameId)).toEqual(["game-1"]);
     expect(payload.stats[0]?.savedAt).toBe("2026-01-02T00:00:00.000Z");
     expect(payload.sender).toEqual({
@@ -122,6 +124,7 @@ describe("contact sharing", () => {
     const cachedGame: CachedGame = {
       meta,
       state: createInitialState(0),
+      history: [createInitialState(0)],
       myIndex: 0,
       peer: bob.publicKeyId,
       peerName: "Bob",
@@ -140,6 +143,7 @@ describe("contact sharing", () => {
     expect(read.encrypted).toBe(true);
     expect(read.payload.sender.publicKeyId).toBe(alice.publicKeyId);
     expect(read.payload.games[0]?.myIndex).toBe(0);
+    expect(read.payload.games[0]?.history?.map((state) => state.seq)).toEqual([0]);
     expect(JSON.stringify(envelope)).not.toContain('"game-1"');
   });
 

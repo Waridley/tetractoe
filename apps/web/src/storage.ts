@@ -1,6 +1,7 @@
 import type { Identity } from "@tetractoe/crypto";
 import type { GameState } from "@tetractoe/rules";
 import type { GameMeta } from "./api";
+import { mergeHistory } from "./history";
 import type { StatsStore } from "./stats";
 import { saveNotificationGames } from "./notificationStore";
 
@@ -18,6 +19,12 @@ export interface Contact {
 export interface CachedGame {
   meta: GameMeta;
   state: GameState;
+  /**
+   * Every locally known state in the game, oldest first. This is device-only
+   * data: move history is never posted to the relay, but it is carried in
+   * backups and contact exports so it survives a new device or a relay purge.
+   */
+  history?: GameState[];
   myIndex: 0 | 1;
   peer: string;
   peerName: string;
@@ -151,8 +158,10 @@ export async function saveCachedGames(owner: string, games: CachedGame[]): Promi
 
 export async function saveCachedGame(owner: string, game: CachedGame): Promise<void> {
   const games = await loadCachedGames(owner);
+  const existing = games.find((item) => item.meta.id === game.meta.id);
+  const history = mergeHistory(existing?.history, game.history, game.state);
   const next = games.filter((item) => item.meta.id !== game.meta.id);
-  next.push(game);
+  next.push(history ? { ...game, history } : game);
   await saveCachedGames(owner, next);
 }
 

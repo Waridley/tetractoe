@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createInitialState } from "@tetractoe/rules";
+import { applyMove, createInitialState, type GameState } from "@tetractoe/rules";
 import { backupFileName, createBackupPayload, parseBackup } from "./backup";
 import type { CachedGame, StoredIdentity } from "./storage";
 
@@ -11,6 +11,13 @@ const IDENTITY: StoredIdentity = {
   displayName: "Alice",
   createdAt: "2026-01-01T00:00:00Z",
 };
+
+function history(): GameState[] {
+  const states = [createInitialState()];
+  states.push(applyMove(states[0], { place: null, handoff: 0 }));
+  states.push(applyMove(states[1], { place: 0, handoff: 1 }));
+  return states;
+}
 
 function game(id: string, status: "active" | "won", closedAt: string | null): CachedGame {
   return {
@@ -61,6 +68,33 @@ describe("identity backup", () => {
     expect(payload.version).toBe(2);
     expect(payload.contacts).toHaveLength(1);
     expect(payload.games?.map((item) => item.meta.id)).toEqual(["archived"]);
+  });
+
+  it("carries and restores the local move history", () => {
+    const states = history();
+    const archived = game("archived", "active", "2026-02-01T00:00:00Z");
+    archived.meta.lastSeq = states[states.length - 1].seq;
+    archived.state = states[states.length - 1];
+    archived.history = states;
+
+    const payload = createBackupPayload(IDENTITY, [], [archived]);
+    const parsed = parseBackup(JSON.stringify(payload));
+
+    expect(parsed.games[0]?.history?.map((state) => state.seq)).toEqual([0, 1, 2]);
+    expect(parsed.games[0]?.state).toEqual(states[states.length - 1]);
+  });
+
+  it("drops a history that does not match the final state", () => {
+    const states = history();
+    const archived = game("archived", "active", "2026-02-01T00:00:00Z");
+    archived.state = states[states.length - 1];
+    archived.history = [states[0], states[1], createInitialState(2)];
+
+    const payload = createBackupPayload(IDENTITY, [], [archived]);
+    const parsed = parseBackup(JSON.stringify(payload));
+
+    expect(parsed.games[0]?.history).toBeUndefined();
+    expect(parsed.games[0]?.state).toEqual(states[states.length - 1]);
   });
 
   it("accepts version 1 backups without device data", () => {

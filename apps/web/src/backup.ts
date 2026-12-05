@@ -2,6 +2,7 @@ import { publicKeyId } from "@tetractoe/crypto";
 import { ATTRIBUTES, findWinningLine, type GameState } from "@tetractoe/rules";
 import type { GameMeta } from "./api";
 import { peerPubkeyFor, playerIndexFor } from "./game";
+import { normalizeHistory } from "./history";
 import type { CachedGame, Contact, StoredIdentity } from "./storage";
 
 export interface IdentityBackup {
@@ -233,6 +234,26 @@ function parseContact(value: unknown): Contact | null {
   };
 }
 
+export function parseCachedHistory(
+  value: unknown,
+  state: GameState,
+): GameState[] | undefined {
+  if (!Array.isArray(value) || value.length === 0) {
+    return undefined;
+  }
+
+  const history: GameState[] = [];
+  for (const item of value) {
+    const parsed = parseGameState(item);
+    if (!parsed) {
+      return undefined;
+    }
+    history.push(parsed);
+  }
+
+  return normalizeHistory(history, state);
+}
+
 function parseCachedGame(value: unknown, owner: string): CachedGame | null {
   if (!isRecord(value)) {
     return null;
@@ -250,6 +271,7 @@ function parseCachedGame(value: unknown, owner: string): CachedGame | null {
   if (!state) {
     return null;
   }
+  const history = parseCachedHistory(value.history, state);
 
   const peer = peerPubkeyFor(meta, owner);
   const myIndex = playerIndexFor(meta, owner);
@@ -271,6 +293,7 @@ function parseCachedGame(value: unknown, owner: string): CachedGame | null {
   return {
     meta,
     state,
+    ...(history ? { history } : {}),
     myIndex,
     peer,
     peerName: value.peerName.trim(),
