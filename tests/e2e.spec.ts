@@ -1992,7 +1992,7 @@ test("practice against the Automa is a separate mode and it replies automaticall
   await expect(page.getByRole("button", { name: "Used Light Big Round Hollow" })).toBeDisabled();
   await expect(page.locator(".tray .piece-button")).toHaveCount(16);
   await expect(
-    page.locator(".muted").filter({ hasText: "The Automa placed" }),
+    page.locator(".notice").filter({ hasText: "The Automa placed" }),
   ).toContainText("The Automa placed Light Big Round Hollow");
   expect(await runAxe(page)).toEqual([]);
 

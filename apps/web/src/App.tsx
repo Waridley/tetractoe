@@ -47,7 +47,7 @@ import { DisplaySettingsControls } from "./components/DisplaySettingsControls";
 import { NotificationSettings } from "./components/NotificationSettings";
 import { ConnectionBanner } from "./components/ConnectionBanner";
 import { FeedbackSlot } from "./components/FeedbackSlot";
-import { Throbber } from "./components/Throbber";
+import { ScreenStatus } from "./components/ScreenStatus";
 import type { DisplaySettings, Theme } from "./types";
 
 type Screen =
@@ -1038,10 +1038,14 @@ export default function App() {
 
   if (!identity) {
     return (
-      <main className="app">
-        <h1>Tetractoe</h1>
-        <Throbber label="Setting up…" />
-      </main>
+      <div className="app">
+        <header className="app-header">
+          <h1>Tetractoe</h1>
+        </header>
+        <main id="main-content" tabIndex={-1}>
+          <ScreenStatus indicator="spinner" text="Setting up…" />
+        </main>
+      </div>
     );
   }
 
@@ -1286,11 +1290,7 @@ export default function App() {
           </p>
         </div>
 
-        {backupStatus && (
-          <p role="status" aria-live="polite">
-            {backupStatus}
-          </p>
-        )}
+        <FeedbackSlot message={backupStatus} className="inline-feedback" />
 
         <div className="invite-box">
           <label htmlFor="contact-share-file">Game history from another player</label>
@@ -1305,11 +1305,7 @@ export default function App() {
             Choose a game history file sent by another player. Their games and statistics are
             added to yours.
           </p>
-          {contactShareStatus && (
-            <p role="status" aria-live="polite">
-              {contactShareStatus}
-            </p>
-          )}
+          <FeedbackSlot message={contactShareStatus} className="inline-feedback" />
         </div>
 
         <div className="setting-row">
@@ -1318,13 +1314,13 @@ export default function App() {
             onClick={() => void restoreDeletedGames()}
             disabled={restoringGames}
           >
-            {restoringGames ? "Restoring…" : "Restore deleted games"}
+            Restore deleted games
           </button>
-          {restoreGamesStatus && (
-            <p role="status" aria-live="polite">
-              {restoreGamesStatus}
-            </p>
-          )}
+          <ScreenStatus
+            indicator={restoringGames ? "spinner" : "none"}
+            text={restoringGames ? "Restoring closed games…" : ""}
+          />
+          <FeedbackSlot message={restoreGamesStatus} className="inline-feedback" />
         </div>
       </details>
     </div>

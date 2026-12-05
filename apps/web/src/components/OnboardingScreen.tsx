@@ -2,7 +2,8 @@ import { useState } from "react";
 import { generateDisplayName } from "../displayNames";
 import type { DisplaySettings } from "../types";
 import { DisplaySettingsControls } from "./DisplaySettingsControls";
-import { Throbber } from "./Throbber";
+import { ScreenStatus } from "./ScreenStatus";
+import { FeedbackSlot } from "./FeedbackSlot";
 
 interface OnboardingScreenProps {
   initialName: string;
@@ -67,11 +68,7 @@ export function OnboardingScreen({
         edit it or generate another one. The other player will see this name in games and invites.
       </p>
 
-      {error && (
-        <p className="alert" role="alert">
-          {error}
-        </p>
-      )}
+      <FeedbackSlot error={error} />
 
       <form
         id="onboarding-name-form"
@@ -155,11 +152,7 @@ export function OnboardingScreen({
               If you have a Tetractoe player backup file, choose it here. Importing replaces the new
               player set up here and restores its contacts and saved games.
             </p>
-            {fileError && (
-              <p className="alert" role="alert">
-                {fileError}
-              </p>
-            )}
+            <FeedbackSlot error={fileError} className="inline-feedback" />
             <label htmlFor="onboarding-backup">Player backup file</label>
             <input
               id="onboarding-backup"
@@ -207,7 +200,10 @@ export function OnboardingScreen({
         </button>
       </div>
 
-      {busy && <Throbber label="Setting up your player…" />}
+      <ScreenStatus
+        indicator={busy ? "spinner" : "none"}
+        text={busy ? "Setting up your player…" : ""}
+      />
     </section>
   );
 }

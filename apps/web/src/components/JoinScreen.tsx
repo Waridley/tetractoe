@@ -1,5 +1,6 @@
 import type { VerifiedInvite } from "../invite";
-import { Throbber } from "./Throbber";
+import { ScreenStatus } from "./ScreenStatus";
+import { FeedbackSlot } from "./FeedbackSlot";
 
 interface JoinScreenProps {
   invite: VerifiedInvite;
@@ -30,13 +31,11 @@ export function JoinScreen({ invite, busy, error, onAccept, onCancel }: JoinScre
           Accepting creates a game between you and {invite.name}. You can rematch later from your contacts.
         </p>
 
-        {error && (
-          <p className="alert" role="alert">
-            {error}
-          </p>
-        )}
-
-        {busy && <Throbber label="Creating game…" />}
+        <FeedbackSlot error={error} />
+        <ScreenStatus
+          indicator={busy ? "spinner" : "none"}
+          text={busy ? "Creating game…" : ""}
+        />
       </section>
     </div>
   );

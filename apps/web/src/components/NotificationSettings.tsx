@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { FeedbackSlot } from "./FeedbackSlot";
+import { ScreenStatus } from "./ScreenStatus";
 import {
   disableNotifications,
   enableNotifications,
@@ -99,19 +101,13 @@ export function NotificationSettings({ relayReady }: NotificationSettingsProps) 
           >
             {state.subscribed ? "Disable move notifications" : "Enable move notifications"}
           </button>
-          {!relayReady && <p className="muted">Connect to change notification settings.</p>}
+          <ScreenStatus
+            indicator={!relayReady ? "none" : "check"}
+            text={!relayReady ? "Connect to change notification settings." : ""}
+          />
         </>
       )}
-      {message && (
-        <p role="status" aria-live="polite">
-          {message}
-        </p>
-      )}
-      {error && (
-        <p className="alert" role="alert">
-          {error}
-        </p>
-      )}
+      <FeedbackSlot error={error} message={message} className="inline-feedback" />
     </div>
   );
 }
