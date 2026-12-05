@@ -821,7 +821,7 @@ test("3D renderer loads only after switching to 3D view", async ({ page }) => {
   expect(await runAxe(page)).toEqual([]);
 });
 
-test("3D board renders solid and hollow tetrahedra and cylinder crosses without errors", async ({
+test("3D board renders solid and hollow tetrahedra and spheres without errors", async ({
   page,
 }) => {
   const errors: string[] = [];

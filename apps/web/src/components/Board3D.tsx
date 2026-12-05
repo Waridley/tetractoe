@@ -4,7 +4,7 @@ import type { GameState } from "@tetractoe/rules";
 import { pieceAttribute, pieceDescription, squareName } from "@tetractoe/rules";
 import { PieceAttributes } from "./PieceAttributes";
 import { OrbitCameraController } from "../cameraController";
-import { createCylinderCrossGeometry } from "../cylinderCrossGeometry";
+import { createSphereGeometry } from "../sphereGeometry";
 import { createTetrahedronGeometry } from "../tetrahedronGeometry";
 import type { Theme } from "../types";
 
@@ -173,14 +173,18 @@ function buildPiece(piece: number, pending: boolean, palette: Palette): THREE.Gr
   }
 
   const size = big ? 0.66 : 0.39;
-  const geometry = createCylinderCrossGeometry(size, { hollow });
-  const mesh = new THREE.Mesh(geometry, [capMaterial, sideMaterial]);
+  const geometry = createSphereGeometry(size, { hollow });
+  const mesh = new THREE.Mesh(geometry, hollow ? [capMaterial, sideMaterial] : capMaterial);
   mesh.position.y = pieceBaseY;
   mesh.castShadow = true;
   mesh.receiveShadow = true;
 
+  if (!hollow) {
+    sideMaterial.dispose();
+  }
+
   const edges = new THREE.LineSegments(
-    new THREE.EdgesGeometry(geometry, 24),
+    new THREE.EdgesGeometry(geometry, 40),
     new THREE.LineBasicMaterial({ color: outline }),
   );
   edges.position.y = pieceBaseY;

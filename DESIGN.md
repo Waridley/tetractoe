@@ -377,7 +377,7 @@ Accessibility is a primary requirement, not a polish step.
 - Sanctuary is the default theme. Honor `prefers-contrast` (selecting the high-contrast theme that matches `prefers-color-scheme`) and `prefers-reduced-motion`.
 - Never rely on color alone:
   - color: strong outlines and optional text badges,
-  - shape: circle (3-axis cylinder cross in 3D) vs triangle (tetrahedron in 3D),
+  - shape: circle (3-axis bored sphere in 3D) vs triangle (tetrahedron in 3D),
   - size: actual piece diameter in top-down and 3D views,
   - Hollow/Solid: visible hole.
 - Use vector shapes and strokes that scale cleanly; avoid thin lines.
