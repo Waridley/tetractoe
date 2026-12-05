@@ -32,6 +32,7 @@ import {
   type StatsStore,
 } from "../stats";
 import { ContactActionDialog, type ContactActionKind } from "./ContactActionDialog";
+import { StatValue } from "./StatValue";
 import { Throbber } from "./Throbber";
 
 interface ContactScreenProps {
@@ -436,27 +437,19 @@ export function ContactScreen({
 
       <section aria-labelledby="contact-stats-heading">
         <h2 id="contact-stats-heading">Statistics</h2>
-        <table className="stats-table">
-          <caption className="sr-only">
-            Your results against {contact.name}
-          </caption>
-          <thead>
-            <tr>
-              <th scope="col">Completed games</th>
-              <th scope="col">Your Wins</th>
-              <th scope="col">{contact.name}'s Wins</th>
-              <th scope="col">Draws</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td>{myStatsWithContact.completedGames}</td>
-              <td>{myStatsWithContact.wins}</td>
-              <td>{myStatsWithContact.losses}</td>
-              <td>{myStatsWithContact.draws}</td>
-            </tr>
-          </tbody>
-        </table>
+        <p className="sr-only">Your results against {contact.name}.</p>
+        <dl className="stats-grid">
+          <StatValue
+            label="Completed games"
+            value={myStatsWithContact.completedGames}
+          />
+          <StatValue label="Your wins" value={myStatsWithContact.wins} />
+          <StatValue
+            label={`${contact.name}'s wins`}
+            value={myStatsWithContact.losses}
+          />
+          <StatValue label="Draws" value={myStatsWithContact.draws} />
+        </dl>
       </section>
 
       <section aria-labelledby="contact-share-heading">

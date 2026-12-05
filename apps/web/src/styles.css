@@ -632,29 +632,6 @@ p {
   font-weight: 700;
 }
 
-.stats-table {
-  width: 100%;
-  border-collapse: collapse;
-}
-
-.stats-table caption {
-  text-align: left;
-}
-
-.stats-table th,
-.stats-table td {
-  padding: 0.35rem 0.8rem;
-  text-align: left;
-}
-
-.stats-table thead th {
-  color: var(--muted);
-}
-
-.stats-table td {
-  font-variant-numeric: tabular-nums;
-}
-
 .game-log {
   margin: 1.25rem 0;
   padding: 0.75rem;

@@ -8,6 +8,7 @@ import {
   type GameStatsInput,
   type PlayerStats,
 } from "../stats";
+import { StatValue } from "./StatValue";
 import { Throbber } from "./Throbber";
 
 interface StatsScreenProps {
@@ -26,15 +27,6 @@ function statsInputsForGames(games: CachedGame[]): GameStatsInput[] {
     state: game.state,
     savedAt: game.meta.updatedAt,
   }));
-}
-
-function StatValue({ label, value }: { label: string; value: number }) {
-  return (
-    <div>
-      <dt>{label}</dt>
-      <dd>{value}</dd>
-    </div>
-  );
 }
 
 export function StatsScreen({
