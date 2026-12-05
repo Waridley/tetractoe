@@ -729,6 +729,65 @@ p {
   gap: 0.5rem;
 }
 
+/* Always mounted when a screen can show async status. The reserved height
+   keeps loading labels from moving the content below them. */
+.screen-status {
+  min-height: 3.25rem;
+}
+
+/* Action feedback (errors, confirmations) keeps its own reserved space. */
+.feedback-slot {
+  min-height: 3.25rem;
+}
+
+.feedback-slot > :first-child {
+  margin-top: 0;
+}
+
+.skeleton-list .skeleton-card {
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 4.25rem;
+}
+
+.skeleton-line,
+.skeleton-line-value {
+  display: block;
+  width: 70%;
+  height: 0.8rem;
+  border-radius: 0.25rem;
+  background: var(--surface-2);
+}
+
+.skeleton-line-title {
+  width: 45%;
+  height: 1rem;
+}
+
+.skeleton-line-short {
+  width: 55%;
+}
+
+.skeleton-line-value {
+  width: 3rem;
+  height: 1.5rem;
+  margin-top: 0.4rem;
+}
+
+.skeleton-grid > div {
+  min-height: 5.5rem;
+}
+
+.board-skeleton {
+  align-items: center;
+  justify-content: center;
+}
+
+.board-skeleton .throbber {
+  width: 2rem;
+  height: 2rem;
+}
+
 .status-indicator {
   flex: none;
   display: inline-flex;
