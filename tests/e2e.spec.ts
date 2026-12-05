@@ -813,9 +813,21 @@ test("3D renderer loads only after switching to 3D view", async ({ page }) => {
 
   expect(requested.some((url) => url.includes("Board3D"))).toBe(false);
 
+  const boardWrap = page.locator(".board-wrap");
+  const boardWrapBefore = await boardWrap.boundingBox();
+
+  await page.route("**/Board3D-*.js", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    await route.continue();
+  });
+
   await page.locator("summary").filter({ hasText: "Settings" }).click();
   await page.getByLabel("3D view").check();
+  await expect(page.locator(".board-skeleton")).toBeVisible();
+  expect((await boardWrap.boundingBox())?.height).toBe(boardWrapBefore?.height);
+
   await expect(page.locator(".board-3d canvas")).toBeVisible();
+  expect((await boardWrap.boundingBox())?.height).toBe(boardWrapBefore?.height);
 
   expect(requested.some((url) => url.includes("Board3D"))).toBe(true);
   expect(await runAxe(page)).toEqual([]);
@@ -1888,6 +1900,48 @@ test("menu and cached game render while relay connection is pending", async ({ b
   await expect(pageA.locator(".refresh-status").first()).toContainText("Connecting…");
 
   await contextB.close();
+});
+
+test("async status rows reserve their space and keep content stable", async ({ page }) => {
+  await openPage(page, "/");
+  const gamesHeading = page.getByRole("heading", { name: "Your games" });
+  await expect(gamesHeading).toBeVisible();
+
+  const banner = page.locator(".connection-banner");
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const gamesHeadingBefore = await gamesHeading.boundingBox();
+  const bannerBefore = await banner.boundingBox();
+
+  await page.route("**/api/**", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    await route.continue();
+  });
+  await page.reload();
+  await expect(gamesHeading).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, 0));
+
+  await expect(page.locator(".refresh-status").first()).toContainText("Connecting…");
+  expect((await gamesHeading.boundingBox())?.y).toBe(gamesHeadingBefore?.y);
+  expect((await banner.boundingBox())?.height).toBe(bannerBefore?.height);
+
+  await page.unroute("**/api/**");
+  await page.getByRole("button", { name: "Stats", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Your statistics" })).toBeVisible();
+
+  const statsSection = page.locator('section[aria-labelledby="stats-heading"]');
+  const grid = statsSection.locator(".stats-grid");
+  const statsStatus = statsSection.locator(".screen-status");
+  await expect(grid).toBeVisible();
+  const gridBefore = await grid.boundingBox();
+  const statusBefore = await statsStatus.boundingBox();
+
+  await expect(statsStatus).toContainText("Statistics are up to date.", {
+    timeout: 7000,
+  });
+  expect(Math.abs(((await grid.boundingBox())?.height ?? 0) - (gridBefore?.height ?? 0))).toBeLessThanOrEqual(1);
+  expect(
+    Math.abs(((await statsStatus.boundingBox())?.height ?? 0) - (statusBefore?.height ?? 0)),
+  ).toBeLessThanOrEqual(1);
 });
 
 test("relay status recovers after a successful reconnection", async ({ page }) => {

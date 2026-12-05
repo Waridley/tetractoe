@@ -880,7 +880,7 @@ p {
   padding: 0.75rem;
   border: 2px solid var(--danger);
   border-radius: 0.5rem;
-  color: var(--danger);
+  color: var(--fg);
   background: var(--surface-2);
 }
 
@@ -1129,10 +1129,6 @@ p {
   height: 1.25rem;
 }
 
-.board-launch {
-  padding: 1rem;
-  text-align: center;
-}
 
 .side-panel {
   flex: 1 1 20rem;

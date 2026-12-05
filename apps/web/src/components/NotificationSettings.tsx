@@ -89,11 +89,6 @@ export function NotificationSettings({ relayReady }: NotificationSettingsProps) 
         </p>
       ) : (
         <>
-          {permissionBlocked && (
-            <p className="alert" role="alert">
-              Notifications are blocked for this site. Allow them in your browser settings first.
-            </p>
-          )}
           <button
             type="button"
             onClick={() => void toggleNotifications()}
@@ -107,7 +102,16 @@ export function NotificationSettings({ relayReady }: NotificationSettingsProps) 
           />
         </>
       )}
-      <FeedbackSlot error={error} message={message} className="inline-feedback" />
+      <FeedbackSlot
+        error={
+          error ??
+          (permissionBlocked
+            ? "Notifications are blocked for this site. Allow them in your browser settings first."
+            : null)
+        }
+        message={message}
+        className="inline-feedback"
+      />
     </div>
   );
 }

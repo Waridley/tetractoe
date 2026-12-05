@@ -370,6 +370,15 @@ Accessibility is a primary requirement, not a polish step.
 - Minimum touch target: 48×48 CSS px at 100%, scaling proportionally with the user's choice.
 - No text truncation without an accessible expansion.
 
+### UI stability
+
+- Loading, connection, error, and action-confirmation messages render inside persistent, height-reserved regions. They are not conditionally inserted into the normal content flow.
+- `ScreenStatus` owns per-screen loading and connection lines, `FeedbackSlot` owns short action feedback, and `ConnectionBanner` owns the single online/offline banner. Do not add new standalone throbbers, notices, or alerts beside page content.
+- Async content uses placeholders that match the final footprint: card-shaped skeletons for game lists, the full statistics grid while values load, and a board-sized placeholder while the 3D renderer loads.
+- Dynamic action groups, such as rematch and match offers, keep a reserved row so controls that load after the game does not move the board.
+- User-initiated panels and modal dialogs may still change size; the reserved regions are for automatic loading, connection, and feedback changes.
+- Add a Playwright bounding-box check when adding a new asynchronous status surface.
+
 ### Contrast and redundant encoding
 
 - WCAG 2.2 AA: 4.5:1 text, 3:1 non-text, visible focus indicators.
