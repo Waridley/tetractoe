@@ -44,7 +44,9 @@ import { DeleteGameDialog } from "./DeleteGameDialog";
 import { ForfeitDialog } from "./ForfeitDialog";
 import { NotificationPrompt } from "./NotificationPrompt";
 import type { StatusIndicatorState } from "./StatusIndicator";
-import { Throbber } from "./Throbber";
+import { ScreenStatus } from "./ScreenStatus";
+import { FeedbackSlot } from "./FeedbackSlot";
+import { BoardSkeleton } from "./LoadingSkeleton";
 import { useDelayedFlag } from "../useDelayedFlag";
 import type { Theme, ViewMode } from "../types";
 import { isAutomaticName } from "../peerNames";
@@ -938,38 +940,46 @@ export function RemoteGameScreen({
     void commit(pendingPlacement, selectedPiece);
   }
 
-  if (error && (!game || !state)) {
-    return (
-      <section className="game">
-        <div className="toolbar">
-          <button type="button" className="secondary" onClick={onBack}>
-            Back
-          </button>
-          <button type="button" onClick={() => void refresh(true)}>
-            Retry
-          </button>
-        </div>
-        <p className="alert" role="alert">
-          {error}
-        </p>
-      </section>
-    );
-  }
-
   if (!game || !state) {
     return (
       <section className="game">
+        <FeedbackSlot error={error} />
         <div className="toolbar">
           <button type="button" className="secondary" onClick={onBack}>
             Back
           </button>
+          {error && (
+            <button type="button" onClick={() => void refresh(true)}>
+              Retry
+            </button>
+          )}
         </div>
-        <Throbber label="Loading game…" />
-        {offline && (
-          <p className="refresh-status">
-            You're offline and this game isn't saved here.
-          </p>
-        )}
+        <ScreenStatus
+          className="status"
+          indicator={error || offline ? "none" : "spinner"}
+          text={
+            error
+              ? "Could not load the game."
+              : offline
+                ? "You're offline and this game isn't saved here."
+                : "Loading game…"
+          }
+        />
+        <div className="game-layout">
+          <div className="board-wrap">
+            <BoardSkeleton />
+          </div>
+          <div className="side-panel">
+            <h3>Game</h3>
+            <p className="muted">
+              {error
+                ? "Retry to load this game."
+                : offline
+                  ? "Reconnect to load this game."
+                  : "Loading the game…"}
+            </p>
+          </div>
+        </div>
       </section>
     );
   }
@@ -1069,14 +1079,6 @@ export function RemoteGameScreen({
 
   return (
     <>
-      {error && (
-        <p className="alert" role="alert">
-          {error}
-        </p>
-      )}
-      {offline && (
-        <p className="refresh-status">You're offline — showing the saved game.</p>
-      )}
       <div className="toolbar">
         <button type="button" className="secondary" onClick={onBack}>
           Back
@@ -1111,6 +1113,9 @@ export function RemoteGameScreen({
             Delete
           </button>
         )}
+      </div>
+
+      <div className="toolbar offer-actions">
         {closedGame && activePeerGameId && (
           <button
             type="button"
@@ -1151,17 +1156,8 @@ export function RemoteGameScreen({
         )}
       </div>
 
-      {message && (
-        <p className="notice" role="status" aria-live="polite">
-          {message}
-        </p>
-      )}
-
-      {rematchNotice && (
-        <p className="notice" role="status" aria-live="polite">
-          {rematchNotice}
-        </p>
-      )}
+      <FeedbackSlot error={error} message={message} />
+      <FeedbackSlot message={rematchNotice} className="inline-feedback" />
 
       <GameView
         title={`Game with ${peerDisplayName}`}

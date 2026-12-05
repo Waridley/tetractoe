@@ -36,10 +36,15 @@ export function StatsSkeleton() {
 }
 
 /** Reserves the board footprint while the optional 3D renderer loads. */
-export function BoardSkeleton() {
+export function BoardSkeleton({ label }: { label?: string }) {
   return (
-    <div className="board board-skeleton" aria-hidden="true">
-      <span className="throbber" />
+    <div
+      className="board board-skeleton"
+      role={label ? "status" : undefined}
+      aria-label={label}
+      aria-hidden={label ? undefined : true}
+    >
+      <span className="throbber" aria-hidden="true" />
     </div>
   );
 }

@@ -3,6 +3,7 @@ import type { GameState } from "@tetractoe/rules";
 import { pieceDescription, squareName } from "@tetractoe/rules";
 import { PieceIcon } from "./PieceIcon";
 import { PieceAttributes } from "./PieceAttributes";
+import { BoardSkeleton } from "./LoadingSkeleton";
 import type { Theme, ViewMode } from "../types";
 
 const Board3D = lazy(() => import("./Board3D"));
@@ -54,13 +55,7 @@ export function Board({
 
   if (viewMode === "3d") {
     return (
-      <Suspense
-        fallback={
-          <p className="muted board-launch" role="status" aria-live="polite">
-            Loading 3D board…
-          </p>
-        }
-      >
+      <Suspense fallback={<BoardSkeleton label="Loading 3D board…" />}>
         <Board3D
           state={state}
           theme={theme}

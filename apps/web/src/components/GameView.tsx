@@ -4,7 +4,8 @@ import { Board } from "./Board";
 import { Tray } from "./Tray";
 import { PieceIcon } from "./PieceIcon";
 import { PieceAttributes } from "./PieceAttributes";
-import { StatusIndicator, type StatusIndicatorState } from "./StatusIndicator";
+import type { StatusIndicatorState } from "./StatusIndicator";
+import { ScreenStatus } from "./ScreenStatus";
 import type { Theme, ViewMode } from "../types";
 
 interface GameViewProps {
@@ -66,12 +67,12 @@ export function GameView({
           {lastActionLabel} {new Date(lastActionAt).toLocaleString()}
         </p>
       )}
-      <p className="status status-text" role="status" aria-live="polite">
-        <StatusIndicator state={indicator} />
-        <span className={`status-copy${pendingLabel ? " refresh-status" : ""}`}>
-          {pendingLabel ?? statusText}
-        </span>
-      </p>
+      <ScreenStatus
+        className="status"
+        indicator={indicator}
+        text={statusText}
+        pendingLabel={pendingLabel}
+      />
 
       <div className="game-layout">
         <div className="board-wrap">

@@ -19,7 +19,8 @@ import { Board } from "./Board";
 import { Tray } from "./Tray";
 import { PieceIcon } from "./PieceIcon";
 import { PieceAttributes } from "./PieceAttributes";
-import { StatusIndicator } from "./StatusIndicator";
+import { ScreenStatus } from "./ScreenStatus";
+import { FeedbackSlot } from "./FeedbackSlot";
 import type { Theme, ViewMode } from "../types";
 
 interface TutorialScreenProps {
@@ -759,25 +760,21 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
           </button>
         </div>
       )}
-      <p className="status status-text" role="status" aria-live="polite">
-        <StatusIndicator state="none" />
-        <span className="status-copy">
-          {state.status === "won"
+      <ScreenStatus
+        className="status"
+        text={
+          state.status === "won"
             ? "Game over. You won."
             : !started
               ? "Press Start to begin."
-              : `Your turn · move ${userMoveIndex + 1} of ${game.playerMoves.length}.`}
-        </span>
-      </p>
+              : `Your turn · move ${userMoveIndex + 1} of ${game.playerMoves.length}.`
+        }
+      />
       <p className="sr-only tutorial-status" role="status" aria-live="polite">
         {started ? status : "Press Start to begin the tutorial."}
       </p>
 
-      {hint && (
-        <p className="alert" role="alert">
-          {hint}
-        </p>
-      )}
+      <FeedbackSlot error={hint} className="inline-feedback" />
 
       <div className="game-layout">
         <div className="board-wrap">

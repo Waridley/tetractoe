@@ -1632,7 +1632,7 @@ test("cached game list and archived logs survive an unreachable relay", async ({
   await pageA.locator(".game-log .card").click();
   await expect(pageA.getByRole("heading", { name: /^Game with / })).toBeVisible();
   await expect(pageA.locator(".status")).toContainText("You forfeited");
-  await expect(pageA.locator(".refresh-status")).toContainText("showing the saved game");
+  await expect(pageA.locator(".connection-banner")).toContainText("You're offline");
 
   await contextB.close();
 });

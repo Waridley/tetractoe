@@ -786,6 +786,8 @@ p {
 }
 
 .board-skeleton {
+  position: relative;
+  overflow: hidden;
   align-items: center;
   justify-content: center;
 }
@@ -887,6 +889,12 @@ p {
   flex-wrap: wrap;
   gap: 0.75rem;
   margin: 0.75rem 0 1rem;
+}
+
+/* Offer controls load after the game. Keep their row present so the game
+   below does not move when a rematch or match controls become available. */
+.offer-actions {
+  min-height: 3rem;
 }
 
 .share-button {
