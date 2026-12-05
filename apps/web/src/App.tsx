@@ -1160,7 +1160,6 @@ export default function App() {
             onRulesOverview={() => navigate({ type: "rules" })}
             onStats={() => navigate({ type: "stats" })}
             onTutorial={() => navigate({ type: "tutorial" })}
-            onRetryConnection={() => void retryConnection()}
             onRelayUnavailable={markRelayUnavailable}
           />
         )}

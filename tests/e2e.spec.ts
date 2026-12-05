@@ -3654,7 +3654,8 @@ test("an indefinite decline blocks a player until unblocked", async ({ browser, 
 
   // Unblock restores both players.
   await blockedSection.getByRole("button", { name: "Unblock" }).click();
-  await expect(pageA.getByRole("heading", { name: "Blocked players" })).toHaveCount(0);
+  await expect(blockedSection.locator(".contact-card")).toHaveCount(0);
+  await expect(blockedSection).toContainText("No blocked players.");
   const restoredCard = pageA.locator(
     'section[aria-labelledby="contacts-heading"] .contact-card',
   );

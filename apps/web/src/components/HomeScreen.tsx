@@ -31,7 +31,10 @@ import { compareGamesByEndedDesc, gameStatus, isActiveGame } from "../gameSummar
 import { syncAcknowledgedReviews } from "../reviewSync";
 import { recordGames, type GameStatsInput } from "../stats";
 import { peerDigestsFromGames, repairPeerStatsFromDigests } from "../statsRepair";
-import { StatusIndicator, type StatusIndicatorState } from "./StatusIndicator";
+import type { StatusIndicatorState } from "./StatusIndicator";
+import { ScreenStatus } from "./ScreenStatus";
+import { FeedbackSlot } from "./FeedbackSlot";
+import { CardSkeleton } from "./LoadingSkeleton";
 import { UnreadableGamesDialog } from "./UnreadableGamesDialog";
 import { useDelayedFlag } from "../useDelayedFlag";
 import { useInstallPrompt } from "../installPrompt";
@@ -57,7 +60,6 @@ interface HomeScreenProps {
   onRulesOverview: () => void;
   onStats: () => void;
   onTutorial: () => void;
-  onRetryConnection: () => void;
   onRelayUnavailable: () => void;
 }
 
@@ -82,7 +84,6 @@ export function HomeScreen({
   onRulesOverview,
   onStats,
   onTutorial,
-  onRetryConnection,
   onRelayUnavailable,
 }: HomeScreenProps) {
   const [games, setGames] = useState<CachedGame[]>([]);
@@ -603,55 +604,50 @@ export function HomeScreen({
     <div>
       <section aria-labelledby="games-heading">
         <h2 id="games-heading">Your games</h2>
-        {error && (
-          <p className="alert" role="alert">
-            {error}
-          </p>
-        )}
-        {offline ? (
-          <div className="notice" role="status">
-            <p>You're offline. Showing your saved games; offline games still work.</p>
-            <button type="button" onClick={onRetryConnection}>
-              Try again
-            </button>
-          </div>
+        <FeedbackSlot error={error} />
+        <ScreenStatus
+          className="notice"
+          indicator={statusIndicator}
+          text={statusText}
+          pendingLabel={pendingLabel}
+        />
+        {loadingGames ? (
+          <CardSkeleton />
         ) : (
-          <p className="notice status-text" role="status" aria-live="polite">
-            <StatusIndicator state={statusIndicator} />
-            <span className={`status-copy${pendingLabel ? " refresh-status" : ""}`}>
-              {pendingLabel ?? statusText}
-            </span>
-          </p>
+          <ul className="card-list">
+            {activeGames.map((summary) => (
+              <li key={summary.meta.id}>
+                <button
+                  type="button"
+                  className={`card${summary.state.turn === summary.myIndex ? " card-active" : ""}`}
+                  onClick={() => onOpenGame(summary.meta.id, summary.peerName)}
+                >
+                  <span className="card-title">Game with {summary.peerName}</span>
+                  <span className="card-subtitle">{gameStatus(summary, offers[summary.meta.id] ?? null, identity.publicKeyId)}</span>
+                  <span className="card-meta">
+                    Updated {new Date(summary.meta.updatedAt).toLocaleString()}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
         )}
-        <ul className="card-list">
-          {activeGames.map((summary) => (
-            <li key={summary.meta.id}>
-              <button
-                type="button"
-                className={`card${summary.state.turn === summary.myIndex ? " card-active" : ""}`}
-                onClick={() => onOpenGame(summary.meta.id, summary.peerName)}
-              >
-                <span className="card-title">Game with {summary.peerName}</span>
-                <span className="card-subtitle">{gameStatus(summary, offers[summary.meta.id] ?? null, identity.publicKeyId)}</span>
-                <span className="card-meta">
-                  Updated {new Date(summary.meta.updatedAt).toLocaleString()}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
       </section>
 
-      {reviewGames.length > 0 && (
-        <section aria-labelledby="review-heading">
-          <h2 id="review-heading">Finished games to review</h2>
-          <p className="muted">
-            Open a finished game to confirm the result. Press Done to file it in the game log,
-            Rematch to request a new game, or Decline a rematch request. Making a move in a
-            pending match or rematch accepts it. Declining pauses new matches with that player
-            for the time you choose, or blocks them indefinitely. Done does not answer a rematch
-            request.
-          </p>
+      <section aria-labelledby="review-heading">
+        <h2 id="review-heading">Finished games to review</h2>
+        <p className="muted">
+          Open a finished game to confirm the result. Press Done to file it in the game log,
+          Rematch to request a new game, or Decline a rematch request. Making a move in a
+          pending match or rematch accepts it. Declining pauses new matches with that player
+          for the time you choose, or blocks them indefinitely. Done does not answer a rematch
+          request.
+        </p>
+        {loadingGames ? (
+          <CardSkeleton />
+        ) : reviewGames.length === 0 ? (
+          <p className="muted">No finished games are waiting for review.</p>
+        ) : (
           <ul className="card-list">
             {reviewGames.map((summary) => (
               <li key={summary.meta.id}>
@@ -669,8 +665,8 @@ export function HomeScreen({
               </li>
             ))}
           </ul>
-        </section>
-      )}
+        )}
+      </section>
 
       <section aria-labelledby="game-log-heading">
         <h2 id="game-log-heading">Game Log</h2>
@@ -763,12 +759,14 @@ export function HomeScreen({
         )}
       </section>
 
-      {blockedRestrictions.length > 0 && (
-        <section aria-labelledby="blocked-heading">
-          <h2 id="blocked-heading">Blocked players</h2>
-          <p className="muted">
-            These players cannot start new matches with you until you unblock them.
-          </p>
+      <section aria-labelledby="blocked-heading">
+        <h2 id="blocked-heading">Blocked players</h2>
+        <p className="muted">
+          These players cannot start new matches with you until you unblock them.
+        </p>
+        {blockedRestrictions.length === 0 ? (
+          <p className="muted">No blocked players.</p>
+        ) : (
           <ul className="card-list">
             {blockedRestrictions.map((restriction) => {
               const contact = contacts.find((item) => item.pubkey === restriction.blocked);
@@ -796,8 +794,8 @@ export function HomeScreen({
               );
             })}
           </ul>
-        </section>
-      )}
+        )}
+      </section>
 
       <section aria-labelledby="invite-heading">
         <h2 id="invite-heading">Invite someone</h2>
@@ -814,11 +812,7 @@ export function HomeScreen({
             <button type="button" onClick={() => void copyInviteLink()}>
               Copy link
             </button>
-            {copyStatus && (
-              <p role="status" aria-live="polite">
-                {copyStatus}
-              </p>
-            )}
+            <FeedbackSlot message={copyStatus} className="inline-feedback" />
           </div>
         )}
       </section>
@@ -867,11 +861,7 @@ export function HomeScreen({
           <button type="button" onClick={() => void handleInstall()}>
             Install app
           </button>
-          {installStatus && (
-            <p className="hint" role="status" aria-live="polite">
-              {installStatus}
-            </p>
-          )}
+          <FeedbackSlot message={installStatus} className="inline-feedback" />
         </section>
       )}
 
