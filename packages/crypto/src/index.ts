@@ -251,3 +251,147 @@ export async function sha256Base64(text: string): Promise<string> {
 export function randomBase64(bytes = 32): string {
   return toBase64(crypto.getRandomValues(new Uint8Array(bytes)));
 }
+
+export interface ContactShareEnvelope {
+  version: 1;
+  kind: "tetractoe-contact-share";
+  senderPubkey: string;
+  senderName: string;
+  recipientPubkey: string;
+  createdAt: string;
+  salt: string;
+  iv: string;
+  ciphertext: string;
+  signature: string;
+}
+
+const CONTACT_SHARE_DOMAIN = "tetractoe:v1:contact-share";
+
+function contactShareInfo(senderPubkey: string, recipientPubkey: string): string {
+  return `${CONTACT_SHARE_DOMAIN}:${senderPubkey}:${recipientPubkey}`;
+}
+
+function contactShareAad(envelope: Pick<ContactShareEnvelope, "version" | "kind" | "senderPubkey" | "recipientPubkey" | "createdAt">): string {
+  return canonicalJson({
+    version: envelope.version,
+    kind: envelope.kind,
+    senderPubkey: envelope.senderPubkey,
+    recipientPubkey: envelope.recipientPubkey,
+    createdAt: envelope.createdAt,
+  });
+}
+
+async function deriveContactShareKey(
+  privateJwk: JsonWebKey,
+  peerPublicJwk: JsonWebKey,
+  saltBase64: string,
+  senderPubkey: string,
+  recipientPubkey: string,
+): Promise<CryptoKey> {
+  const shared = await deriveSharedSecret(privateJwk, peerPublicJwk);
+  const hkdfKey = await crypto.subtle.importKey("raw", shared, { name: "HKDF" }, false, [
+    "deriveBits",
+  ]);
+  const bits = await crypto.subtle.deriveBits(
+    {
+      name: "HKDF",
+      hash: "SHA-256",
+      salt: fromBase64(saltBase64),
+      info: encoder.encode(contactShareInfo(senderPubkey, recipientPubkey)),
+    },
+    hkdfKey,
+    256,
+  );
+  return crypto.subtle.importKey("raw", bits, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+}
+
+/**
+ * Bundles contact-level data for one specific recipient. The shared secret is
+ * derived from the sender's private key and the recipient's public key, so only
+ * that recipient can open the payload. The sender's signature binds the
+ * envelope to their identity.
+ */
+export async function encryptContactShare(
+  privateJwk: JsonWebKey,
+  senderPubkey: string,
+  senderName: string,
+  recipientPubkey: string,
+  recipientPublicJwk: JsonWebKey,
+  payload: unknown,
+): Promise<ContactShareEnvelope> {
+  const salt = randomBase64();
+  const createdAt = new Date().toISOString();
+  const key = await deriveContactShareKey(
+    privateJwk,
+    recipientPublicJwk,
+    salt,
+    senderPubkey,
+    recipientPubkey,
+  );
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ciphertext = await crypto.subtle.encrypt(
+    {
+      name: "AES-GCM",
+      iv,
+      additionalData: encoder.encode(
+        contactShareAad({
+          version: 1,
+          kind: "tetractoe-contact-share",
+          senderPubkey,
+          recipientPubkey,
+          createdAt,
+        }),
+      ),
+    },
+    key,
+    encoder.encode(JSON.stringify(payload)),
+  );
+
+  const unsigned = {
+    version: 1 as const,
+    kind: "tetractoe-contact-share" as const,
+    senderPubkey,
+    senderName,
+    recipientPubkey,
+    createdAt,
+    salt,
+    iv: toBase64(new Uint8Array(iv)),
+    ciphertext: toBase64(new Uint8Array(ciphertext)),
+  };
+  const signature = await signText(privateJwk, canonicalJson(unsigned));
+  return { ...unsigned, signature };
+}
+
+export async function decryptContactShare(
+  envelope: ContactShareEnvelope,
+  privateJwk: JsonWebKey,
+  recipientPubkey: string,
+  senderPublicJwk: JsonWebKey,
+): Promise<unknown> {
+  if (envelope.recipientPubkey !== recipientPubkey) {
+    throw new Error("This game history was sent to a different player.");
+  }
+
+  const { signature, ...unsigned } = envelope;
+  if (!(await verifyText(senderPublicJwk, canonicalJson(unsigned), signature))) {
+    throw new Error("This game history could not be verified.");
+  }
+
+  const key = await deriveContactShareKey(
+    privateJwk,
+    senderPublicJwk,
+    envelope.salt,
+    envelope.senderPubkey,
+    envelope.recipientPubkey,
+  );
+  const plaintext = await crypto.subtle.decrypt(
+    {
+      name: "AES-GCM",
+      iv: fromBase64(envelope.iv),
+      additionalData: encoder.encode(contactShareAad(envelope)),
+    },
+    key,
+    fromBase64(envelope.ciphertext),
+  );
+  return JSON.parse(decoder.decode(plaintext));
+}

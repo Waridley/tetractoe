@@ -2510,6 +2510,85 @@ test("creating a game with an existing peer reuses the open game", async ({ brow
   await contextB.close();
 });
 
+test("players can export and share contact game history", async ({ browser, page: pageA }) => {
+  const errors: string[] = [];
+  pageA.on("pageerror", (error) => errors.push(`A: ${error.message}`));
+
+  await openPage(pageA, "/");
+  await pageA.getByRole("button", { name: "Edit display name" }).click();
+  await pageA.locator("#display-name").fill("Alice");
+  await pageA.locator("#display-name").press("Enter");
+  await expect(pageA.locator(".identity-name strong")).toHaveText("Alice");
+
+  await pageA.getByRole("button", { name: "Create invite link" }).click();
+  const inviteLink = await pageA.locator("#invite-link").inputValue();
+
+  const contextB = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const pageB = await contextB.newPage();
+  pageB.on("pageerror", (error) => errors.push(`B: ${error.message}`));
+  await openPage(pageB, inviteLink);
+  await pageB.getByRole("button", { name: "Accept invite and start game" }).click();
+  await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
+  await pageB.getByRole("button", { name: "Back" }).click();
+  await expect(pageB.getByRole("heading", { name: "Your games" })).toBeVisible();
+  await pageB.getByRole("button", { name: "Edit display name" }).click();
+  await pageB.locator("#display-name").fill("Bob");
+  await pageB.locator("#display-name").press("Enter");
+  await expect(pageB.locator(".identity-name strong")).toHaveText("Bob");
+
+  await pageA.reload();
+  await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
+  const activeCards = pageA.locator(
+    'section[aria-labelledby="games-heading"] .card-list .card',
+  );
+  await expect(activeCards).toHaveCount(1, { timeout: 15_000 });
+  await activeCards.first().click();
+  await forfeitGame(pageA);
+  await pageA.getByRole("button", { name: "Done" }).click();
+  await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
+
+  await pageA.locator(".contact-card .contact-open").first().click();
+  await expect(pageA.getByRole("heading", { name: /^Contact: / })).toBeVisible();
+
+  const encryptedDownload = pageA.waitForEvent("download");
+  await pageA.getByRole("button", { name: /^Send to / }).click();
+  const encrypted = await encryptedDownload;
+  const encryptedName = encrypted.suggestedFilename();
+  expect(encryptedName).toMatch(/^tetractoe-games-Alice-with-Bob-\d{4}-\d{2}-\d{2}\.json$/);
+  const encryptedPath = await encrypted.path();
+  const encryptedText = fs.readFileSync(encryptedPath, "utf8");
+  expect(encryptedText).toContain("tetractoe-contact-share");
+  expect(encryptedText).not.toContain('"games"');
+  expect(encryptedText).not.toContain('"stats"');
+
+  const sharedDownload = pageA.waitForEvent("download");
+  await pageA.locator(".share-button").click();
+  const shared = await sharedDownload;
+  const sharedName = shared.suggestedFilename();
+  expect(sharedName).toMatch(
+    /^tetractoe-shared-games-Alice-with-Bob-\d{4}-\d{2}-\d{2}\.json$/,
+  );
+  const sharedPath = await shared.path();
+  const sharedText = fs.readFileSync(sharedPath, "utf8");
+  expect(sharedText).toContain("tetractoe-contact-export");
+  expect(sharedText).toContain('"games"');
+  expect(sharedText).toContain('"stats"');
+
+  await pageB.locator("summary").filter({ hasText: "Settings" }).click();
+  await pageB.locator("#contact-share-file").setInputFiles({
+    name: encryptedName,
+    mimeType: "application/json",
+    buffer: fs.readFileSync(encryptedPath),
+  });
+  await expect(pageB.getByText(/From Alice/)).toBeVisible();
+
+  await expect(pageB.locator(".contact-card").first()).toBeVisible({ timeout: 15_000 });
+  await expect(pageB.locator(".contact-card").first()).toContainText("Alice");
+
+  expect(errors).toEqual([]);
+  await contextB.close();
+});
+
 test("contact details show the active game and log, and blocking moves the contact", async ({
   browser,
   page: pageA,

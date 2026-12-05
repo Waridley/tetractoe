@@ -38,7 +38,7 @@ function isPiece(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value) && value >= 0 && value < 16;
 }
 
-function parseState(value: unknown): GameState | null {
+export function parseGameState(value: unknown): GameState | null {
   if (!isRecord(value)) {
     return null;
   }
@@ -177,7 +177,7 @@ function parseState(value: unknown): GameState | null {
   };
 }
 
-function parseGameMeta(value: unknown): GameMeta | null {
+export function parseGameMeta(value: unknown): GameMeta | null {
   if (!isRecord(value)) {
     return null;
   }
@@ -246,7 +246,7 @@ function parseCachedGame(value: unknown, owner: string): CachedGame | null {
     return null;
   }
 
-  const state = parseState(value.state);
+  const state = parseGameState(value.state);
   if (!state) {
     return null;
   }

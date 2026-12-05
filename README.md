@@ -21,6 +21,7 @@ The repository directory is named `quarto`, but the product name is **Tetractoe*
 - Active, review, and archived game lists cached locally so they survive reloads and relay outages; closed games are removed from the relay after a configurable retention window.
 - Identity backup download and file restore, including contacts and device-only archived games, so the same identity can be used from multiple devices. Active games and relay-retained archived games sync from the relay; device-only archives are copied in the backup and ignored by the relay if absent.
 - First-run onboarding: choose a display name, accept or regenerate a human-readable generated name, or import an existing identity backup file. Display names can be edited later from the header; contact details show the full player ID, and a short suffix of it disambiguates contacts that share a display name.
+- Contact game history export: from a contact's details, send a signed, pairwise-encrypted history that only that contact can import, or use the share action to export a plain file for anyone. Imported histories merge games and statistics into the local player data from Settings.
 - Sanctuary theme by default; system high-contrast preference is honored with a matching light or dark high-contrast theme.
 - PWA manifest and service worker.
 - Opt-in Web Push move notifications; notifications open the matching game.
@@ -144,6 +145,7 @@ For players outside the tailnet, use `tailscale funnel` or a public reverse prox
 - Transport is HTTPS via Tailscale Serve in production.
 - An attacker with the database sees ciphertext and metadata only.
 - A downloaded identity backup file contains the private key, contacts, and any archived games cached only on that device. Treat it as a secret recovery file.
+- A game history file sent to a contact is encrypted for that contact and signed by the sender; the contact can import it without exposing the sender's private key. A shared history file is plain JSON and can be read by anyone who receives it.
 
 ## Current limitations
 

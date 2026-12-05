@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   createIdentity,
+  decryptContactShare,
   decryptState,
   deriveGameKey,
   deriveLegacyGameKey,
   deriveSharedSecret,
+  encryptContactShare,
   encryptState,
   genesisHash,
   hashEnvelope,
@@ -118,6 +120,67 @@ describe("encryption", () => {
     expect(await legacyGenesisHash("game-1")).toBe(
       await sha256Base64("tetralattice:genesis:game-1"),
     );
+  });
+});
+
+describe("contact shares", () => {
+  it("lets the addressed player decrypt a signed share", async () => {
+    const alice = await createIdentity();
+    const bob = await createIdentity();
+    const payload = { games: [{ id: "game-1" }], stats: [{ wins: 1 }] };
+
+    const envelope = await encryptContactShare(
+      alice.privateJwk,
+      alice.publicKeyId,
+      "Alice",
+      bob.publicKeyId,
+      bob.publicJwk,
+      payload,
+    );
+    expect(await decryptContactShare(envelope, bob.privateJwk, bob.publicKeyId, alice.publicJwk)).toEqual(
+      payload,
+    );
+    expect(envelope.ciphertext).not.toContain("game-1");
+  });
+
+  it("rejects a share addressed to someone else", async () => {
+    const alice = await createIdentity();
+    const bob = await createIdentity();
+    const carol = await createIdentity();
+    const envelope = await encryptContactShare(
+      alice.privateJwk,
+      alice.publicKeyId,
+      "Alice",
+      bob.publicKeyId,
+      bob.publicJwk,
+      { games: [] },
+    );
+
+    await expect(
+      decryptContactShare(envelope, carol.privateJwk, carol.publicKeyId, alice.publicJwk),
+    ).rejects.toThrow("different player");
+  });
+
+  it("rejects a share with tampered contents", async () => {
+    const alice = await createIdentity();
+    const bob = await createIdentity();
+    const envelope = await encryptContactShare(
+      alice.privateJwk,
+      alice.publicKeyId,
+      "Alice",
+      bob.publicKeyId,
+      bob.publicJwk,
+      { games: [] },
+    );
+
+    await expect(
+      decryptContactShare(
+        { ...envelope, ciphertext: `${envelope.ciphertext}AAAA` },
+        bob.privateJwk,
+        bob.publicKeyId,
+        alice.publicJwk,
+      ),
+    ).rejects.toThrow();
   });
 });
 

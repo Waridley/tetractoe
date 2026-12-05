@@ -29,6 +29,7 @@ import {
   type StoredIdentity,
 } from "./storage";
 import { backupFileName, createBackupPayload, parseBackup } from "./backup";
+import { applyContactShare, readContactShareFile } from "./contactShare";
 import { createProfileEnvelope, peerPubkeyFor } from "./game";
 import { restoreClosedGames } from "./restoreGames";
 import { generateDisplayName } from "./displayNames";
@@ -294,6 +295,8 @@ export default function App() {
   const [settings, setSettings] = useState<DisplaySettings>(loadSettings);
   const [backupFileInputKey, setBackupFileInputKey] = useState(0);
   const [backupStatus, setBackupStatus] = useState<string | null>(null);
+  const [contactShareFileInputKey, setContactShareFileInputKey] = useState(0);
+  const [contactShareStatus, setContactShareStatus] = useState<string | null>(null);
   const [gamesVersion, setGamesVersion] = useState(0);
   const [restoringGames, setRestoringGames] = useState(false);
   const [restoreGamesStatus, setRestoreGamesStatus] = useState<string | null>(null);
@@ -907,6 +910,44 @@ export default function App() {
     }
   }
 
+  async function selectContactShareFile(file: File | undefined) {
+    if (!file || !identity) {
+      return;
+    }
+
+    let text: string;
+    try {
+      text = await file.text();
+    } catch {
+      setContactShareStatus("Could not read the game history file.");
+      return;
+    }
+
+    setContactShareStatus(null);
+    try {
+      const { payload } = await readContactShareFile(text, identity);
+      const applied = await applyContactShare(payload, identity);
+      setContacts(applied.contacts);
+      setGamesVersion((version) => version + 1);
+
+      const importedGames = applied.importedGames > 0
+        ? `Imported ${applied.importedGames} game${applied.importedGames === 1 ? "" : "s"}.`
+        : "No newer games to import.";
+      const importedStats = applied.importedStats > 0
+        ? ` Updated ${applied.importedStats} statist${applied.importedStats === 1 ? "ic" : "ics"} record${applied.importedStats === 1 ? "" : "s"}.`
+        : "";
+      setContactShareStatus(
+        `${importedGames}${importedStats} From ${applied.sender.displayName}.`,
+      );
+    } catch (caught) {
+      setContactShareStatus(
+        caught instanceof Error ? caught.message : "Could not import the game history.",
+      );
+    } finally {
+      setContactShareFileInputKey((key) => key + 1);
+    }
+  }
+
   async function restoreDeletedGames() {
     if (!identity) {
       return;
@@ -1254,6 +1295,26 @@ export default function App() {
             {backupStatus}
           </p>
         )}
+
+        <div className="invite-box">
+          <label htmlFor="contact-share-file">Game history from another player</label>
+          <input
+            key={contactShareFileInputKey}
+            id="contact-share-file"
+            type="file"
+            accept="application/json,.json"
+            onChange={(event) => void selectContactShareFile(event.currentTarget.files?.[0])}
+          />
+          <p className="muted">
+            Choose a game history file sent by another player. Their games and statistics are
+            added to yours.
+          </p>
+          {contactShareStatus && (
+            <p role="status" aria-live="polite">
+              {contactShareStatus}
+            </p>
+          )}
+        </div>
 
         <div className="setting-row">
           <button

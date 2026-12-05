@@ -12,6 +12,12 @@ import {
 import { compareGamesByEndedDesc, gameResult, isActiveGame } from "../gameSummary";
 import { syncAcknowledgedReviews } from "../reviewSync";
 import {
+  buildContactSharePayload,
+  contactShareFileName,
+  createContactShareEnvelope,
+  sharedContactShareFileName,
+} from "../contactShare";
+import {
   loadCachedGames,
   saveCachedGame,
   type CachedGame,
@@ -55,6 +61,18 @@ function statsInputsForGames(games: CachedGame[]): GameStatsInput[] {
   }));
 }
 
+function downloadJson(text: string, fileName: string): void {
+  const blob = new Blob([text], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = fileName;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 export function ContactScreen({
   identity,
   contact,
@@ -74,6 +92,9 @@ export function ContactScreen({
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [dialog, setDialog] = useState<ContactActionKind | null>(null);
+  const [shareStatus, setShareStatus] = useState<string | null>(null);
+  const [shareError, setShareError] = useState<string | null>(null);
+  const [shareBusy, setShareBusy] = useState(false);
   const gamesRef = useRef<CachedGame[]>([]);
   const refreshRequestRef = useRef(0);
 
@@ -280,6 +301,78 @@ export function ContactScreen({
   const peerRecords = statsStore ? recordsForPeer(statsStore, contact.pubkey) : [];
   const myStatsWithContact = totalPlayerStats(peerRecords);
 
+  async function currentSharePayload() {
+    const store = await recordGames(
+      identity.publicKeyId,
+      statsInputsForGames(gamesRef.current),
+    );
+    return buildContactSharePayload(identity, contact, gamesRef.current, store);
+  }
+
+  async function sendContactHistory() {
+    setShareBusy(true);
+    setShareStatus(null);
+    setShareError(null);
+    try {
+      const payload = await currentSharePayload();
+      const envelope = await createContactShareEnvelope(identity, contact, payload);
+      const name = contactShareFileName(identity.displayName, contact.name);
+      downloadJson(JSON.stringify(envelope, null, 2), name);
+      setShareStatus(
+        `Saved a game history for ${contact.name}. Send the file to them to import it.`,
+      );
+    } catch (caught) {
+      setShareError(
+        caught instanceof Error ? caught.message : "Could not prepare the game history.",
+      );
+    } finally {
+      setShareBusy(false);
+    }
+  }
+
+  async function shareContactHistory() {
+    setShareBusy(true);
+    setShareStatus(null);
+    setShareError(null);
+    try {
+      const payload = await currentSharePayload();
+      const text = JSON.stringify(payload, null, 2);
+      const fileName = sharedContactShareFileName(identity.displayName, contact.name);
+      const file = new File([text], fileName, { type: "application/json" });
+
+      const canShareFile =
+        typeof navigator.share === "function" &&
+        typeof navigator.canShare === "function" &&
+        navigator.canShare({ files: [file] });
+
+      if (canShareFile) {
+        try {
+          await navigator.share({
+            files: [file],
+            title: `Tetractoe games with ${contact.name}`,
+            text: `Game history and statistics for ${contact.name}.`,
+          });
+          setShareStatus("Game history shared.");
+          return;
+        } catch (caught) {
+          if (caught instanceof Error && caught.name === "AbortError") {
+            return;
+          }
+          // Fall back to a download when the browser share sheet is unavailable.
+        }
+      }
+
+      downloadJson(text, fileName);
+      setShareStatus("Game history downloaded to share.");
+    } catch (caught) {
+      setShareError(
+        caught instanceof Error ? caught.message : "Could not share the game history.",
+      );
+    } finally {
+      setShareBusy(false);
+    }
+  }
+
   async function blockContact() {
     await onBlock(contact);
   }
@@ -362,6 +455,57 @@ export function ContactScreen({
             </tr>
           </tbody>
         </table>
+      </section>
+
+      <section aria-labelledby="contact-share-heading">
+        <h2 id="contact-share-heading">Share game history</h2>
+        <p className="muted">
+          Send {contact.name} your games and statistics so they can import them, or share the
+          history with anyone.
+        </p>
+        <div className="toolbar">
+          <button
+            type="button"
+            onClick={() => void sendContactHistory()}
+            disabled={shareBusy}
+          >
+            Send to {contact.name}
+          </button>
+          <button
+            type="button"
+            className="share-button"
+            onClick={() => void shareContactHistory()}
+            disabled={shareBusy}
+          >
+            <svg
+              viewBox="0 0 24 24"
+              width="20"
+              height="20"
+              aria-hidden="true"
+              focusable="false"
+            >
+              <path
+                fill="currentColor"
+                d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92-1.31-2.92-2.92-2.92z"
+              />
+            </svg>
+            <span>Share</span>
+          </button>
+        </div>
+        <p className="hint">
+          The file sent to {contact.name} can only be opened by them. The shared file can be
+          read by anyone who receives it.
+        </p>
+        {shareStatus && (
+          <p role="status" aria-live="polite">
+            {shareStatus}
+          </p>
+        )}
+        {shareError && (
+          <p className="alert" role="alert">
+            {shareError}
+          </p>
+        )}
       </section>
 
       <section aria-labelledby="contact-active-heading">
