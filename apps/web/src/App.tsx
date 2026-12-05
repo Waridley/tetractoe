@@ -45,6 +45,8 @@ import { StatsScreen } from "./components/StatsScreen";
 import { TutorialScreen } from "./components/TutorialScreen";
 import { DisplaySettingsControls } from "./components/DisplaySettingsControls";
 import { NotificationSettings } from "./components/NotificationSettings";
+import { ConnectionBanner } from "./components/ConnectionBanner";
+import { FeedbackSlot } from "./components/FeedbackSlot";
 import { Throbber } from "./components/Throbber";
 import type { DisplaySettings, Theme } from "./types";
 
@@ -1125,24 +1127,22 @@ export default function App() {
             </span>
           )}
         </div>
-        {nameStatus && (
-          <p
-            className={nameStatus.error ? "alert" : "muted"}
-            role={nameStatus.error ? "alert" : "status"}
-            aria-live="polite"
-          >
-            {nameStatus.message}
-          </p>
-        )}
+        <FeedbackSlot
+          className="header-feedback"
+          error={nameStatus?.error ? nameStatus.message : null}
+          message={nameStatus && !nameStatus.error ? nameStatus.message : null}
+        />
 
       </header>
 
+      <ConnectionBanner
+        offline={offline}
+        connecting={!sessionReady && !offline}
+        onRetry={() => void retryConnection()}
+      />
+
       <main id="main-content" tabIndex={-1}>
-        {actionError && (
-          <p className="alert" role="alert">
-            {actionError}
-          </p>
-        )}
+        <FeedbackSlot error={actionError} />
 
         {screen.type === "home" && (
           <HomeScreen

@@ -831,6 +831,38 @@ p {
   background: var(--surface-2);
 }
 
+.connection-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  min-height: 3.25rem;
+  margin: 0 0 1rem;
+  padding: 0.5rem 0.75rem;
+  border: 2px solid var(--border);
+  border-radius: 0.6rem;
+  background: var(--surface);
+}
+
+.connection-banner.notice {
+  padding: 0.5rem 0.75rem;
+  border-color: var(--accent);
+  background: var(--surface-2);
+}
+
+.connection-banner > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.connection-banner .secondary {
+  margin-left: auto;
+}
+
+.header-feedback {
+  min-height: 2.5rem;
+}
+
 .alert {
   padding: 0.75rem;
   border: 2px solid var(--danger);

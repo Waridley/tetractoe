@@ -1897,13 +1897,14 @@ test("relay status recovers after a successful reconnection", async ({ page }) =
   await page.route("**/api/**", (route) => route.abort());
   await page.reload();
   await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
-  await expect(page.locator("div.notice")).toContainText("You're offline");
-  await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+  const connectionBanner = page.locator(".connection-banner");
+  await expect(connectionBanner).toContainText("You're offline");
+  await expect(connectionBanner.getByRole("button", { name: "Try again" })).toBeVisible();
 
   await page.unroute("**/api/**");
-  await page.getByRole("button", { name: "Try again" }).click();
+  await connectionBanner.getByRole("button", { name: "Try again" }).click();
 
-  await expect(page.locator("div.notice")).toHaveCount(0);
+  await expect(page.locator(".connection-offline")).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
 });
 
