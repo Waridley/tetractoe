@@ -33,7 +33,7 @@ import { recordGames, type GameStatsInput } from "../stats";
 import { peerDigestsFromGames, repairPeerStatsFromDigests } from "../statsRepair";
 import type { StatusIndicatorState } from "./StatusIndicator";
 import { ScreenStatus } from "./ScreenStatus";
-import { FeedbackSlot } from "./FeedbackSlot";
+import { InlineFeedback } from "./InlineFeedback";
 import { CardSkeleton } from "./LoadingSkeleton";
 import { UnreadableGamesDialog } from "./UnreadableGamesDialog";
 import { useDelayedFlag } from "../useDelayedFlag";
@@ -60,6 +60,7 @@ interface HomeScreenProps {
   onRulesOverview: () => void;
   onStats: () => void;
   onTutorial: () => void;
+  onRetryConnection: () => void;
   onRelayUnavailable: () => void;
 }
 
@@ -84,6 +85,7 @@ export function HomeScreen({
   onRulesOverview,
   onStats,
   onTutorial,
+  onRetryConnection,
   onRelayUnavailable,
 }: HomeScreenProps) {
   const [games, setGames] = useState<CachedGame[]>([]);
@@ -604,12 +606,23 @@ export function HomeScreen({
     <div>
       <section aria-labelledby="games-heading">
         <h2 id="games-heading">Your games</h2>
-        <FeedbackSlot error={error} />
         <ScreenStatus
           className="notice"
-          indicator={statusIndicator}
-          text={statusText}
-          pendingLabel={pendingLabel}
+          indicator={offline ? "none" : statusIndicator}
+          text={
+            offline
+              ? "You're offline. Showing saved games; offline games still work."
+              : statusText
+          }
+          pendingLabel={offline ? null : pendingLabel}
+          error={error}
+          action={
+            offline && !error ? (
+              <button type="button" onClick={onRetryConnection}>
+                Try again
+              </button>
+            ) : null
+          }
         />
         {loadingGames ? (
           <CardSkeleton />
@@ -812,7 +825,7 @@ export function HomeScreen({
             <button type="button" onClick={() => void copyInviteLink()}>
               Copy link
             </button>
-            <FeedbackSlot message={copyStatus} className="inline-feedback" />
+            <InlineFeedback message={copyStatus} className="inline-feedback" />
           </div>
         )}
       </section>
@@ -861,7 +874,7 @@ export function HomeScreen({
           <button type="button" onClick={() => void handleInstall()}>
             Install app
           </button>
-          <FeedbackSlot message={installStatus} className="inline-feedback" />
+          <InlineFeedback message={installStatus} className="inline-feedback" />
         </section>
       )}
 

@@ -20,7 +20,6 @@ import { Tray } from "./Tray";
 import { PieceIcon } from "./PieceIcon";
 import { PieceAttributes } from "./PieceAttributes";
 import { ScreenStatus } from "./ScreenStatus";
-import { FeedbackSlot } from "./FeedbackSlot";
 import type { Theme, ViewMode } from "../types";
 
 interface TutorialScreenProps {
@@ -769,12 +768,11 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
               ? "Press Start to begin."
               : `Your turn · move ${userMoveIndex + 1} of ${game.playerMoves.length}.`
         }
+        error={hint}
       />
       <p className="sr-only tutorial-status" role="status" aria-live="polite">
         {started ? status : "Press Start to begin the tutorial."}
       </p>
-
-      <FeedbackSlot error={hint} className="inline-feedback" />
 
       <div className="game-layout">
         <div className="board-wrap">

@@ -11,7 +11,6 @@ import {
 } from "@tetractoe/rules";
 import { chooseAutomaMove } from "../automa";
 import { GameView } from "./GameView";
-import { FeedbackSlot } from "./FeedbackSlot";
 import type { Theme, ViewMode } from "../types";
 
 const AUTOMA_PLAYER = 1 as const;
@@ -229,20 +228,14 @@ export function AutomaGameScreen({
         moves automatically after each of your turns.
       </p>
 
-      <FeedbackSlot error={hint} className="inline-feedback" />
-
       <GameView
         title="Practice vs. Automa"
         state={state}
         viewMode={viewMode}
         theme={theme}
         showLabels={showLabels}
-        statusText={automaStatus(
-          state,
-          pendingPlacement,
-          selectedPiece,
-          automaThinking,
-        )}
+        statusText={automaStatus(state, pendingPlacement, selectedPiece, automaThinking)}
+        statusError={hint}
         indicator={automaThinking ? "spinner" : "none"}
         pendingPlacement={pendingPlacement}
         selectedPiece={selectedPiece}
@@ -253,14 +246,11 @@ export function AutomaGameScreen({
         busy={automaThinking}
       />
 
-      <FeedbackSlot
-        message={
-          automaMessage && state.status === "active" && !automaThinking
-            ? automaMessage
-            : null
-        }
-        className="inline-feedback"
-      />
+      {automaMessage && state.status === "active" && !automaThinking && (
+        <p className="muted" role="status" aria-live="polite">
+          {automaMessage}
+        </p>
+      )}
     </>
   );
 }

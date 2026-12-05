@@ -144,7 +144,7 @@ Prefer plain outcomes: "you're offline", "saved games", "invite link", "move not
 
 - Keep the end-to-end encryption and blind-relay model intact.
 - Keep accessibility behavior and existing UI constraints unless the task explicitly changes them.
-- Keep asynchronous status and feedback inside the shared persistent regions (`ScreenStatus`, `FeedbackSlot`, `ConnectionBanner`). Do not insert new loading indicators or notices into the content flow.
+- Prefer a single status bar per screen (`ScreenStatus`) and keep contextual feedback next to its action with `InlineFeedback`. Do not add empty reserved slots, a global "connected" banner, or standalone throbbers.
 - Keep rule validation on the client; the relay validates envelope integrity and metadata only.
 - Do not expose secrets, private keys, or local database contents.
 - Report any command that could not be run and why.

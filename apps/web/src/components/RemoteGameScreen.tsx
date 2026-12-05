@@ -45,7 +45,6 @@ import { ForfeitDialog } from "./ForfeitDialog";
 import { NotificationPrompt } from "./NotificationPrompt";
 import type { StatusIndicatorState } from "./StatusIndicator";
 import { ScreenStatus } from "./ScreenStatus";
-import { FeedbackSlot } from "./FeedbackSlot";
 import { BoardSkeleton } from "./LoadingSkeleton";
 import { useDelayedFlag } from "../useDelayedFlag";
 import type { Theme, ViewMode } from "../types";
@@ -943,7 +942,6 @@ export function RemoteGameScreen({
   if (!game || !state) {
     return (
       <section className="game">
-        <FeedbackSlot error={error} />
         <div className="toolbar">
           <button type="button" className="secondary" onClick={onBack}>
             Back
@@ -958,12 +956,11 @@ export function RemoteGameScreen({
           className="status"
           indicator={error || offline ? "none" : "spinner"}
           text={
-            error
-              ? "Could not load the game."
-              : offline
-                ? "You're offline and this game isn't saved here."
-                : "Loading game…"
+            offline
+              ? "You're offline and this game isn't saved here."
+              : "Loading game…"
           }
+          error={error}
         />
         <div className="game-layout">
           <div className="board-wrap">
@@ -1077,6 +1074,16 @@ export function RemoteGameScreen({
     pendingLabel = "Refreshing game status…";
   }
 
+  const statusOverride = offline
+    ? "You're offline — showing the saved game."
+    : null;
+  const visibleStatus = statusOverride ?? status;
+  const visiblePending = statusOverride || error ? null : pendingLabel;
+  const hasOfferActions = Boolean(
+    (closedGame && activePeerGameId) || pendingOfferKind || canStartRematch,
+  );
+  const showOfferPanel = hasOfferActions || Boolean(rematchNotice);
+
   return (
     <>
       <div className="toolbar">
@@ -1115,49 +1122,63 @@ export function RemoteGameScreen({
         )}
       </div>
 
-      <div className="toolbar offer-actions">
-        {closedGame && activePeerGameId && (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => onOpenGame(activePeerGameId, peerDisplayName)}
-          >
-            Go to active game
-          </button>
-        )}
+      {showOfferPanel && (
+        <div className="offer-panel">
+          {rematchNotice && (
+            <p className="notice" role="status" aria-live="polite">
+              {rematchNotice}
+            </p>
+          )}
+          {hasOfferActions && (
+            <div className="toolbar">
+              {closedGame && activePeerGameId && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => onOpenGame(activePeerGameId, peerDisplayName)}
+                >
+                  Go to active game
+                </button>
+              )}
 
-        {pendingOfferKind && offerRequestedByPeer && (
-          <button
-            type="button"
-            className="secondary"
-            disabled={busy}
-            onClick={() => setDeclineDialog(pendingOfferKind)}
-          >
-            Decline {pendingOfferKind}
-          </button>
-        )}
-        {pendingOfferKind && offerRequestedByMe && (
-          <button
-            type="button"
-            className="secondary"
-            disabled={busy}
-            onClick={() =>
-              pendingOfferKind === "match" ? void cancelMatch() : void cancelRematch()
-            }
-          >
-            Cancel {pendingOfferKind}
-          </button>
-        )}
+              {pendingOfferKind && offerRequestedByPeer && (
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={busy}
+                  onClick={() => setDeclineDialog(pendingOfferKind)}
+                >
+                  Decline {pendingOfferKind}
+                </button>
+              )}
+              {pendingOfferKind && offerRequestedByMe && (
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={busy}
+                  onClick={() =>
+                    pendingOfferKind === "match" ? void cancelMatch() : void cancelRematch()
+                  }
+                >
+                  Cancel {pendingOfferKind}
+                </button>
+              )}
 
-        {canStartRematch && (
-          <button type="button" disabled={busy} onClick={() => void requestRematch()}>
-            Rematch
-          </button>
-        )}
-      </div>
+              {canStartRematch && (
+                <button type="button" disabled={busy} onClick={() => void requestRematch()}>
+                  Rematch
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
-      <FeedbackSlot error={error} message={message} />
-      <FeedbackSlot message={rematchNotice} className="inline-feedback" />
+      {message && (
+        <p className="notice" role="status" aria-live="polite">
+          {message}
+        </p>
+      )}
 
       <GameView
         title={`Game with ${peerDisplayName}`}
@@ -1167,8 +1188,9 @@ export function RemoteGameScreen({
         viewMode={viewMode}
         theme={theme}
         showLabels={showLabels}
-        statusText={status}
-        pendingLabel={pendingLabel}
+        statusText={visibleStatus}
+        statusError={error}
+        pendingLabel={visiblePending}
         indicator={indicator}
         pendingPlacement={pendingPlacement}
         selectedPiece={selectedPiece}

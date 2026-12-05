@@ -10,7 +10,6 @@ import {
 } from "@tetractoe/rules";
 import type { GameState } from "@tetractoe/rules";
 import { GameView } from "./GameView";
-import { FeedbackSlot } from "./FeedbackSlot";
 import type { Theme, ViewMode } from "../types";
 
 interface LocalGameScreenProps {
@@ -138,8 +137,6 @@ export function LocalGameScreen({ viewMode, theme, showLabels, onBack }: LocalGa
         </button>
       </div>
 
-      <FeedbackSlot error={hint} className="inline-feedback" />
-
       <GameView
         title="Offline Game"
         state={state}
@@ -147,6 +144,7 @@ export function LocalGameScreen({ viewMode, theme, showLabels, onBack }: LocalGa
         theme={theme}
         showLabels={showLabels}
         statusText={localStatus(state, pendingPlacement, selectedPiece)}
+        statusError={hint}
         pendingPlacement={pendingPlacement}
         selectedPiece={selectedPiece}
         myTurn={state.status === "active"}

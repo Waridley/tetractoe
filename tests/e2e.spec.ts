@@ -1643,8 +1643,8 @@ test("cached game list and archived logs survive an unreachable relay", async ({
 
   await pageA.locator(".game-log .card").click();
   await expect(pageA.getByRole("heading", { name: /^Game with / })).toBeVisible();
-  await expect(pageA.locator(".status")).toContainText("You forfeited");
-  await expect(pageA.locator(".connection-banner")).toContainText("You're offline");
+  await expect(pageA.locator(".status")).toContainText("You're offline");
+  await expect(pageA.getByRole("heading", { name: "Game over" })).toBeVisible();
 
   await contextB.close();
 });
@@ -1907,10 +1907,10 @@ test("async status rows reserve their space and keep content stable", async ({ p
   const gamesHeading = page.getByRole("heading", { name: "Your games" });
   await expect(gamesHeading).toBeVisible();
 
-  const banner = page.locator(".connection-banner");
+  const homeStatus = page.locator('section[aria-labelledby="games-heading"] .screen-status');
   await page.evaluate(() => window.scrollTo(0, 0));
   const gamesHeadingBefore = await gamesHeading.boundingBox();
-  const bannerBefore = await banner.boundingBox();
+  const homeStatusBefore = await homeStatus.boundingBox();
 
   await page.route("**/api/**", async (route) => {
     await new Promise((resolve) => setTimeout(resolve, 1500));
@@ -1920,9 +1920,11 @@ test("async status rows reserve their space and keep content stable", async ({ p
   await expect(gamesHeading).toBeVisible();
   await page.evaluate(() => window.scrollTo(0, 0));
 
-  await expect(page.locator(".refresh-status").first()).toContainText("Connecting…");
+  await expect(homeStatus.locator(".refresh-status")).toContainText(
+    /Connecting…|Loading games…/,
+  );
   expect((await gamesHeading.boundingBox())?.y).toBe(gamesHeadingBefore?.y);
-  expect((await banner.boundingBox())?.height).toBe(bannerBefore?.height);
+  expect((await homeStatus.boundingBox())?.height).toBe(homeStatusBefore?.height);
 
   await page.unroute("**/api/**");
   await page.getByRole("button", { name: "Stats", exact: true }).click();
@@ -1951,14 +1953,14 @@ test("relay status recovers after a successful reconnection", async ({ page }) =
   await page.route("**/api/**", (route) => route.abort());
   await page.reload();
   await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
-  const connectionBanner = page.locator(".connection-banner");
-  await expect(connectionBanner).toContainText("You're offline");
-  await expect(connectionBanner.getByRole("button", { name: "Try again" })).toBeVisible();
+  const offlineStatus = page.locator('section[aria-labelledby="games-heading"] .screen-status');
+  await expect(offlineStatus).toContainText("You're offline");
+  await expect(offlineStatus.getByRole("button", { name: "Try again" })).toBeVisible();
 
   await page.unroute("**/api/**");
-  await connectionBanner.getByRole("button", { name: "Try again" }).click();
+  await offlineStatus.getByRole("button", { name: "Try again" }).click();
 
-  await expect(page.locator(".connection-offline")).toHaveCount(0);
+  await expect(offlineStatus).not.toContainText("You're offline");
   await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
 });
 
@@ -2046,7 +2048,7 @@ test("practice against the Automa is a separate mode and it replies automaticall
   await expect(page.getByRole("button", { name: "Used Light Big Round Hollow" })).toBeDisabled();
   await expect(page.locator(".tray .piece-button")).toHaveCount(16);
   await expect(
-    page.locator(".notice").filter({ hasText: "The Automa placed" }),
+    page.locator(".muted").filter({ hasText: "The Automa placed" }),
   ).toContainText("The Automa placed Light Big Round Hollow");
   expect(await runAxe(page)).toEqual([]);
 

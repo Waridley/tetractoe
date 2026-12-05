@@ -45,8 +45,6 @@ import { StatsScreen } from "./components/StatsScreen";
 import { TutorialScreen } from "./components/TutorialScreen";
 import { DisplaySettingsControls } from "./components/DisplaySettingsControls";
 import { NotificationSettings } from "./components/NotificationSettings";
-import { ConnectionBanner } from "./components/ConnectionBanner";
-import { FeedbackSlot } from "./components/FeedbackSlot";
 import { ScreenStatus } from "./components/ScreenStatus";
 import type { DisplaySettings, Theme } from "./types";
 
@@ -1131,22 +1129,23 @@ export default function App() {
             </span>
           )}
         </div>
-        <FeedbackSlot
-          className="header-feedback"
-          error={nameStatus?.error ? nameStatus.message : null}
-          message={nameStatus && !nameStatus.error ? nameStatus.message : null}
-        />
-
+        {nameStatus && (
+          <p
+            className={nameStatus.error ? "alert" : "muted"}
+            role={nameStatus.error ? "alert" : "status"}
+            aria-live="polite"
+          >
+            {nameStatus.message}
+          </p>
+        )}
       </header>
 
-      <ConnectionBanner
-        offline={offline}
-        connecting={!sessionReady && !offline}
-        onRetry={() => void retryConnection()}
-      />
-
       <main id="main-content" tabIndex={-1}>
-        <FeedbackSlot error={actionError} />
+        {actionError && (
+          <p className="alert" role="alert">
+            {actionError}
+          </p>
+        )}
 
         {screen.type === "home" && (
           <HomeScreen
@@ -1164,6 +1163,7 @@ export default function App() {
             onRulesOverview={() => navigate({ type: "rules" })}
             onStats={() => navigate({ type: "stats" })}
             onTutorial={() => navigate({ type: "tutorial" })}
+            onRetryConnection={() => void retryConnection()}
             onRelayUnavailable={markRelayUnavailable}
           />
         )}
@@ -1173,6 +1173,7 @@ export default function App() {
           key={screen.contact.pubkey}
           identity={identity}
           contact={screen.contact}
+          offline={offline}
           relayReady={sessionReady && !offline}
           gamesVersion={gamesVersion}
           onBack={goBack}
@@ -1214,6 +1215,7 @@ export default function App() {
       {screen.type === "stats" && (
         <StatsScreen
           identity={identity}
+          offline={offline}
           relayReady={sessionReady && !offline}
           onBack={goBack}
           onRelayUnavailable={markRelayUnavailable}
@@ -1290,7 +1292,11 @@ export default function App() {
           </p>
         </div>
 
-        <FeedbackSlot message={backupStatus} className="inline-feedback" />
+        {backupStatus && (
+          <p role="status" aria-live="polite">
+            {backupStatus}
+          </p>
+        )}
 
         <div className="invite-box">
           <label htmlFor="contact-share-file">Game history from another player</label>
@@ -1305,7 +1311,11 @@ export default function App() {
             Choose a game history file sent by another player. Their games and statistics are
             added to yours.
           </p>
-          <FeedbackSlot message={contactShareStatus} className="inline-feedback" />
+          {contactShareStatus && (
+            <p role="status" aria-live="polite">
+              {contactShareStatus}
+            </p>
+          )}
         </div>
 
         <div className="setting-row">
@@ -1316,11 +1326,16 @@ export default function App() {
           >
             Restore deleted games
           </button>
-          <ScreenStatus
-            indicator={restoringGames ? "spinner" : "none"}
-            text={restoringGames ? "Restoring closed games…" : ""}
-          />
-          <FeedbackSlot message={restoreGamesStatus} className="inline-feedback" />
+          {restoringGames && (
+            <p className="muted" role="status" aria-live="polite">
+              Restoring closed games…
+            </p>
+          )}
+          {restoreGamesStatus && (
+            <p role="status" aria-live="polite">
+              {restoreGamesStatus}
+            </p>
+          )}
         </div>
       </details>
     </div>

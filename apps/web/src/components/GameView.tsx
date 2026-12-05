@@ -17,6 +17,7 @@ interface GameViewProps {
   theme: Theme;
   showLabels: boolean;
   statusText: string;
+  statusError?: string | null;
   pendingLabel?: string | null;
   indicator?: StatusIndicatorState;
   pendingPlacement: number | null;
@@ -38,6 +39,7 @@ export function GameView({
   theme,
   showLabels,
   statusText,
+  statusError = null,
   pendingLabel = null,
   indicator = "none",
   pendingPlacement,
@@ -72,6 +74,7 @@ export function GameView({
         indicator={indicator}
         text={statusText}
         pendingLabel={pendingLabel}
+        error={statusError}
       />
 
       <div className="game-layout">

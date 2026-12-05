@@ -3,7 +3,7 @@ import { generateDisplayName } from "../displayNames";
 import type { DisplaySettings } from "../types";
 import { DisplaySettingsControls } from "./DisplaySettingsControls";
 import { ScreenStatus } from "./ScreenStatus";
-import { FeedbackSlot } from "./FeedbackSlot";
+import { InlineFeedback } from "./InlineFeedback";
 
 interface OnboardingScreenProps {
   initialName: string;
@@ -67,8 +67,6 @@ export function OnboardingScreen({
         Tetractoe saves your player profile here. A random display name has been filled in below;
         edit it or generate another one. The other player will see this name in games and invites.
       </p>
-
-      <FeedbackSlot error={error} />
 
       <form
         id="onboarding-name-form"
@@ -152,7 +150,7 @@ export function OnboardingScreen({
               If you have a Tetractoe player backup file, choose it here. Importing replaces the new
               player set up here and restores its contacts and saved games.
             </p>
-            <FeedbackSlot error={fileError} className="inline-feedback" />
+            <InlineFeedback error={fileError} className="inline-feedback" />
             <label htmlFor="onboarding-backup">Player backup file</label>
             <input
               id="onboarding-backup"
@@ -201,8 +199,9 @@ export function OnboardingScreen({
       </div>
 
       <ScreenStatus
-        indicator={busy ? "spinner" : "none"}
-        text={busy ? "Setting up your player…" : ""}
+        indicator={busy && !error ? "spinner" : "none"}
+        text={busy ? "Setting up your player…" : "Choose a display name to continue."}
+        error={error}
       />
     </section>
   );

@@ -34,12 +34,13 @@ import {
 import { ContactActionDialog, type ContactActionKind } from "./ContactActionDialog";
 import { StatValue } from "./StatValue";
 import { ScreenStatus } from "./ScreenStatus";
-import { FeedbackSlot } from "./FeedbackSlot";
+import { InlineFeedback } from "./InlineFeedback";
 import { CardSkeleton } from "./LoadingSkeleton";
 
 interface ContactScreenProps {
   identity: StoredIdentity;
   contact: Contact;
+  offline: boolean;
   relayReady: boolean;
   gamesVersion: number;
   onBack: () => void;
@@ -79,6 +80,7 @@ function downloadJson(text: string, fileName: string): void {
 export function ContactScreen({
   identity,
   contact,
+  offline,
   relayReady,
   gamesVersion,
   onBack,
@@ -423,20 +425,29 @@ export function ContactScreen({
         </p>
 
         <ScreenStatus
-          indicator={loadingGames || showRefresh ? "spinner" : relayReady ? "check" : "none"}
-          text={
-            loadingGames
-              ? "Loading games…"
-              : showRefresh
-                ? "Refreshing game status…"
+          indicator={
+            offline
+              ? "none"
+              : loadingGames || showRefresh
+                ? "spinner"
                 : relayReady
-                  ? "Games with this contact are up to date."
-                  : ""
+                  ? "check"
+                  : "none"
           }
+          text={
+            offline
+              ? "You're offline. Showing saved game information."
+              : loadingGames
+                ? "Loading games…"
+                : showRefresh
+                  ? "Refreshing game status…"
+                  : relayReady
+                    ? "Games with this contact are up to date."
+                    : "Games with this contact are unavailable."
+          }
+          error={error}
         />
       </section>
-
-      <FeedbackSlot error={error} />
 
       <section aria-labelledby="contact-stats-heading">
         <h2 id="contact-stats-heading">Statistics</h2>
@@ -494,7 +505,7 @@ export function ContactScreen({
           The file sent to {contact.name} can only be opened by them. The shared file can be
           read by anyone who receives it.
         </p>
-        <FeedbackSlot error={shareError} message={shareStatus} className="inline-feedback" />
+        <InlineFeedback error={shareError} message={shareStatus} className="inline-feedback" />
       </section>
 
       <section aria-labelledby="contact-active-heading">

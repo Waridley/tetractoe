@@ -1,6 +1,5 @@
 import type { VerifiedInvite } from "../invite";
 import { ScreenStatus } from "./ScreenStatus";
-import { FeedbackSlot } from "./FeedbackSlot";
 
 interface JoinScreenProps {
   invite: VerifiedInvite;
@@ -31,10 +30,10 @@ export function JoinScreen({ invite, busy, error, onAccept, onCancel }: JoinScre
           Accepting creates a game between you and {invite.name}. You can rematch later from your contacts.
         </p>
 
-        <FeedbackSlot error={error} />
         <ScreenStatus
-          indicator={busy ? "spinner" : "none"}
-          text={busy ? "Creating game…" : ""}
+          indicator={busy && !error ? "spinner" : "none"}
+          text={busy ? "Creating game…" : "Accept the invite to start a game."}
+          error={error}
         />
       </section>
     </div>

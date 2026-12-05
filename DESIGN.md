@@ -372,11 +372,12 @@ Accessibility is a primary requirement, not a polish step.
 
 ### UI stability
 
-- Loading, connection, error, and action-confirmation messages render inside persistent, height-reserved regions. They are not conditionally inserted into the normal content flow.
-- `ScreenStatus` owns per-screen loading and connection lines, `FeedbackSlot` owns short action feedback, and `ConnectionBanner` owns the single online/offline banner. Do not add new standalone throbbers, notices, or alerts beside page content.
-- Async content uses placeholders that match the final footprint: card-shaped skeletons for game lists, the full statistics grid while values load, and a board-sized placeholder while the 3D renderer loads.
-- Dynamic action groups, such as rematch and match offers, keep a reserved row so controls that load after the game does not move the board.
-- User-initiated panels and modal dialogs may still change size; the reserved regions are for automatic loading, connection, and feedback changes.
+- Prefer one status bar per screen. `ScreenStatus` carries the most important message: an error first, then a pending label, then normal status copy.
+- Connection text is only shown when something is wrong or still connecting. There is no persistent global "connected" banner.
+- Do not leave empty reserved slots around screen titles. If space is genuinely needed while data loads, use a placeholder that resembles the content it replaces, such as a card skeleton, the statistics grid, or a board-sized block.
+- Keep contextual information next to its context. The current piece, piece pool, and turn guidance stay in the game panel; rematch and match offers keep their notices and controls together in the offer panel.
+- Short confirmations for copy, share, backup, and similar actions use `InlineFeedback` only where that action lives. It renders nothing when empty.
+- User-initiated panels and modal dialogs may still change size. Automatic loading and connection changes should not create empty gaps.
 - Add a Playwright bounding-box check when adding a new asynchronous status surface.
 
 ### Contrast and redundant encoding

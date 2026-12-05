@@ -10,11 +10,11 @@ import {
 } from "../stats";
 import { StatValue } from "./StatValue";
 import { ScreenStatus } from "./ScreenStatus";
-import { FeedbackSlot } from "./FeedbackSlot";
 import { StatsSkeleton } from "./LoadingSkeleton";
 
 interface StatsScreenProps {
   identity: StoredIdentity;
+  offline: boolean;
   relayReady: boolean;
   onBack: () => void;
   onRelayUnavailable: () => void;
@@ -32,6 +32,7 @@ function statsInputsForGames(games: CachedGame[]): GameStatsInput[] {
 
 export function StatsScreen({
   identity,
+  offline,
   relayReady,
   onBack,
   onRelayUnavailable,
@@ -137,18 +138,28 @@ export function StatsScreen({
           Your results and move counts are saved with your player.
         </p>
 
-        <FeedbackSlot error={error} />
         <ScreenStatus
-          indicator={loading || refreshing ? "spinner" : relayReady ? "check" : "none"}
-          text={
-            loading
-              ? "Loading statistics…"
-              : refreshing
-                ? "Updating statistics from saved games…"
+          indicator={
+            offline
+              ? "none"
+              : loading || refreshing
+                ? "spinner"
                 : relayReady
-                  ? "Statistics are up to date."
-                  : ""
+                  ? "check"
+                  : "none"
           }
+          text={
+            offline
+              ? "You're offline. Showing saved statistics."
+              : loading
+                ? "Loading statistics…"
+                : refreshing
+                  ? "Updating statistics from saved games…"
+                  : relayReady
+                    ? "Statistics are up to date."
+                    : "Statistics are unavailable right now."
+          }
+          error={error}
         />
 
         {loading ? (

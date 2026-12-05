@@ -1,6 +1,4 @@
 import { useEffect, useState } from "react";
-import { FeedbackSlot } from "./FeedbackSlot";
-import { ScreenStatus } from "./ScreenStatus";
 import {
   disableNotifications,
   enableNotifications,
@@ -89,6 +87,11 @@ export function NotificationSettings({ relayReady }: NotificationSettingsProps) 
         </p>
       ) : (
         <>
+          {permissionBlocked && (
+            <p className="alert" role="alert">
+              Notifications are blocked for this site. Allow them in your browser settings first.
+            </p>
+          )}
           <button
             type="button"
             onClick={() => void toggleNotifications()}
@@ -96,22 +99,19 @@ export function NotificationSettings({ relayReady }: NotificationSettingsProps) 
           >
             {state.subscribed ? "Disable move notifications" : "Enable move notifications"}
           </button>
-          <ScreenStatus
-            indicator={!relayReady ? "none" : "check"}
-            text={!relayReady ? "Connect to change notification settings." : ""}
-          />
+          {!relayReady && <p className="muted">Connect to change notification settings.</p>}
         </>
       )}
-      <FeedbackSlot
-        error={
-          error ??
-          (permissionBlocked
-            ? "Notifications are blocked for this site. Allow them in your browser settings first."
-            : null)
-        }
-        message={message}
-        className="inline-feedback"
-      />
+      {message && (
+        <p role="status" aria-live="polite">
+          {message}
+        </p>
+      )}
+      {error && (
+        <p className="alert" role="alert">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

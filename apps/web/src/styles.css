@@ -742,13 +742,9 @@ p {
   min-height: 3.25rem;
 }
 
-/* Action feedback (errors, confirmations) keeps its own reserved space. */
-.feedback-slot {
-  min-height: 3.25rem;
-}
-
-.feedback-slot > :first-child {
-  margin-top: 0;
+.screen-status > button {
+  margin-left: auto;
+  flex: none;
 }
 
 .skeleton-list .skeleton-card {
@@ -840,41 +836,6 @@ p {
   background: var(--surface-2);
 }
 
-.connection-banner {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem 0.75rem;
-  min-height: 3.25rem;
-  margin: 0 0 1rem;
-  padding: 0.5rem 0.75rem;
-  border: 2px solid var(--border);
-  border-radius: 0.6rem;
-  background: var(--surface);
-}
-
-.connection-banner.notice {
-  padding: 0.5rem 0.75rem;
-  border-color: var(--accent);
-  background: var(--surface-2);
-}
-
-.connection-banner > span {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.connection-banner .secondary {
-  margin-left: auto;
-}
-
-.header-feedback {
-  min-height: 2.5rem;
-}
-
-.inline-feedback {
-  min-height: 2rem;
-}
 
 .alert {
   padding: 0.75rem;
@@ -891,11 +852,6 @@ p {
   margin: 0.75rem 0 1rem;
 }
 
-/* Offer controls load after the game. Keep their row present so the game
-   below does not move when a rematch or match controls become available. */
-.offer-actions {
-  min-height: 3rem;
-}
 
 .share-button {
   display: inline-flex;
