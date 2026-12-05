@@ -19,9 +19,10 @@ import {
 import {
   createMoveEnvelope,
   loadGameState,
-  loadPeerDisplayName,
+  loadPeerProfile,
   peerPubkeyFor,
   playerIndexFor,
+  publishProfile,
   rematchFirstPlayer,
   statusText,
 } from "../game";
@@ -36,6 +37,7 @@ import {
   type StoredIdentity,
 } from "../storage";
 import { recordGames } from "../stats";
+import { repairPeerStatsFromDigests } from "../statsRepair";
 import { GameView } from "./GameView";
 import { DeclineMatchDialog } from "./DeclineMatchDialog";
 import { DeleteGameDialog } from "./DeleteGameDialog";
@@ -207,8 +209,11 @@ export function RemoteGameScreen({
       }
       const fingerprint = await fingerprintFromJwk(JSON.parse(peer) as JsonWebKey);
       let remoteName = peerName;
+      let profileStatsDigest: string | null = null;
       try {
-        const profileName = await loadPeerDisplayName(detail, identity, peer);
+        const profile = await loadPeerProfile(detail, identity, peer);
+        const profileName = profile.displayName;
+        profileStatsDigest = profile.statsDigest;
         if (profileName) {
           const profileIsAutomatic = isAutomaticName(profileName, fingerprint);
           const peerIsAutomatic =
@@ -257,10 +262,19 @@ export function RemoteGameScreen({
             myIndex: playerIndexFor(detail.game, identity.publicKeyId),
             state: loaded.state,
             history: historyRef.current ?? undefined,
+            savedAt: detail.game.updatedAt,
           },
         ]);
       } catch {
         // Statistics are a local convenience; the game remains usable.
+      }
+
+      // The profile digest rides along with regular play; repair drifted
+      // local statistics in the background when it disagrees.
+      if (profileStatsDigest) {
+        void repairPeerStatsFromDigests(identity, new Map([[peer, profileStatsDigest]])).catch(
+          () => {},
+        );
       }
     } catch (caught) {
       if (requestId !== refreshRequestRef.current) {
@@ -478,11 +492,16 @@ export function RemoteGameScreen({
             myIndex: playerIndexFor(game, identity.publicKeyId),
             state: next,
             history: historyRef.current ?? undefined,
+            savedAt: game.updatedAt,
           },
         ]);
       } catch {
         // Statistics are a local convenience; the move remains committed.
       }
+
+      // Keep the published statistics digest fresh with each move so the
+      // opponent can detect drifted records.
+      void publishProfile(game, identity, peerPubkey).catch(() => {});
     } catch (caught) {
       if (caught instanceof ApiError && caught.status === 409) {
         setMessage("Another move arrived first. Refreshing the game.");
@@ -544,11 +563,14 @@ export function RemoteGameScreen({
             myIndex: playerIndexFor(game, identity.publicKeyId),
             state: next,
             history: historyRef.current ?? undefined,
+            savedAt: game.updatedAt,
           },
         ]);
       } catch {
         // Statistics are a local convenience; the forfeit remains committed.
       }
+
+      void publishProfile(game, identity, peerPubkey).catch(() => {});
     } catch (caught) {
       if (caught instanceof ApiError && caught.status === 409) {
         setMessage("Another move arrived first. Refreshing the game.");

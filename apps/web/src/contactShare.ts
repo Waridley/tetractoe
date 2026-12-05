@@ -8,7 +8,13 @@ import {
 import { ATTRIBUTES } from "@tetractoe/rules";
 import { parseGameMeta, parseGameState } from "./backup";
 import { peerPubkeyFor, playerIndexFor } from "./game";
-import { recordGames, type GameStatsRecord, type PlayerStats, type StatsStore } from "./stats";
+import {
+  normalizeStatsTimestamp,
+  recordGames,
+  type GameStatsRecord,
+  type PlayerStats,
+  type StatsStore,
+} from "./stats";
 import {
   loadCachedGames,
   loadContacts,
@@ -187,6 +193,7 @@ function parseStatsRecord(value: unknown): GameStatsRecord | null {
     myIndex: value.myIndex,
     seq: value.seq,
     exact: value.exact,
+    savedAt: normalizeStatsTimestamp(value.savedAt),
     players: [first, second],
   };
 }
@@ -491,20 +498,34 @@ export async function applyContactShare(
     }
 
     const myIndex = playerIndexFor(game.meta, identity.publicKeyId);
+    // The write time is clamped to the relay-recorded game activity time so a
+    // file cannot carry a forged future timestamp.
+    const metaSavedAt = normalizeStatsTimestamp(game.meta.updatedAt);
+    const savedAt =
+      record.savedAt && metaSavedAt && record.savedAt <= metaSavedAt
+        ? record.savedAt
+        : metaSavedAt || record.savedAt;
     const target: GameStatsRecord = {
       ...record,
+      savedAt,
       peer: payload.sender.publicKeyId,
       myIndex,
     };
     const existing = statsStore.games[record.gameId];
-    if (
+    const existingSavedAt = existing?.savedAt ?? "";
+    // Import overwrites the local record for a shared game instead of adding
+    // to it, so repeated imports and pre-existing records cannot inflate
+    // statistics. Stale exports (older sequence) never regress local data.
+    const canOverwrite =
       !existing ||
       target.seq > existing.seq ||
-      (target.seq === existing.seq && target.exact && !existing.exact)
-    ) {
-      statsStore.games[record.gameId] = target;
-      importedStats += 1;
+      (target.seq === existing.seq &&
+        (target.savedAt >= existingSavedAt || (target.exact && !existing.exact)));
+    if (!canOverwrite) {
+      continue;
     }
+    statsStore.games[record.gameId] = target;
+    importedStats += 1;
   }
 
   // Save the imported records before recalculating, so exact imported
@@ -521,6 +542,7 @@ export async function applyContactShare(
       peer: payload.sender.publicKeyId,
       myIndex: playerIndexFor(game.meta, identity.publicKeyId),
       state: game.state,
+      savedAt: game.meta.updatedAt,
     }));
     await recordGames(identity.publicKeyId, entries);
   }

@@ -24,7 +24,8 @@ import {
   verifyText,
   type MoveEnvelope,
 } from "@tetractoe/crypto";
-import type { GameDetail, GameMeta, ProfileEnvelope } from "./api";
+import { postProfile, type GameDetail, type GameMeta, type ProfileEnvelope } from "./api";
+import { peerStatsDigest } from "./stats";
 import type { StoredIdentity } from "./storage";
 
 export function peerPubkeyFor(game: GameMeta, myPubkey: string): string {
@@ -206,8 +207,12 @@ export async function createProfileEnvelope(
   const { key: gameKey } = await gameKeyFor(game, identity, peerJwk);
 
   const actorPubkey = identity.publicKeyId;
+  // The digest lets the peer detect drifted local statistics and repair them.
+  // An empty digest is published when local statistics cannot be read; the
+  // peer treats it as a mismatch and repairs from their own data.
+  const statsDigest = await peerStatsDigest(identity.publicKeyId, peerPubkey).catch(() => "");
   const { ciphertext, iv } = await encryptState(
-    { displayName: identity.displayName },
+    { displayName: identity.displayName, statsDigest },
     gameKey,
     profileAad(game.id, actorPubkey),
   );
@@ -217,14 +222,19 @@ export async function createProfileEnvelope(
   return { ...payload, signature };
 }
 
-export async function loadPeerDisplayName(
+export interface PeerProfile {
+  displayName: string | null;
+  statsDigest: string | null;
+}
+
+export async function loadPeerProfile(
   detail: GameDetail,
   identity: StoredIdentity,
   peerPubkey: string,
-): Promise<string | null> {
+): Promise<PeerProfile> {
   const profile = detail.profiles.find((item) => item.actorPubkey === peerPubkey);
   if (!profile) {
-    return null;
+    return { displayName: null, statsDigest: null };
   }
   if (profile.gameId !== detail.game.id) {
     throw new Error("Display name profile belongs to a different game");
@@ -246,12 +256,27 @@ export async function loadPeerDisplayName(
     profile.ciphertext,
     profile.iv,
     profileAad(profile.gameId, profile.actorPubkey),
-  )) as { displayName?: unknown };
+  )) as { displayName?: unknown; statsDigest?: unknown };
 
   if (typeof decrypted.displayName !== "string" || !decrypted.displayName.trim()) {
     throw new Error("Display name profile is invalid");
   }
-  return decrypted.displayName.trim();
+  return {
+    displayName: decrypted.displayName.trim(),
+    statsDigest:
+      typeof decrypted.statsDigest === "string" && decrypted.statsDigest
+        ? decrypted.statsDigest
+        : null,
+  };
+}
+
+export async function publishProfile(
+  game: GameMeta,
+  identity: StoredIdentity,
+  peerPubkey: string,
+): Promise<void> {
+  const profile = await createProfileEnvelope(game, identity, peerPubkey);
+  await postProfile(game.id, profile);
 }
 
 export function applyAction(state: GameState, place: number | null, handoff: number | null): GameState {

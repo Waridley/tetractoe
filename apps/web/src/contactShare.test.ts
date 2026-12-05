@@ -9,8 +9,7 @@ import {
   readContactShareFile,
   sharedContactShareFileName,
 } from "./contactShare";
-import { emptyPlayerStats, type GameStatsRecord, type StatsStore } from "./stats";
-import type { CachedGame, Contact, StoredIdentity } from "./storage";
+import { emptyPlayerStats, type GameStatsRecord, type StatsStore } from "./stats";import type { CachedGame, Contact, StoredIdentity } from "./storage";
 
 async function identities() {
   const alice = await createIdentity();
@@ -91,6 +90,7 @@ describe("contact sharing", () => {
       myIndex: 0,
       seq: 0,
       exact: true,
+      savedAt: "2026-01-02T00:00:00.000Z",
       players: [emptyPlayerStats(), emptyPlayerStats()],
     };
     const statsStore: StatsStore = {
@@ -108,6 +108,7 @@ describe("contact sharing", () => {
 
     expect(payload.games.map((game) => game.meta.id)).toEqual(["game-1"]);
     expect(payload.stats.map((item) => item.gameId)).toEqual(["game-1"]);
+    expect(payload.stats[0]?.savedAt).toBe("2026-01-02T00:00:00.000Z");
     expect(payload.sender).toEqual({
       publicKeyId: alice.publicKeyId,
       displayName: "Alice",
@@ -169,12 +170,23 @@ describe("contact sharing", () => {
         myIndex: 0,
         seq: 0,
         exact: true,
+        savedAt: "2026-05-06T12:00:00Z",
+        players: [emptyPlayerStats(), emptyPlayerStats()],
+      },
+      {
+        gameId: "game-1",
+        peer: bob.publicKeyId,
+        myIndex: 0,
+        seq: 0,
+        exact: true,
+        savedAt: "not a time",
         players: [{ wins: 1 }, {}],
       },
     ];
 
     const read = await readContactShareFile(JSON.stringify(plain), bobIdentity);
     expect(read.encrypted).toBe(false);
-    expect(read.payload.stats).toEqual([]);
+    expect(read.payload.stats).toHaveLength(1);
+    expect(read.payload.stats[0]?.savedAt).toBe("2026-05-06T12:00:00.000Z");
   });
 });

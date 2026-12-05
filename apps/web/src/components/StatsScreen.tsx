@@ -24,6 +24,7 @@ function statsInputsForGames(games: CachedGame[]): GameStatsInput[] {
     peer: game.peer,
     myIndex: game.myIndex,
     state: game.state,
+    savedAt: game.meta.updatedAt,
   }));
 }
 
@@ -92,6 +93,7 @@ export function StatsScreen({
                 myIndex: playerIndexFor(detail.game, identity.publicKeyId),
                 state: loaded.state,
                 history: loaded.history,
+                savedAt: detail.game.updatedAt,
               });
             } catch {
               // A game that cannot be read still contributes any cached stats.

@@ -3,7 +3,7 @@ import { getGame, getGames, markGameReviewed } from "./api";
 import { fallbackDisplayName } from "./displayNames";
 import {
   loadGameState,
-  loadPeerDisplayName,
+  loadPeerProfile,
   peerPubkeyFor,
   playerIndexFor,
 } from "./game";
@@ -48,7 +48,7 @@ export async function restoreClosedGames(
       const contact = contacts.find((item) => item.pubkey === peer);
       let remoteName: string | null = null;
       try {
-        remoteName = await loadPeerDisplayName(detail, identity, peer);
+        remoteName = (await loadPeerProfile(detail, identity, peer)).displayName;
       } catch {
         // Fall back to the local contact name if the profile cannot be read.
       }

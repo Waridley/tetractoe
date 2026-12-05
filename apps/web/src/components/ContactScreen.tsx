@@ -58,6 +58,7 @@ function statsInputsForGames(games: CachedGame[]): GameStatsInput[] {
     peer: game.peer,
     myIndex: game.myIndex,
     state: game.state,
+    savedAt: game.meta.updatedAt,
   }));
 }
 
@@ -216,6 +217,7 @@ export function ContactScreen({
           myIndex: item.summary.myIndex,
           state: item.summary.state,
           history: item.history,
+          savedAt: item.summary.meta.updatedAt,
         }));
         const store = await recordGames(identity.publicKeyId, entries);
         if (requestId === refreshRequestRef.current) {

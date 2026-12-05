@@ -1,4 +1,5 @@
 import { ATTRIBUTES, PIECE_COUNT, type Attribute, type GameState } from "@tetractoe/rules";
+import { canonicalJson, sha256Base64 } from "@tetractoe/crypto";
 import { loadStatsStore, saveStatsStore } from "./storage";
 
 export interface PlayerStats {
@@ -38,6 +39,12 @@ export interface GameStatsRecord {
   seq: number;
   /** True when the record was built from the complete move history. */
   exact: boolean;
+  /**
+   * When this record's data was last recomputed, normalized to UTC. Sourced
+   * from the relay-recorded game activity time where available, so it is
+   * network-validated rather than taken from the local clock.
+   */
+  savedAt: string;
   /** Stats for the two player indices, from each player's perspective. */
   players: [PlayerStats, PlayerStats];
 }
@@ -54,6 +61,8 @@ export interface GameStatsInput {
   myIndex: 0 | 1;
   state: GameState;
   history?: GameState[];
+  /** Relay-recorded game activity time; the network-validated write time. */
+  savedAt: string;
 }
 
 function zeroPieces(): number[] {
@@ -273,6 +282,19 @@ export function approximateStats(state: GameState): [PlayerStats, PlayerStats] {
   return players;
 }
 
+/**
+ * Normalizes a timestamp to a UTC ISO string so timestamps from different
+ * sources compare reliably. Invalid values become the empty string, which
+ * sorts oldest.
+ */
+export function normalizeStatsTimestamp(value: unknown): string {
+  if (typeof value !== "string") {
+    return "";
+  }
+  const time = Date.parse(value);
+  return Number.isFinite(time) ? new Date(time).toISOString() : "";
+}
+
 let statsUpdate: Promise<void> = Promise.resolve();
 
 async function withStatsLock<T>(operation: () => Promise<T>): Promise<T> {
@@ -334,6 +356,7 @@ export async function recordGames(
         myIndex: input.myIndex,
         seq: input.state.seq,
         exact: complete,
+        savedAt: normalizeStatsTimestamp(input.savedAt),
         players,
       };
       changed = true;
@@ -348,5 +371,27 @@ export async function recordGames(
 
 export async function loadPlayerStats(owner: string): Promise<StatsStore> {
   return loadStatsStore(owner);
+}
+
+/**
+ * A short checksum over one peer's records. Only perspective-independent
+ * fields participate, so both players compute the same digest for the same
+ * shared games and a mismatch means one side's records drifted.
+ */
+export async function statsDigest(records: GameStatsRecord[]): Promise<string> {
+  const normalized = records
+    .map((record) => ({
+      gameId: record.gameId,
+      seq: record.seq,
+      exact: record.exact,
+      players: record.players,
+    }))
+    .sort((a, b) => (a.gameId < b.gameId ? -1 : a.gameId > b.gameId ? 1 : 0));
+  return sha256Base64(canonicalJson(normalized));
+}
+
+export async function peerStatsDigest(owner: string, peer: string): Promise<string> {
+  const store = await loadStatsStore(owner);
+  return statsDigest(recordsForPeer(store, peer));
 }
 

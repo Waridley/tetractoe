@@ -2580,7 +2580,11 @@ test("players can export and share contact game history", async ({ browser, page
     mimeType: "application/json",
     buffer: fs.readFileSync(encryptedPath),
   });
-  await expect(pageB.getByText(/From Alice/)).toBeVisible();
+  // Bob already had statistics for this game (or a stale copy of it), so the
+  // import overwrites his record instead of adding a second one.
+  await expect(
+    pageB.getByText("Updated statistics for 1 game. From Alice."),
+  ).toBeVisible();
 
   await expect(pageB.locator(".contact-card").first()).toBeVisible({ timeout: 15_000 });
   await expect(pageB.locator(".contact-card").first()).toContainText("Alice");

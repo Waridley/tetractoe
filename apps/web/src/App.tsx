@@ -8,7 +8,6 @@ import {
   getGames,
   isRelayUnavailable,
   matchBlockedMessage,
-  postProfile,
   type GameMeta,
 } from "./api";
 import { parseInviteFromLocation, verifyInvite, type Invite, type VerifiedInvite } from "./invite";
@@ -30,7 +29,7 @@ import {
 } from "./storage";
 import { backupFileName, createBackupPayload, parseBackup } from "./backup";
 import { applyContactShare, readContactShareFile } from "./contactShare";
-import { createProfileEnvelope, peerPubkeyFor } from "./game";
+import { publishProfile, peerPubkeyFor } from "./game";
 import { restoreClosedGames } from "./restoreGames";
 import { generateDisplayName } from "./displayNames";
 import { recordGames } from "./stats";
@@ -269,8 +268,7 @@ async function publishGameProfile(
   identity: StoredIdentity,
   peerPubkey: string,
 ): Promise<void> {
-  const profile = await createProfileEnvelope(game, identity, peerPubkey);
-  await postProfile(game.id, profile);
+  await publishProfile(game, identity, peerPubkey);
 }
 
 function statsInputsForGames(games: CachedGame[]) {
@@ -279,6 +277,7 @@ function statsInputsForGames(games: CachedGame[]) {
     peer: game.peer,
     myIndex: game.myIndex,
     state: game.state,
+    savedAt: game.meta.updatedAt,
   }));
 }
 
@@ -934,7 +933,7 @@ export default function App() {
         ? `Imported ${applied.importedGames} game${applied.importedGames === 1 ? "" : "s"}.`
         : "No newer games to import.";
       const importedStats = applied.importedStats > 0
-        ? ` Updated ${applied.importedStats} statist${applied.importedStats === 1 ? "ic" : "ics"} record${applied.importedStats === 1 ? "" : "s"}.`
+        ? ` Updated statistics for ${applied.importedStats} game${applied.importedStats === 1 ? "" : "s"}.`
         : "";
       setContactShareStatus(
         `${importedGames}${importedStats} From ${applied.sender.displayName}.`,

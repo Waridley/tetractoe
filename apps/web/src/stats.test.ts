@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import { applyMove, createInitialState, type GameState } from "@tetractoe/rules";
 import {
   approximateStats,
+  normalizeStatsTimestamp,
   opponentStats,
+  statsDigest,
   statsFromHistory,
   totalPlayerStats,
   type GameStatsRecord,
@@ -37,6 +39,7 @@ function record(players: [GameStatsRecord["players"][0], GameStatsRecord["player
     myIndex: 0,
     seq: 5,
     exact: true,
+    savedAt: "2026-01-02T00:00:00.000Z",
     players,
   };
 }
@@ -123,8 +126,7 @@ describe("local statistics", () => {
     });
   });
 
-  it("counts draws and forfeits as completed games", () => {
-    const draw = createInitialState();
+  it("counts draws and forfeits as completed games", () => {    const draw = createInitialState();
     draw.board = Array.from({ length: 16 }, (_, index) => index);
     draw.remaining = [];
     draw.status = "draw";
@@ -152,5 +154,50 @@ describe("local statistics", () => {
       losses: 0,
       forfeitWins: 1,
     });
+  });
+});
+
+describe("statistics timestamps and digests", () => {
+  it("normalizes timestamps to UTC and rejects invalid values", () => {
+    expect(normalizeStatsTimestamp("2026-05-06T12:00:00Z")).toBe(
+      "2026-05-06T12:00:00.000Z",
+    );
+    expect(normalizeStatsTimestamp("not a time")).toBe("");
+    expect(normalizeStatsTimestamp(5)).toBe("");
+  });
+
+  it("computes the same digest for both players of the same games", async () => {
+    const [player0, player1] = statsFromHistory(historyForWin());
+    const aliceView: GameStatsRecord = {
+      ...record([player0, player1]),
+      peer: "bob",
+      myIndex: 0,
+    };
+    const bobView: GameStatsRecord = {
+      ...record([player0, player1]),
+      peer: "alice",
+      myIndex: 1,
+      savedAt: "2026-01-03T00:00:00.000Z",
+    };
+
+    // Perspective fields (peer, myIndex, savedAt) do not participate.
+    expect(await statsDigest([aliceView])).toBe(await statsDigest([bobView]));
+    // Record order does not matter.
+    expect(await statsDigest([aliceView, bobView])).toBe(
+      await statsDigest([bobView, aliceView]),
+    );
+  });
+
+  it("changes the digest when records drift", async () => {
+    const [player0, player1] = statsFromHistory(historyForWin());
+    const base = record([player0, player1]);
+    const drifted: GameStatsRecord = {
+      ...base,
+      seq: base.seq + 1,
+      exact: false,
+    };
+
+    expect(await statsDigest([base])).not.toBe(await statsDigest([drifted]));
+    expect(await statsDigest([])).toBe(await statsDigest([]));
   });
 });

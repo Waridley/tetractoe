@@ -14,7 +14,7 @@ import {
   type MatchRestriction,
 } from "../api";
 import { fallbackDisplayName } from "../displayNames";
-import { loadGameState, loadPeerDisplayName, peerPubkeyFor, playerIndexFor } from "../game";
+import { loadGameState, loadPeerProfile, peerPubkeyFor, playerIndexFor } from "../game";
 import { createInvite, inviteUrl } from "../invite";
 import {
   getGamesCacheRevision,
@@ -30,6 +30,7 @@ import {
 import { compareGamesByEndedDesc, gameStatus, isActiveGame } from "../gameSummary";
 import { syncAcknowledgedReviews } from "../reviewSync";
 import { recordGames, type GameStatsInput } from "../stats";
+import { peerDigestsFromGames, repairPeerStatsFromDigests } from "../statsRepair";
 import { StatusIndicator, type StatusIndicatorState } from "./StatusIndicator";
 import { UnreadableGamesDialog } from "./UnreadableGamesDialog";
 import { useDelayedFlag } from "../useDelayedFlag";
@@ -63,6 +64,7 @@ interface HomeScreenProps {
 type LoadedGame = GameWithRemoteName & {
   offers: GameOffers;
   history?: GameState[];
+  statsDigest?: string | null;
 };
 
 export function HomeScreen({
@@ -158,8 +160,11 @@ export function HomeScreen({
             const existing = contacts.find((contact) => contact.pubkey === peer);
             const fingerprint = await fingerprintFromJwk(JSON.parse(peer) as JsonWebKey);
             let remoteName: string | null = null;
+            let peerStatsDigest: string | null = null;
             try {
-              remoteName = await loadPeerDisplayName(detail, identity, peer);
+              const profile = await loadPeerProfile(detail, identity, peer);
+              remoteName = profile.displayName;
+              peerStatsDigest = profile.statsDigest;
             } catch {
               // Fall back to the local contact name if the profile cannot be read.
             }
@@ -180,6 +185,7 @@ export function HomeScreen({
               fingerprint,
               resultAcknowledgedAt: cached?.resultAcknowledgedAt ?? meta.reviewedAt ?? null,
               remoteName,
+              statsDigest: peerStatsDigest,
               offers: gameOffers ?? { rematch: null, match: null },
               history,
             } as LoadedGame;
@@ -259,6 +265,13 @@ export function HomeScreen({
       setOffers(nextOffers);
       setLoading(false);
 
+      // Peers publish a statistics digest with their profile. A disagreement
+      // triggers a background repair of drifted local records.
+      const peerDigests = peerDigestsFromGames(summaries);
+      if (peerDigests.size > 0) {
+        void repairPeerStatsFromDigests(identity, peerDigests).catch(() => {});
+      }
+
       try {
         if (getGamesCacheRevision() === cacheRevisionAtStart) {
           const namedIds = new Set(namedGames.map((game) => game.meta.id));
@@ -286,6 +299,7 @@ export function HomeScreen({
           myIndex: summary.myIndex,
           state: summary.state,
           history: summary.history,
+          savedAt: summary.meta.updatedAt,
         }));
         await recordGames(owner, entries);
       } catch {
