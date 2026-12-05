@@ -2967,6 +2967,13 @@ test("game log entries can be deleted from the game screen after confirmation", 
   await expect(pageA.locator(".game-log summary")).toContainText("0 completed games");
   await expect(pageA.locator(".game-log .card")).toHaveCount(0);
 
+  // Deleting a log entry never decrements statistics.
+  await pageA.getByRole("button", { name: "Stats", exact: true }).click();
+  await expect(pageA.getByRole("heading", { name: "Your statistics" })).toBeVisible();
+  await expect(pageA.locator(".stats-grid dd").first()).toHaveText("1");
+  await pageA.getByRole("button", { name: "Back" }).click();
+  await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
+
   // Drop the cached copy too, so restoring must bring it back from the relay.
   await pageA.evaluate(async () => {
     const database = await new Promise<IDBDatabase>((resolve, reject) => {
@@ -2997,6 +3004,11 @@ test("game log entries can be deleted from the game screen after confirmation", 
   await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
   await pageA.locator(".game-log summary").click();
   await expect(pageA.locator(".game-log .card")).toHaveCount(1);
+
+  // Restoring a deleted game does not double-count its statistics.
+  await pageA.getByRole("button", { name: "Stats", exact: true }).click();
+  await expect(pageA.getByRole("heading", { name: "Your statistics" })).toBeVisible();
+  await expect(pageA.locator(".stats-grid dd").first()).toHaveText("1");
 
   expect(await runAxe(pageA)).toEqual([]);
   await contextB.close();

@@ -1,13 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { applyMove, createInitialState, type GameState } from "@tetractoe/rules";
 import {
+  applyStatsInputs,
   approximateStats,
   normalizeStatsTimestamp,
   opponentStats,
   statsDigest,
   statsFromHistory,
   totalPlayerStats,
+  type GameStatsInput,
   type GameStatsRecord,
+  type StatsStore,
 } from "./stats";
 
 function historyForWin(): GameState[] {
@@ -199,5 +202,120 @@ describe("statistics timestamps and digests", () => {
 
     expect(await statsDigest([base])).not.toBe(await statsDigest([drifted]));
     expect(await statsDigest([])).toBe(await statsDigest([]));
+  });
+});
+
+describe("statistics ledger rules", () => {
+  const SAVED_AT = "2026-05-06T12:00:00.000Z";
+
+  function input(
+    state: GameState,
+    history?: GameState[],
+    overrides: Partial<GameStatsInput> = {},
+  ): GameStatsInput {
+    return {
+      gameId: "game",
+      peer: "peer",
+      myIndex: 0,
+      state,
+      history,
+      savedAt: SAVED_AT,
+      ...overrides,
+    };
+  }
+
+  function emptyStore(): StatsStore {
+    return { owner: "owner", games: {}, savedAt: "2026-01-01T00:00:00Z" };
+  }
+
+  it("backfills a missing record exactly from complete history", () => {
+    const history = historyForWin();
+    const store = emptyStore();
+
+    applyStatsInputs(store, [input(history[history.length - 1], history)]);
+
+    const [recorded] = Object.values(store.games);
+    expect(recorded).toMatchObject({ seq: 5, exact: true, savedAt: SAVED_AT });
+    expect(recorded.players).toEqual(statsFromHistory(history));
+  });
+
+  it("backfills a missing record approximately from a final state alone", () => {
+    const store = emptyStore();
+    const final = historyForWin()[5];
+
+    applyStatsInputs(store, [input(final)]);
+
+    const [recorded] = Object.values(store.games);
+    expect(recorded).toMatchObject({ seq: 5, exact: false });
+    expect(recorded.players[0]).toMatchObject({ completedGames: 1, wins: 1, moves: 2 });
+  });
+
+  it("never recomputes an existing exact record from the game list", () => {
+    const history = historyForWin();
+    const store = emptyStore();
+    const [drifted0, drifted1] = statsFromHistory(history);
+    drifted0.moves = 99;
+    store.games["game"] = {
+      gameId: "game",
+      peer: "peer",
+      myIndex: 0,
+      seq: 5,
+      exact: true,
+      savedAt: "2026-01-02T00:00:00.000Z",
+      players: [drifted0, drifted1],
+    };
+
+    applyStatsInputs(store, [input(history[history.length - 1], history)]);
+
+    expect(store.games["game"]?.players[0].moves).toBe(99);
+  });
+
+  it("increments an existing record with only the new transitions", () => {
+    const history = historyForWin();
+    const store = emptyStore();
+
+    // Count the opening and the first full move (seq 0..2), then catch up.
+    applyStatsInputs(store, [input(history[2], history.slice(0, 3))]);
+    applyStatsInputs(store, [input(history[5], history)]);
+
+    const [recorded] = Object.values(store.games);
+    expect(recorded).toMatchObject({ seq: 5, exact: true });
+    expect(recorded.players).toEqual(statsFromHistory(history));
+  });
+
+  it("flags a record inexact when a gap cannot be counted", () => {
+    const history = historyForWin();
+    const store = emptyStore();
+    applyStatsInputs(store, [input(history[2], history.slice(0, 3))]);
+    const counted = { ...store.games["game"]! };
+
+    applyStatsInputs(store, [input(history[5])]);
+
+    expect(store.games["game"]).toMatchObject({ seq: counted.seq, exact: false });
+    expect(store.games["game"]?.players).toEqual(counted.players);
+  });
+
+  it("upgrades an inexact record to exact at the same sequence", () => {
+    const history = historyForWin();
+    const store = emptyStore();
+    applyStatsInputs(store, [input(history[5])]);
+    expect(store.games["game"]?.exact).toBe(false);
+
+    applyStatsInputs(store, [input(history[5], history)]);
+
+    const [recorded] = Object.values(store.games);
+    expect(recorded).toMatchObject({ seq: 5, exact: true });
+    expect(recorded.players).toEqual(statsFromHistory(history));
+  });
+
+  it("ignores inputs older than the existing record", () => {
+    const history = historyForWin();
+    const store = emptyStore();
+    applyStatsInputs(store, [input(history[5], history)]);
+    const before = { ...store.games["game"]! };
+
+    applyStatsInputs(store, [input(history[3], history.slice(0, 4))]);
+
+    expect(store.games["game"]).toEqual(before);
   });
 });

@@ -321,10 +321,127 @@ function historyIsComplete(history: GameState[] | undefined, state: GameState): 
 }
 
 /**
- * Record one or more games in the local stats store. A complete move history
- * produces exact counters; a final state alone produces an approximation that
- * still records results and aggregate move totals. Existing exact records are
- * not downgraded when a later call only supplies the final state.
+ * True when the history is a complete chain that can bridge a record from
+ * `fromSeq` to `toSeq`, so only the missing transitions need to be counted.
+ */
+function historyCoversRange(
+  history: GameState[] | undefined,
+  fromSeq: number,
+  toSeq: number,
+): boolean {
+  return (
+    history !== undefined &&
+    history.length === toSeq + 1 &&
+    history[0].seq === 0 &&
+    history[fromSeq]?.seq === fromSeq &&
+    history[toSeq]?.seq === toSeq
+  );
+}
+
+function clonePlayerStats(player: PlayerStats): PlayerStats {
+  return {
+    ...player,
+    chosenPieces: [...player.chosenPieces],
+    receivedPieces: [...player.receivedPieces],
+    placedPieces: [...player.placedPieces],
+    placedSquares: [...player.placedSquares],
+    movesBySquare: [...player.movesBySquare],
+    pieceSquare: player.pieceSquare.map((row) => [...row]),
+    winsByAttribute: { ...player.winsByAttribute },
+  };
+}
+
+function clonePlayers(players: [PlayerStats, PlayerStats]): [PlayerStats, PlayerStats] {
+  return [clonePlayerStats(players[0]), clonePlayerStats(players[1])];
+}
+
+/**
+ * Merges game states into the stats store without reading or writing storage.
+ *
+ * Statistics are a ledger that increments as games are played, not a value
+ * recomputed from the game list:
+ *
+ * - A game without a record is counted once, from its complete move history
+ *   when available or approximately from its current state otherwise. This is
+ *   only needed for games played before statistics counting existed, games
+ *   restored without history, and imports without records.
+ * - An existing record is only advanced by the transitions it has not counted
+ *   yet. A gap that cannot be bridged from the supplied history keeps its
+ *   counters but is flagged inexact so peer-digest repair can rebuild it.
+ * - An existing exact record is never recomputed, so repairing, deleting, or
+ *   re-sharing games cannot change counted results.
+ */
+export function applyStatsInputs(store: StatsStore, inputs: GameStatsInput[]): boolean {
+  let changed = false;
+
+  for (const input of inputs) {
+    const existing = store.games[input.gameId];
+    const savedAt = normalizeStatsTimestamp(input.savedAt);
+
+    if (!existing) {
+      const complete = historyIsComplete(input.history, input.state);
+      store.games[input.gameId] = {
+        gameId: input.gameId,
+        peer: input.peer,
+        myIndex: input.myIndex,
+        seq: input.state.seq,
+        exact: complete,
+        savedAt,
+        players: complete
+          ? statsFromHistory(input.history as GameState[])
+          : approximateStats(input.state),
+      };
+      changed = true;
+      continue;
+    }
+
+    if (input.state.seq < existing.seq) {
+      continue;
+    }
+
+    if (input.state.seq === existing.seq) {
+      if (!existing.exact && historyIsComplete(input.history, input.state)) {
+        store.games[input.gameId] = {
+          ...existing,
+          peer: input.peer,
+          myIndex: input.myIndex,
+          seq: input.state.seq,
+          exact: true,
+          savedAt,
+          players: statsFromHistory(input.history as GameState[]),
+        };
+        changed = true;
+      }
+      continue;
+    }
+
+    if (historyCoversRange(input.history, existing.seq, input.state.seq)) {
+      const history = input.history as GameState[];
+      const players = clonePlayers(existing.players);
+      for (let seq = existing.seq + 1; seq <= input.state.seq; seq += 1) {
+        recordTransition(players, history[seq - 1], history[seq]);
+      }
+      store.games[input.gameId] = {
+        ...existing,
+        peer: input.peer,
+        myIndex: input.myIndex,
+        seq: input.state.seq,
+        savedAt,
+        players,
+      };
+      changed = true;
+    } else if (existing.exact || existing.savedAt !== savedAt) {
+      store.games[input.gameId] = { ...existing, exact: false, savedAt };
+      changed = true;
+    }
+  }
+
+  return changed;
+}
+
+/**
+ * Records one or more games in the persistent stats store. See
+ * {@link applyStatsInputs} for the merge rules.
  */
 export async function recordGames(
   owner: string,
@@ -332,35 +449,7 @@ export async function recordGames(
 ): Promise<StatsStore> {
   return withStatsLock(async () => {
     const store = await loadStatsStore(owner);
-    let changed = false;
-
-    for (const input of inputs) {
-      const existing = store.games[input.gameId];
-      if (existing && existing.seq > input.state.seq) {
-        continue;
-      }
-      if (existing && existing.seq === input.state.seq) {
-        if (existing.exact || !historyIsComplete(input.history, input.state)) {
-          continue;
-        }
-      }
-
-      const complete = historyIsComplete(input.history, input.state);
-      const players = complete
-        ? statsFromHistory(input.history as GameState[])
-        : approximateStats(input.state);
-
-      store.games[input.gameId] = {
-        gameId: input.gameId,
-        peer: input.peer,
-        myIndex: input.myIndex,
-        seq: input.state.seq,
-        exact: complete,
-        savedAt: normalizeStatsTimestamp(input.savedAt),
-        players,
-      };
-      changed = true;
-    }
+    const changed = applyStatsInputs(store, inputs);
 
     if (changed) {
       await saveStatsStore(owner, store);
