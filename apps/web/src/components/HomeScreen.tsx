@@ -649,13 +649,7 @@ export function HomeScreen({
 
       <section aria-labelledby="review-heading">
         <h2 id="review-heading">Finished games to review</h2>
-        <p className="muted">
-          Open a finished game to confirm the result. Press Done to file it in the game log,
-          Rematch to request a new game, or Decline a rematch request. Making a move in a
-          pending match or rematch accepts it. Declining pauses new matches with that player
-          for the time you choose, or blocks them indefinitely. Done does not answer a rematch
-          request.
-        </p>
+        <p className="muted">Open a finished game to review the result.</p>
         {loadingGames ? (
           <CardSkeleton />
         ) : reviewGames.length === 0 ? (
