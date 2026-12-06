@@ -13,6 +13,7 @@
     "build": "npm --workspace apps/web run build",
     "test": "vitest run",
     "test:e2e": "node scripts/reset-e2e-db.mjs && playwright test",
+    "perf:stress": "node scripts/stress-test.mjs",
     "typecheck": "npm --workspace packages/rules run typecheck && npm --workspace packages/crypto run typecheck && npm --workspace apps/server run typecheck && npm --workspace apps/web run typecheck",
     "start": "npm --workspace apps/server run start"
   },
