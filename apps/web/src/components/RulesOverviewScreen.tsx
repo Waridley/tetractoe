@@ -14,7 +14,7 @@ export function RulesOverviewScreen({ onBack, onTutorial }: RulesOverviewScreenP
     <>
       <div className="toolbar">
         <button type="button" className="secondary" onClick={onBack}>
-          Back
+          Done
         </button>
       </div>
 

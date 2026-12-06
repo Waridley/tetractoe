@@ -771,7 +771,7 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
     >
       <div className="toolbar">
         <button type="button" className="secondary" onClick={onBack}>
-          Back
+          Done
         </button>
         <button type="button" className="secondary" onClick={restart}>
           New tutorial game

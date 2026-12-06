@@ -76,7 +76,7 @@ async function openPage(
   }
 
   if (await rulesHeading.isVisible()) {
-    await page.getByRole("button", { name: "Back" }).click();
+    await page.getByRole("button", { name: "Done" }).click();
   }
 
   await expect(appHeading).toBeVisible();
@@ -227,14 +227,14 @@ test("rules overview is reachable from the main menu and has no WCAG violations"
   await page.getByRole("button", { name: "Rules" }).click();
   const rulesHeading = page.getByRole("heading", { name: "Rules overview" });
   await expect(rulesHeading).toBeVisible();
-  await expectAbove(page.getByRole("button", { name: "Back" }), rulesHeading);
+  await expectAbove(page.getByRole("button", { name: "Done" }), rulesHeading);
   await expect(page.getByRole("button", { name: "Play tutorial" })).toBeVisible();
   await expect(page.getByText("There are ten winning lines")).toBeVisible();
   await expect(page.getByText("all four pieces are big")).toBeVisible();
 
   expect(await runAxe(page)).toEqual([]);
 
-  await page.getByRole("button", { name: "Back" }).click();
+  await page.getByRole("button", { name: "Done" }).click();
   await expect(page.getByRole("heading", { name: "Active Games" })).toBeVisible();
 });
 
@@ -246,7 +246,7 @@ test("interactive tutorial completes a scripted win", async ({ page }) => {
   await page.getByRole("button", { name: "Tutorial" }).click();
   const tutorialHeading = page.getByRole("heading", { name: "Scripted tutorial" });
   await expect(tutorialHeading).toBeVisible();
-  await expectAbove(page.getByRole("button", { name: "Back" }), tutorialHeading);
+  await expectAbove(page.getByRole("button", { name: "Done" }), tutorialHeading);
   await expectAbove(
     page.getByRole("button", { name: "New tutorial game" }),
     tutorialHeading,
@@ -1370,7 +1370,7 @@ test("first launch offers a generated word name and saves it", async ({ page }) 
   await expect(page.getByRole("button", { name: "Play tutorial" })).toBeVisible();
   await expect(page.getByText("based on Quarto")).toBeVisible();
   expect(await runAxe(page)).toEqual([]);
-  await page.getByRole("button", { name: "Back" }).click();
+  await page.getByRole("button", { name: "Done" }).click();
   await expect(page.getByRole("heading", { name: "Active Games" })).toBeVisible();
   await expect(page.locator(".identity-name strong")).toHaveText(acceptedName);
 
@@ -1431,7 +1431,7 @@ test("onboarding redirects to rules and the tutorial offer sits above the rules"
   await tutorialButton.click();
   await expect(page.getByRole("heading", { name: "Scripted tutorial" })).toBeVisible();
 
-  await page.getByRole("button", { name: "Back" }).click();
+  await page.getByRole("button", { name: "Done" }).click();
   await expect(page.getByRole("heading", { name: "Active Games" })).toBeVisible();
 });
 
@@ -1442,7 +1442,7 @@ test("onboarding accepts a custom display name", async ({ page }) => {
   await page.locator("#onboarding-name").fill("Alice");
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page.getByRole("heading", { name: "Rules overview" })).toBeVisible();
-  await page.getByRole("button", { name: "Back" }).click();
+  await page.getByRole("button", { name: "Done" }).click();
   await expect(page.getByRole("heading", { name: "Active Games" })).toBeVisible();
   await expect(page.locator(".identity-name strong")).toHaveText("Alice");
 });
@@ -1495,7 +1495,7 @@ test("onboarding accessibility options apply live and persist", async ({ browser
 
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page.getByRole("heading", { name: "Rules overview" })).toBeVisible();
-  await page.getByRole("button", { name: "Back" }).click();
+  await page.getByRole("button", { name: "Done" }).click();
   await expect(page.getByRole("heading", { name: "Active Games" })).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "contrast-dark");
 
@@ -1535,7 +1535,7 @@ test("onboarding imports an existing identity", async ({ browser, page: pageA })
   await pageB.getByRole("button", { name: "Import player" }).click();
 
   await expect(pageB.getByRole("heading", { name: "Rules overview" })).toBeVisible();
-  await pageB.getByRole("button", { name: "Back" }).click();
+  await pageB.getByRole("button", { name: "Done" }).click();
   await expect(pageB.getByRole("heading", { name: "Active Games" })).toBeVisible();
   await expect(pageB.locator(".identity-name strong")).toHaveText("Alice");
 
