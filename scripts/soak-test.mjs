@@ -50,7 +50,7 @@ Options:
   --phase <seconds>      Time at each user count (default: 60)
   --interval <seconds>   Usage print interval (default: 5)
   --moves-per-game <n>   Moves before a game is marked over (default: 16)
-  --game-interval <sec>  Delay before a pair starts its next game (default: 10)
+  --game-interval <sec>  Mean delay before a pair starts its next game (default: 10)
   --move-interval <ms>   Minimum delay between moves per game (default: 500)
   --concurrency <n>      Maximum concurrent requests (default: 200)
   --port <n>             Isolated relay port (default: ${DEFAULT_SOAK_PORT})
@@ -60,8 +60,10 @@ Options:
   --help                 Show this help
 
 The test runs until Ctrl+C. Each active pair plays a synthetic game, marks it
-over, waits, and starts another. Finished games stay within the relay retention
-window, so the output shows how the database grows over time.
+over, waits, and starts another. Initial starts are staggered across the interval
+and later waits are jittered by +/-50% so requests do not arrive in bursts.
+Finished games stay within the relay retention window, so the output shows how
+the database grows over time.
 
 Examples:
   npm run perf:soak
@@ -306,6 +308,10 @@ function waitForStopOrTimeout(ms, state) {
   return Promise.race([sleep(ms), state.stopPromise]);
 }
 
+function jitteredIntervalMs(baseMs) {
+  return baseMs > 0 ? baseMs * (0.5 + Math.random()) : 0;
+}
+
 function createLogBuffer(maxBytes = 64 * 1024) {
   let chunks = [];
   let size = 0;
@@ -500,7 +506,8 @@ async function pairLoop(pair, state, options) {
 
       if (pair.moves >= options.movesPerGame) {
         await finishGame(pair, state);
-        pair.nextGameAt = performance.now() + options.gameIntervalSeconds * 1000;
+        pair.nextGameAt =
+          performance.now() + jitteredIntervalMs(options.gameIntervalSeconds * 1000);
         continue;
       }
 
@@ -634,6 +641,17 @@ async function setActivePairs(targetPairs, state, options, metrics, gate) {
     } else {
       pair.users = users;
     }
+
+    if (!pair.desiredActive) {
+      const now = performance.now();
+      const baseMs = options.gameIntervalSeconds * 1000;
+      if (pair.game) {
+        pair.nextMoveAt = now + Math.random() * baseMs;
+      } else {
+        pair.nextGameAt = now + Math.random() * baseMs;
+      }
+    }
+
     pair.desiredActive = true;
     startPairWorker(pair, state, options);
   }
@@ -782,7 +800,7 @@ export class LiveTableRenderer {
       width,
     );
     const config = fitLine(
-      `temp DB | ${this.options.levels.join(" -> ")} users | ${this.options.phaseSeconds}s/phase | ${this.options.movesPerGame} moves/game | ${this.options.gameIntervalSeconds}s between games | ${this.options.moveIntervalMs}ms moves | concurrency ${this.options.concurrency} | Ctrl+C to stop`,
+      `temp DB | ${this.options.levels.join(" -> ")} users | ${this.options.phaseSeconds}s/phase | ${this.options.movesPerGame} moves/game | ${this.options.gameIntervalSeconds}s ±50% between games | ${this.options.moveIntervalMs}ms moves | concurrency ${this.options.concurrency} | Ctrl+C to stop`,
       width,
     );
     const header = columns.map((column) => column.header.padStart(column.width)).join("  ");
@@ -973,7 +991,7 @@ async function main() {
       "The production relay on port 3000 and its database were not used. This relay uses a temporary database.",
     );
     console.log(
-      `Cycle: ${options.levels.join(" -> ")} users | ${options.phaseSeconds}s per phase | ${options.intervalSeconds}s samples | ${options.movesPerGame} moves/game | ${options.gameIntervalSeconds}s between games | ${options.moveIntervalMs}ms move interval | concurrency ${options.concurrency}`,
+      `Cycle: ${options.levels.join(" -> ")} users | ${options.phaseSeconds}s per phase | ${options.intervalSeconds}s samples | ${options.movesPerGame} moves/game | ${options.gameIntervalSeconds}s ±50% between games | ${options.moveIntervalMs}ms move interval | concurrency ${options.concurrency}`,
     );
     console.log("Every user has a unique loopback source address, so per-IP rate limits apply as they would to separate clients.");
     console.log("Finished games remain within the relay retention window, so DB growth is expected.");
