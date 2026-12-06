@@ -59,11 +59,13 @@ Options:
   --keep                 Keep the temporary database
   --help                 Show this help
 
-The test runs until Ctrl+C. Each active pair plays a synthetic game, marks it
-over, waits, and starts another. Initial starts are staggered across the interval
-and later waits are jittered by +/-50% so requests do not arrive in bursts.
-Finished games stay within the relay retention window, so the output shows how
-the database grows over time.
+The test runs until Ctrl+C. Every user is created and authenticated before the
+first phase, and the provisioning table reports the cost of each tranche
+separately. The live phases then reuse those users. Each active pair plays a
+synthetic game, marks it over, waits, and starts another. Initial starts are
+staggered across the interval and later waits are jittered by +/-50% so requests
+do not arrive in bursts. Finished games stay within the relay retention window,
+so the output shows how the database grows over time.
 
 Examples:
   npm run perf:soak
@@ -284,6 +286,7 @@ function makeState() {
     lastSampleErrorTotal: 0,
     initialDbBytes: 0,
     finishedGames: 0,
+    provisioning: null,
     stopReason: null,
     gate: null,
   };
@@ -557,7 +560,7 @@ function startPairWorker(pair, state, options) {
     });
 }
 
-async function ensureUsers(target, state, options, metrics, gate) {
+async function ensureUsers(target, state, options, metrics, gate, onProgress = null) {
   const missing = [];
   for (let index = 0; index < target; index += 1) {
     if (!state.users[index]) {
@@ -565,10 +568,25 @@ async function ensureUsers(target, state, options, metrics, gate) {
     }
   }
   if (missing.length === 0) {
-    return;
+    return { requested: 0, created: 0, failed: 0 };
   }
 
   let next = 0;
+  let created = 0;
+  let failed = 0;
+  let lastProgressAt = 0;
+  const report = (done = false) => {
+    if (!onProgress) {
+      return;
+    }
+    const now = performance.now();
+    if (!done && now - lastProgressAt < 100 && created + failed < missing.length) {
+      return;
+    }
+    lastProgressAt = now;
+    onProgress({ created, failed, total: missing.length, done });
+  };
+
   const workers = Array.from(
     { length: Math.min(options.concurrency, missing.length) },
     async () => {
@@ -595,20 +613,33 @@ async function ensureUsers(target, state, options, metrics, gate) {
             throw error;
           }
           state.users[index] = { index, identity, client };
+          created += 1;
         } catch (error) {
+          failed += 1;
           if (!state.stopping) {
             state.errors.record(`auth user ${index}`, error);
           }
         }
+        report();
       }
     },
   );
   await Promise.all(workers);
+  report(true);
+  return { requested: missing.length, created, failed };
 }
 
 async function setActivePairs(targetPairs, state, options, metrics, gate) {
   const targetUsers = targetPairs * 2;
-  await ensureUsers(targetUsers, state, options, metrics, gate);
+  const ensured = await ensureUsers(targetUsers, state, options, metrics, gate);
+  if (ensured.created > 0) {
+    state.errors.record(
+      "phase provisioning",
+      new Error(
+        `created ${ensured.created} users during phase ${state.phase}; pre-provisioning was incomplete`,
+      ),
+    );
+  }
   if (state.stopping) {
     return;
   }
@@ -683,6 +714,96 @@ async function phaseLoop(state, options, metrics, gate) {
     }
     await waitForStopOrTimeout(options.phaseSeconds * 1000, state);
   }
+}
+
+// TODO: Model player churn instead of a fixed pre-provisioned population.
+// Intersperse adding new users (and measuring their auth cost) with letting
+// existing users go dormant (mark their pairs inactive but keep the session and
+// connections) so the soak reflects players joining and leaving. Not implemented
+// yet; the current run provisions everyone once and reuses them.
+async function provisionAllUsers(state, options, metrics, gate, child, dbPath) {
+  const plan = [...new Set(options.levels)].sort((a, b) => a - b);
+  const width = Math.max(40, (process.stdout.columns || 120) - 1);
+  const columns = selectProvisionColumns(width);
+  const { title, header, rule } = provisionHeaderLines(options, width, columns);
+  const rows = [];
+  let previousTarget = 0;
+
+  console.log(title);
+  console.log(header);
+  console.log(rule);
+
+  metrics.takeWindow();
+
+  for (const level of plan) {
+    if (state.stopping) {
+      break;
+    }
+    const tranche = level - previousTarget;
+    const usersBefore = countUsers(state);
+    const errorsBefore = state.errors.total;
+    const serverBefore = readServerState(child.pid);
+    const dbBefore = databaseBytes(dbPath);
+    const progress = makeProvisionProgress(level, tranche, width);
+    const startedAt = performance.now();
+    await ensureUsers(level, state, options, metrics, gate, progress);
+    const elapsedMs = performance.now() - startedAt;
+    const summary = metrics.takeWindow();
+    const serverAfter = readServerState(child.pid);
+    const usersAfter = countUsers(state);
+    const dbAfter = databaseBytes(dbPath);
+    const added = usersAfter - usersBefore;
+    const dbGrowth = dbAfter - dbBefore;
+    const cpuDelta =
+      serverBefore.cpuJiffies !== null && serverAfter.cpuJiffies !== null
+        ? serverAfter.cpuJiffies - serverBefore.cpuJiffies
+        : null;
+    const cpuPercent =
+      cpuDelta !== null && elapsedMs > 0
+        ? (cpuDelta / CLK_TCK) / (elapsedMs / 1000) * 100
+        : null;
+
+    const row = {
+      tranche,
+      added,
+      have: usersAfter,
+      elapsedMs,
+      usersPerSecond: elapsedMs > 0 ? added / (elapsedMs / 1000) : 0,
+      requests: summary.requests,
+      requestsPerSecond: elapsedMs > 0 ? summary.requests / (elapsedMs / 1000) : 0,
+      p95: summary.latencyMs.p95,
+      errors: state.errors.total - errorsBefore,
+      cpuPercent,
+      rssBytes: serverAfter.rssBytes,
+      dbBytes: dbAfter,
+      bytesPerUser: added > 0 ? dbGrowth / added : null,
+    };
+    rows.push(row);
+    process.stdout.write(`${formatProvisionRow(row, columns)}\n`);
+    previousTarget = level;
+  }
+
+  const totalAdded = rows.reduce((sum, row) => sum + row.added, 0);
+  const totalElapsedMs = rows.reduce((sum, row) => sum + row.elapsedMs, 0);
+  const totalRequests = rows.reduce((sum, row) => sum + row.requests, 0);
+  const totalErrors = rows.reduce((sum, row) => sum + row.errors, 0);
+  state.provisioning = {
+    users: countUsers(state),
+    elapsedMs: totalElapsedMs,
+    requests: totalRequests,
+    errors: totalErrors,
+  };
+
+  if (rows.length > 0) {
+    const usersPerSecond = totalElapsedMs > 0 ? totalAdded / (totalElapsedMs / 1000) : null;
+    console.log(
+      `Provisioned ${totalAdded} users in ${formatDurationMs(totalElapsedMs)} ` +
+        `(${formatNumber(usersPerSecond, 1)} users/s, ${totalRequests} auth requests, ${totalErrors} errors). ` +
+        "Reusing them for the live phases.\n",
+    );
+  }
+
+  return rows;
 }
 
 function formatElapsed(ms) {
@@ -777,6 +898,123 @@ function formatSampleRow(sample, columns) {
       return fitLine(value, column.width).padStart(column.width);
     })
     .join("  ");
+}
+
+function countUsers(state) {
+  let count = 0;
+  for (const user of state.users) {
+    if (user) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+function formatDurationMs(ms) {
+  if (ms < 1000) {
+    return `${Math.round(ms)}ms`;
+  }
+  return `${(ms / 1000).toFixed(1)}s`;
+}
+
+// One row per provisioning tranche (for the default levels: 10, 90, 900, 9000
+// new users). Provisioning happens before the live phases so its cost can be
+// measured and reported separately from steady-state game load.
+const PROVISION_COLUMNS = [
+  { key: "tranche", header: "tranche", width: 7, value: (row) => String(row.tranche) },
+  { key: "added", header: "added", width: 5, value: (row) => String(row.added) },
+  { key: "have", header: "have", width: 6, value: (row) => String(row.have) },
+  { key: "elapsed", header: "elapsed", width: 8, value: (row) => formatDurationMs(row.elapsedMs) },
+  {
+    key: "rate",
+    header: "users/s",
+    width: 7,
+    value: (row) => formatNumber(row.usersPerSecond, 1),
+  },
+  { key: "reqs", header: "reqs", width: 6, value: (row) => String(row.requests) },
+  {
+    key: "reqps",
+    header: "req/s",
+    width: 7,
+    value: (row) => formatNumber(row.requestsPerSecond, 1),
+  },
+  { key: "p95", header: "p95", width: 6, value: (row) => formatNumber(row.p95, 1) },
+  { key: "err", header: "err", width: 4, value: (row) => String(row.errors) },
+  { key: "cpu", header: "CPU%", width: 6, value: (row) => formatNumber(row.cpuPercent, 1) },
+  { key: "rss", header: "RSS", width: 9, value: (row) => formatBytes(row.rssBytes) },
+  { key: "db", header: "DB", width: 9, value: (row) => formatBytes(row.dbBytes) },
+  {
+    key: "dpu",
+    header: "B/user",
+    width: 8,
+    value: (row) => formatBytes(row.bytesPerUser),
+  },
+];
+
+const PROVISION_COLUMN_BY_KEY = new Map(
+  PROVISION_COLUMNS.map((column) => [column.key, column]),
+);
+
+const PROVISION_COLUMN_SETS = [
+  PROVISION_COLUMNS.map((column) => column.key),
+  [
+    "tranche", "added", "have", "elapsed", "rate", "reqs", "reqps", "p95", "err", "cpu", "rss", "db",
+  ],
+  ["tranche", "added", "have", "elapsed", "rate", "reqs", "p95", "err", "cpu", "rss", "db"],
+  ["tranche", "added", "have", "elapsed", "rate", "reqs", "err", "cpu", "rss", "db"],
+  ["tranche", "added", "have", "elapsed", "rate", "err", "rss", "db"],
+  ["tranche", "added", "have", "elapsed", "rate", "err", "db"],
+];
+
+export function selectProvisionColumns(width) {
+  for (const keys of PROVISION_COLUMN_SETS) {
+    const columns = keys.map((key) => PROVISION_COLUMN_BY_KEY.get(key));
+    if (tableWidth(columns) <= width) {
+      return columns;
+    }
+  }
+  const keys = PROVISION_COLUMN_SETS[PROVISION_COLUMN_SETS.length - 1];
+  return keys.map((key) => PROVISION_COLUMN_BY_KEY.get(key));
+}
+
+export function formatProvisionRow(row, columns) {
+  return columns
+    .map((column) => fitLine(String(column.value(row)), column.width).padStart(column.width))
+    .join("  ");
+}
+
+function provisionHeaderLines(options, width, columns) {
+  const title = fitLine(
+    `Provisioning users | ${options.levels.join(" -> ")} | ${options.concurrency} concurrent auths | measured separately from the live phases`,
+    width,
+  );
+  const header = columns.map((column) => column.header.padStart(column.width)).join("  ");
+  const rule = columns.map((column) => "-".repeat(column.width)).join("  ");
+  return { title, header, rule };
+}
+
+function makeProvisionProgress(level, total, width) {
+  if (!process.stdout.isTTY) {
+    return null;
+  }
+  let lastAt = 0;
+  return ({ created, failed, done }) => {
+    if (!done) {
+      const now = performance.now();
+      if (now - lastAt < 100) {
+        return;
+      }
+      lastAt = now;
+    }
+    const line = fitLine(
+      `  provisioning up to ${level}: ${created}/${total} created${failed > 0 ? `, ${failed} failed` : ""}`,
+      width,
+    );
+    process.stdout.write(`\r${line.padEnd(width, " ")}`);
+    if (done) {
+      process.stdout.write(`\r${" ".repeat(width)}\r`);
+    }
+  };
 }
 
 export class LiveTableRenderer {
@@ -940,6 +1178,11 @@ function printSummary(state, dbPath) {
   console.log(
     `DB growth ${formatBytes(dbGrowth)} | ${formatBytes(dbPerHour)}/hour | ${formatBytes(dbPerDay)}/day | ${formatBytes(bytesPerGame)} per finished game`,
   );
+  if (state.provisioning) {
+    console.log(
+      `Provisioning ${state.provisioning.users} users took ${formatDurationMs(state.provisioning.elapsedMs)} with ${state.provisioning.requests} auth requests and ${state.provisioning.errors} errors.`,
+    );
+  }
 }
 
 async function main() {
@@ -997,6 +1240,8 @@ async function main() {
     console.log("Finished games remain within the relay retention window, so DB growth is expected.");
     console.log("The load generator runs on the same machine as the relay; client work competes for CPU.");
     console.log("Press Ctrl+C to stop.\n");
+
+    await provisionAllUsers(state, options, metrics, gate, child, dbPath);
 
     state.initialDbBytes = databaseBytes(dbPath);
     state.startedAt = performance.now();
