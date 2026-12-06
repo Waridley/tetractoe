@@ -49,9 +49,8 @@ Options:
   --levels <list>        Comma-separated user counts to cycle (default: 10,100,1000,10000)
   --phase <seconds>      Time at each user count (default: 60)
   --interval <seconds>   Usage print interval (default: 5)
-  --history <n>          Recent samples kept in the live table (default: 10)
   --moves-per-game <n>   Moves before a game is marked over (default: 16)
-  --game-interval <sec>  Delay before a pair starts its next game (default: 60)
+  --game-interval <sec>  Delay before a pair starts its next game (default: 10)
   --move-interval <ms>   Minimum delay between moves per game (default: 500)
   --concurrency <n>      Maximum concurrent requests (default: 200)
   --port <n>             Isolated relay port (default: ${DEFAULT_SOAK_PORT})
@@ -84,7 +83,7 @@ function parseLevels(value) {
       throw new Error(`Invalid user count: ${level}`);
     }
   }
-  return levels;
+  return [...new Set(levels)];
 }
 
 function parseArgs(argv) {
@@ -92,9 +91,8 @@ function parseArgs(argv) {
     levels: [10, 100, 1000, 10000],
     phaseSeconds: 60,
     intervalSeconds: 5,
-    history: 10,
     movesPerGame: 16,
-    gameIntervalSeconds: 60,
+    gameIntervalSeconds: 10,
     moveIntervalMs: 500,
     concurrency: 200,
     port: DEFAULT_SOAK_PORT,
@@ -123,9 +121,6 @@ function parseArgs(argv) {
         break;
       case "--interval":
         options.intervalSeconds = Number(nextValue());
-        break;
-      case "--history":
-        options.history = Number(nextValue());
         break;
       case "--moves-per-game":
         options.movesPerGame = Number(nextValue());
@@ -165,9 +160,6 @@ function parseArgs(argv) {
   }
   if (!Number.isFinite(options.intervalSeconds) || options.intervalSeconds <= 0) {
     throw new Error("--interval must be a positive number of seconds");
-  }
-  if (!Number.isInteger(options.history) || options.history < 1) {
-    throw new Error("--history must be a positive integer");
   }
   if (!Number.isInteger(options.movesPerGame) || options.movesPerGame < 1) {
     throw new Error("--moves-per-game must be a positive integer");
@@ -782,11 +774,6 @@ export class LiveTableRenderer {
     return Math.max(40, (this.stream.columns || 120) - 1);
   }
 
-  historyLimit() {
-    const terminalRows = this.stream.rows || 24;
-    return Math.max(1, Math.min(this.options.history, terminalRows - 8));
-  }
-
   headerLines(state) {
     const width = this.terminalWidth();
     const columns = selectSampleColumns(width);
@@ -803,14 +790,12 @@ export class LiveTableRenderer {
     return { title, config, header, rule, columns, width };
   }
 
-  buildLines(state, samples) {
+  buildLines(state, levelSamples) {
     const { title, config, header, rule, columns, width } = this.headerLines(state);
-    const history = this.historyLimit();
-    const visible = samples.slice(-history);
-    const rows = Array.from({ length: Math.max(0, history - visible.length) }, () => "");
-    for (const sample of visible) {
-      rows.push(formatSampleRow(sample, columns));
-    }
+    const rows = this.options.levels.map((level) => {
+      const sample = levelSamples.get(level);
+      return sample ? formatSampleRow(sample, columns) : "";
+    });
     const latestError = state.errors.recent[state.errors.recent.length - 1];
     const latestMessage = latestError?.message.replace(/\s+/g, " ");
     const status = fitLine(
@@ -822,7 +807,7 @@ export class LiveTableRenderer {
     return [title, config, "", header, rule, ...rows, "", status];
   }
 
-  render(state, samples, newSample = null) {
+  render(state, levelSamples, newSample = null) {
     if (!this.isTTY) {
       if (!this.printedHeader) {
         const { title, config, header, rule } = this.headerLines(state);
@@ -837,7 +822,7 @@ export class LiveTableRenderer {
       return;
     }
 
-    const lines = this.buildLines(state, samples);
+    const lines = this.buildLines(state, levelSamples);
     if (this.previousLineCount > 0) {
       this.stream.write(`\x1b[${this.previousLineCount}A`);
     }
@@ -852,7 +837,7 @@ async function sampleLoop(state, options, child, metrics, dbPath, renderer) {
   let lastCpu = readServerState(child.pid).cpuJiffies;
   let lastFinishedGames = state.finishedGames;
   let lastDbBytes = state.initialDbBytes;
-  const samples = [];
+  const levelSamples = new Map();
 
   while (!state.stopping) {
     await waitForStopOrTimeout(options.intervalSeconds * 1000, state);
@@ -895,6 +880,7 @@ async function sampleLoop(state, options, child, metrics, dbPath, renderer) {
     const dbPerMinute = elapsedMs > 0 ? dbDelta / (elapsedMs / 1000) * 60 : 0;
     const bytesPerGame = finishedDelta > 0 ? dbDelta / finishedDelta : null;
     const sample = {
+      level: state.targetUsers,
       elapsed: formatElapsed(now - state.startedAt),
       phase: String(state.phase),
       users: `${state.targetUsers}/${state.activeUsers}`,
@@ -909,11 +895,8 @@ async function sampleLoop(state, options, child, metrics, dbPath, renderer) {
       dbPerMinute,
       bytesPerGame,
     };
-    samples.push(sample);
-    if (samples.length > options.history) {
-      samples.shift();
-    }
-    renderer.render(state, samples, sample);
+    levelSamples.set(sample.level, sample);
+    renderer.render(state, levelSamples, sample);
   }
 }
 
@@ -1001,7 +984,7 @@ async function main() {
     state.startedAt = performance.now();
     state.phase = 1;
     state.targetUsers = options.levels[0];
-    renderer.render(state, [], null);
+    renderer.render(state, new Map(), null);
 
     const sampler = sampleLoop(state, options, child, metrics, dbPath, renderer).catch((error) => {
       state.errors.record("sampler", error);
