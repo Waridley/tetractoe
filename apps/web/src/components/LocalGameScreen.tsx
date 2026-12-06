@@ -121,7 +121,7 @@ export function LocalGameScreen({ viewMode, theme, showLabels, onBack }: LocalGa
     <>
       <div className="toolbar">
         <button type="button" className="secondary" onClick={onBack}>
-          Back
+          <span aria-hidden="true">←</span> Back
         </button>
         <button
           type="button"

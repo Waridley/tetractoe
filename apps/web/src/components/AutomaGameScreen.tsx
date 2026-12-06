@@ -216,7 +216,7 @@ export function AutomaGameScreen({
     <>
       <div className="toolbar">
         <button type="button" className="secondary" onClick={onBack}>
-          Back
+          <span aria-hidden="true">←</span> Back
         </button>
         <button type="button" className="secondary" onClick={resetGame}>
           New game

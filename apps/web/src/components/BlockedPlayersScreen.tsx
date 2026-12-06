@@ -114,7 +114,7 @@ export function BlockedPlayersScreen({
     <div>
       <div className="toolbar">
         <button type="button" className="secondary" onClick={onBack}>
-          Back
+          <span aria-hidden="true">←</span> Back
         </button>
       </div>
 

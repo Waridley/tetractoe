@@ -974,7 +974,7 @@ export function RemoteGameScreen({
       <section className="game">
         <div className="toolbar">
           <button type="button" className="secondary" onClick={onBack}>
-            Back
+            <span aria-hidden="true">←</span> Back
           </button>
           {error && (
             <button type="button" onClick={() => void refresh(true)}>
@@ -1118,7 +1118,7 @@ export function RemoteGameScreen({
     <>
       <div className="toolbar">
         <button type="button" className="secondary" onClick={onBack}>
-          Back
+          <span aria-hidden="true">←</span> Back
         </button>
         {state.status === "active" && !archived && (
           <button type="button" className="secondary" disabled={busy} onClick={() => void refresh(true)}>
