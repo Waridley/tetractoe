@@ -1159,12 +1159,16 @@ p {
   border-radius: 0.6rem;
   background: var(--label-bg);
   color: var(--label-fg);
-  opacity: 0.8;
+  opacity: 0.4;
   touch-action: none;
 }
 
 .board-3d-camera-reset:hover {
   border-color: var(--border);
+  opacity: 0.8;
+}
+
+.board-3d-camera-reset:focus-visible {
   opacity: 1;
 }
 
