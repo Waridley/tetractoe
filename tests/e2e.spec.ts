@@ -1401,6 +1401,8 @@ test("onboarding warns about deleting browser data and explains player identity"
   await infoButton.click();
   await expect(infoButton).toHaveAttribute("aria-expanded", "true");
   await expect(infoPanel).toContainText("created on the device where you set it up");
+  await expect(infoPanel).toContainText("public/private key pair");
+  await expect(infoPanel).toContainText("The private key determines your identity");
   await expect(infoPanel).toContainText("not tied to any online account");
   await expect(infoPanel).toContainText("move your player to another device");
   await expect(infoPanel).toContainText("back it up and restore it later");

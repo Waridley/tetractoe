@@ -106,9 +106,9 @@ export function OnboardingScreen({
         </div>
         {showIdentityInfo && (
           <p id="onboarding-identity-info" className="onboarding-identity-info">
-            A player is created on the device where you set it up and is not tied to any online
-            account. You can move your player to another device, or back it up and restore it
-            later.
+            A player is created on the device where you set it up as a public/private key pair and
+            is not tied to any online account. The private key determines your identity. You can
+            move your player to another device, or back it up and restore it later.
           </p>
         )}
       </div>
