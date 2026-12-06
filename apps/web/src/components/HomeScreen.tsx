@@ -922,8 +922,8 @@ export function HomeScreen({
       <section aria-labelledby="learn-heading">
         <h2 id="learn-heading">Learn the game</h2>
         <p className="muted">
-          Read a rules overview, play a short scripted tutorial that ends with a winning line,
-          or practice against the Automa.
+          Read a rules overview, play a short scripted tutorial, or practice against the
+          Automa.
         </p>
         <div className="toolbar">
           <button type="button" onClick={onRulesOverview}>

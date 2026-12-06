@@ -741,7 +741,7 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
       <h2 id="tutorial-heading">Scripted tutorial</h2>
       <p className="muted">
         Follow the instructions. You are the second player, so the opponent opens by handing
-        you a piece. This tutorial ends with a winning line.
+        you a piece. Every move is pre-determined so you can focus on the controls.
       </p>
       {(!started || starting) && (
         <div className="toolbar">
