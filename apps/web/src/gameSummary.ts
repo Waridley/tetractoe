@@ -33,6 +33,20 @@ export function compareGamesByEndedDesc(a: CachedGame, b: CachedGame): number {
   return gameEndedAt(b) - gameEndedAt(a);
 }
 
+function lastMoveAt(summary: CachedGame): number {
+  const time = Date.parse(summary.meta.updatedAt);
+  return Number.isNaN(time) ? 0 : time;
+}
+
+export function compareActiveGames(a: CachedGame, b: CachedGame): number {
+  const aWaiting = a.state.turn === a.myIndex;
+  const bWaiting = b.state.turn === b.myIndex;
+  if (aWaiting !== bWaiting) {
+    return aWaiting ? -1 : 1;
+  }
+  return lastMoveAt(b) - lastMoveAt(a);
+}
+
 export function gameStatus(
   summary: CachedGame,
   offers: GameOffers | null,

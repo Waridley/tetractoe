@@ -23,7 +23,7 @@ export interface RestoreGamesResult {
 /**
  * Fetches every closed game still retained by the relay and stores it locally.
  * Restored games are marked acknowledged so they appear in the game log rather
- * than "Finished games to review".
+ * than the Finished Games list.
  */
 export async function restoreClosedGames(
   identity: StoredIdentity,

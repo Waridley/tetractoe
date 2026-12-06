@@ -1175,6 +1175,9 @@ export default function App() {
             onContactsChange={(next) => void updateContacts(next)}
             onOpenContact={(contact) => navigate({ type: "contact", contact })}
             onOpenGame={(gameId, peerName) => navigate({ type: "game", gameId, peerName })}
+            onRematch={(peerPubkey, peerName, rematchGameId) =>
+              void createRematch(peerPubkey, peerName, rematchGameId)
+            }
             onCreateGame={(contact) => void createGameWith(contact)}
             onPractice={() => navigate({ type: "practice" })}
             onPracticeAutoma={() => navigate({ type: "automa" })}

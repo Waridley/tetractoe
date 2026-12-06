@@ -47,6 +47,7 @@ import { NotificationPrompt } from "./NotificationPrompt";
 import type { StatusIndicatorState } from "./StatusIndicator";
 import { ScreenStatus } from "./ScreenStatus";
 import { BoardSkeleton } from "./LoadingSkeleton";
+import { DoneIcon, RematchIcon } from "./ActionIcons";
 import { useDelayedFlag } from "../useDelayedFlag";
 import type { Theme, ViewMode } from "../types";
 import { isAutomaticName } from "../peerNames";
@@ -1135,8 +1136,14 @@ export function RemoteGameScreen({
           </button>
         )}
         {closedGame && !reviewedAt && (
-          <button type="button" disabled={busy} onClick={() => void finishGame()}>
-            Done
+          <button
+            type="button"
+            className="button-with-icon"
+            disabled={busy}
+            onClick={() => void finishGame()}
+          >
+            <DoneIcon className="button-icon" />
+            <span>Done</span>
           </button>
         )}
         {inGameLog && (
@@ -1194,8 +1201,14 @@ export function RemoteGameScreen({
               )}
 
               {canStartRematch && (
-                <button type="button" disabled={busy} onClick={() => void requestRematch()}>
-                  Rematch
+                <button
+                  type="button"
+                  className="button-with-icon"
+                  disabled={busy}
+                  onClick={() => void requestRematch()}
+                >
+                  <RematchIcon className="button-icon" />
+                  <span>Rematch</span>
                 </button>
               )}
             </div>

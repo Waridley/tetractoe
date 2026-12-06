@@ -608,6 +608,65 @@ p {
   font-size: 0.8rem;
 }
 
+.game-card-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.75rem;
+  border: 2px solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--surface);
+}
+
+.game-card-row > .card {
+  flex: 1 1 14rem;
+  width: auto;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.game-card-row > .card:hover {
+  border-color: transparent;
+  text-decoration: underline;
+}
+
+.game-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.button-with-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+}
+
+.button-icon {
+  width: 1.15rem;
+  height: 1.15rem;
+  flex: none;
+}
+
+.card-icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.5rem;
+}
+
+.card-icon-button .button-icon {
+  width: 1.35rem;
+  height: 1.35rem;
+}
+
 .card-empty {
   min-height: 4.25rem;
   display: flex;

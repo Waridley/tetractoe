@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { GameState } from "@tetractoe/rules";
 import { fingerprintFromJwk } from "@tetractoe/crypto";
 import {
+  closeGame,
   getGame,
   getGameOffers,
   getGames,
@@ -9,24 +10,33 @@ import {
   isRelayUnavailable,
   markGameOver,
   markGameReviewed,
+  matchBlockedMessage,
+  postRematch,
   type GameOffers,
   type MatchRestriction,
 } from "../api";
 import { fallbackDisplayName } from "../displayNames";
-import { loadGameState, loadPeerProfile, peerPubkeyFor, playerIndexFor } from "../game";
+import {
+  loadGameState,
+  loadPeerProfile,
+  peerPubkeyFor,
+  playerIndexFor,
+  rematchFirstPlayer,
+} from "../game";
 import { createInvite, inviteUrl } from "../invite";
 import {
   getGamesCacheRevision,
   loadCachedGames,
   loadDismissedUnreadableGameIds,
   loadRemovedContacts,
+  saveCachedGame,
   saveCachedGames,
   saveDismissedUnreadableGameIds,
   type CachedGame,
   type Contact,
   type StoredIdentity,
 } from "../storage";
-import { compareGamesByEndedDesc, gameStatus, isActiveGame } from "../gameSummary";
+import { compareActiveGames, compareGamesByEndedDesc, gameStatus, isActiveGame } from "../gameSummary";
 import { mergeHistory } from "../history";
 import { syncAcknowledgedReviews } from "../reviewSync";
 import { recordGames, type GameStatsInput } from "../stats";
@@ -36,6 +46,7 @@ import { ScreenStatus } from "./ScreenStatus";
 import { InlineFeedback } from "./InlineFeedback";
 import { CardSkeleton } from "./LoadingSkeleton";
 import { UnreadableGamesDialog } from "./UnreadableGamesDialog";
+import { DoneIcon, PlayIcon, RematchIcon } from "./ActionIcons";
 import { useDelayedFlag } from "../useDelayedFlag";
 import { useInstallPrompt } from "../installPrompt";
 import { resolvePeerNames, type GameWithRemoteName } from "../peerNames";
@@ -54,6 +65,7 @@ interface HomeScreenProps {
   onContactsChange: (contacts: Contact[]) => void;
   onOpenContact: (contact: Contact) => void;
   onOpenGame: (gameId: string, peerName: string) => void;
+  onRematch: (peerPubkey: string, peerName: string, gameId: string) => void;
   onCreateGame: (contact: Contact) => void;
   onPractice: () => void;
   onPracticeAutoma: () => void;
@@ -79,6 +91,7 @@ export function HomeScreen({
   onContactsChange,
   onOpenContact,
   onOpenGame,
+  onRematch,
   onCreateGame,
   onPractice,
   onPracticeAutoma,
@@ -105,6 +118,9 @@ export function HomeScreen({
   const [inviteLink, setInviteLink] = useState<string | null>(null);
   const [copyStatus, setCopyStatus] = useState<string | null>(null);
   const [installStatus, setInstallStatus] = useState<string | null>(null);
+  const [busyReviewGameId, setBusyReviewGameId] = useState<string | null>(null);
+  const [reviewMessage, setReviewMessage] = useState<string | null>(null);
+  const [reviewError, setReviewError] = useState<string | null>(null);
   const { canInstall, installed, promptInstall } = useInstallPrompt();
 
   const refresh = useCallback(async () => {
@@ -353,6 +369,98 @@ export function HomeScreen({
     }
   }, [contacts, identity, onContactsChange, onRelayUnavailable, relayReady]);
 
+  function applyGameUpdate(summary: CachedGame) {
+    const next = gamesRef.current.map((game) =>
+      game.meta.id === summary.meta.id ? summary : game,
+    );
+    gamesRef.current = next;
+    setGames(next);
+  }
+
+  async function fileFinishedGame(summary: CachedGame) {
+    if (busyReviewGameId) {
+      return;
+    }
+    if (!relayReady) {
+      setReviewMessage("You're offline. Reconnect to confirm the result.");
+      return;
+    }
+
+    setBusyReviewGameId(summary.meta.id);
+    setReviewMessage(null);
+    setReviewError(null);
+
+    const reviewed: CachedGame = {
+      ...summary,
+      resultAcknowledgedAt: new Date().toISOString(),
+    };
+    applyGameUpdate(reviewed);
+    try {
+      await saveCachedGame(identity.publicKeyId, reviewed);
+    } catch {
+      // The in-memory list still files the game if local caching fails.
+    }
+    // Reviewing and closing are best-effort background writes. The player
+    // should not wait for the relay to file a finished game locally.
+    void markGameReviewed(summary.meta.id).catch(() => {});
+    if (!summary.meta.closedAt) {
+      void closeGame(summary.meta.id).catch(() => {});
+    }
+    setBusyReviewGameId(null);
+  }
+
+  async function startRematchFromList(summary: CachedGame) {
+    if (busyReviewGameId) {
+      return;
+    }
+    if (!relayReady) {
+      setReviewMessage("You're offline. Reconnect to request a rematch.");
+      return;
+    }
+
+    setBusyReviewGameId(summary.meta.id);
+    setReviewMessage(null);
+    setReviewError(null);
+
+    try {
+      const status = await postRematch(
+        summary.meta.id,
+        "accept",
+        rematchFirstPlayer(summary.state, summary.meta),
+      );
+      if (status.newGameId && status.newGameId !== summary.meta.id) {
+        const reviewed: CachedGame = {
+          ...summary,
+          resultAcknowledgedAt: new Date().toISOString(),
+        };
+        applyGameUpdate(reviewed);
+        try {
+          await saveCachedGame(identity.publicKeyId, reviewed);
+        } catch {
+          // The rematch still opens if the old game cannot be cached as filed.
+        }
+        void markGameReviewed(summary.meta.id).catch(() => {});
+        onRematch(summary.peer, summary.peerName, status.newGameId);
+      } else {
+        setReviewMessage("Rematch requested.");
+      }
+    } catch (caught) {
+      const blocked = matchBlockedMessage(caught);
+      if (blocked) {
+        setReviewMessage(blocked);
+      } else if (isRelayUnavailable(caught)) {
+        onRelayUnavailable();
+        setReviewMessage("You're offline. Reconnect to request a rematch.");
+      } else {
+        setReviewError(
+          caught instanceof Error ? caught.message : "Could not request a rematch.",
+        );
+      }
+    } finally {
+      setBusyReviewGameId(null);
+    }
+  }
+
   async function deleteUnreadableGames(ids: string[]) {
     const owner = identity.publicKeyId;
     refreshRequestRef.current += 1;
@@ -533,7 +641,7 @@ export function HomeScreen({
       activeByPeer.set(summary.peer, summary);
     }
   }
-  const activeGames = [...activeByPeer.values()];
+  const activeGames = [...activeByPeer.values()].sort(compareActiveGames);
   const reviewGames = visibleGames
     .filter(
       (summary) => !isActiveGame(summary) && !summary.resultAcknowledgedAt,
@@ -564,7 +672,7 @@ export function HomeScreen({
         ? "No games are waiting for your move."
         : `${waitingCount} game${waitingCount === 1 ? "" : "s"} waiting for your move.`
       : reviewGames.length > 0
-        ? "No active games. Finished games below are waiting for your review."
+        ? "No active games. Finished games above are waiting for your review."
         : "No active games. Completed games are in the game log below.";
 
   const statusIndicator: StatusIndicatorState = offline
@@ -597,8 +705,65 @@ export function HomeScreen({
 
   return (
     <div>
+      {reviewGames.length > 0 && (
+        <section aria-labelledby="review-heading">
+          <h2 id="review-heading">Finished Games</h2>
+          <p className="muted">Review the result, then press Done or start a rematch.</p>
+          <ul className="card-list">
+            {reviewGames.map((summary) => {
+              const offer = offers[summary.meta.id] ?? null;
+              const canRematch =
+                !offer?.rematch && !activeByPeer.has(summary.peer);
+              const busy = busyReviewGameId === summary.meta.id;
+              return (
+                <li key={summary.meta.id} className="game-card-row">
+                  <button
+                    type="button"
+                    className="card game-card-open"
+                    onClick={() => onOpenGame(summary.meta.id, summary.peerName)}
+                  >
+                    <span className="card-title">Game with {summary.peerName}</span>
+                    <span className="card-subtitle">{gameStatus(summary, offer, identity.publicKeyId)}</span>
+                    <span className="card-meta">
+                      Ended {new Date(summary.meta.updatedAt).toLocaleString()}
+                    </span>
+                  </button>
+                  <div className="game-card-actions">
+                    <button
+                      type="button"
+                      className="card-icon-button"
+                      disabled={busy}
+                      onClick={() => void fileFinishedGame(summary)}
+                    >
+                      <DoneIcon className="button-icon" />
+                      <span className="sr-only">Done</span>
+                    </button>
+                    {canRematch && (
+                      <button
+                        type="button"
+                        className="secondary card-icon-button"
+                        disabled={busy}
+                        onClick={() => void startRematchFromList(summary)}
+                      >
+                        <RematchIcon className="button-icon" />
+                        <span className="sr-only">Rematch</span>
+                      </button>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+          <InlineFeedback
+            message={reviewMessage}
+            error={reviewError}
+            className="inline-feedback"
+          />
+        </section>
+      )}
+
       <section aria-labelledby="games-heading">
-        <h2 id="games-heading">Your games</h2>
+        <h2 id="games-heading">Active Games</h2>
         <ScreenStatus
           className="notice"
           indicator={offline ? "none" : statusIndicator}
@@ -640,33 +805,6 @@ export function HomeScreen({
         )}
       </section>
 
-      <section aria-labelledby="review-heading">
-        <h2 id="review-heading">Finished games to review</h2>
-        <p className="muted">Open a finished game to review the result.</p>
-        {loadingGames ? (
-          <CardSkeleton />
-        ) : reviewGames.length === 0 ? (
-          <p className="muted">No finished games are waiting for review.</p>
-        ) : (
-          <ul className="card-list">
-            {reviewGames.map((summary) => (
-              <li key={summary.meta.id}>
-                <button
-                  type="button"
-                  className="card"
-                  onClick={() => onOpenGame(summary.meta.id, summary.peerName)}
-                >
-                  <span className="card-title">Game with {summary.peerName}</span>
-                  <span className="card-subtitle">{gameStatus(summary, offers[summary.meta.id] ?? null, identity.publicKeyId)}</span>
-                  <span className="card-meta">
-                    Ended {new Date(summary.meta.updatedAt).toLocaleString()}
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
 
       <section aria-labelledby="game-log-heading">
         <h2 id="game-log-heading">Game Log</h2>
@@ -742,6 +880,7 @@ export function HomeScreen({
                   </div>
                   <button
                     type="button"
+                    className="card-icon-button"
                     disabled={Boolean(incoming)}
                     title={
                       incoming
@@ -750,7 +889,8 @@ export function HomeScreen({
                     }
                     onClick={() => onCreateGame(contact)}
                   >
-                    Play
+                    <PlayIcon className="button-icon" />
+                    <span className="sr-only">Play</span>
                   </button>
                 </li>
               );

@@ -37,6 +37,7 @@ import { StatValue } from "./StatValue";
 import { ScreenStatus } from "./ScreenStatus";
 import { InlineFeedback } from "./InlineFeedback";
 import { CardSkeleton } from "./LoadingSkeleton";
+import { PlayIcon } from "./ActionIcons";
 
 interface ContactScreenProps {
   identity: StoredIdentity;
@@ -407,8 +408,13 @@ export function ContactScreen({
 
       <section className="join-card" aria-labelledby="contact-heading">
         <div className="toolbar">
-          <button type="button" onClick={() => onCreateGame(contact)}>
-            Play
+          <button
+            type="button"
+            className="button-with-icon"
+            onClick={() => onCreateGame(contact)}
+          >
+            <PlayIcon className="button-icon" />
+            <span>Play</span>
           </button>
           <button type="button" className="danger-button" onClick={() => setDialog("block")}>
             Block player
