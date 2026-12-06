@@ -38,9 +38,10 @@ function usage() {
   return `Usage: node scripts/stress-test.mjs [options]
 
 Options:
-  --levels <list>    Comma-separated user counts (default: 10,50,100,200)
+  --levels <list>    Comma-separated user counts (default: 10,100,1000,10000)
   --moves <n>        Maximum moves per game (default: 8)
   --polls <n>        Match-list polls per user (default: 3)
+  --concurrency <n>  Maximum concurrent users/games (default: 200)
   --port <n>         Isolated relay port (default: ${DEFAULT_PORT})
   --timeout <ms>     Per-request timeout (default: 30000)
   --no-profiles      Skip game profile posts
@@ -50,7 +51,8 @@ Options:
 
 Examples:
   npm run perf:stress
-  npm run perf:stress -- --levels 20,80,160 --moves 12 --polls 4
+  npm run perf:stress -- --levels 1000,10000 --moves 12 --polls 4
+  npm run perf:stress -- --levels 10000 --concurrency 500 --json
 `;
 }
 
@@ -72,9 +74,10 @@ function parseLevels(value) {
 
 function parseArgs(argv) {
   const options = {
-    levels: [10, 50, 100, 200],
+    levels: [10, 100, 1000, 10000],
     moves: 8,
     polls: 3,
+    concurrency: 200,
     port: DEFAULT_PORT,
     timeout: 30_000,
     profiles: true,
@@ -102,6 +105,9 @@ function parseArgs(argv) {
         break;
       case "--polls":
         options.polls = Number(nextValue());
+        break;
+      case "--concurrency":
+        options.concurrency = Number(nextValue());
         break;
       case "--port":
         options.port = Number(nextValue());
@@ -132,6 +138,9 @@ function parseArgs(argv) {
   }
   if (!Number.isInteger(options.polls) || options.polls < 0) {
     throw new Error("--polls must be a non-negative integer");
+  }
+  if (!Number.isInteger(options.concurrency) || options.concurrency < 1) {
+    throw new Error("--concurrency must be a positive integer");
   }
   if (!Number.isInteger(options.port) || options.port < 1 || options.port > 65_535) {
     throw new Error("--port must be a valid TCP port");
@@ -324,7 +333,14 @@ class RelayClient {
 }
 
 function localAddressFor(index) {
-  return `127.0.0.${2 + (index % 250)}`;
+  // Use a unique loopback address per user. The relay rate-limits by source IP,
+  // and 10,000 users cannot share the small 127.0.0.x range without tripping
+  // limits that real distributed users would not share.
+  const value = index + 2;
+  const a = (value >>> 16) & 0xff;
+  const b = (value >>> 8) & 0xff;
+  const c = value & 0xff;
+  return `127.${a}.${b}.${c}`;
 }
 
 async function authenticate(client, identity) {
@@ -451,6 +467,24 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+async function mapLimit(items, limit, mapper) {
+  const results = new Array(items.length);
+  let next = 0;
+  const workerCount = Math.min(limit, items.length);
+  const workers = Array.from({ length: workerCount }, async () => {
+    while (true) {
+      const index = next;
+      next += 1;
+      if (index >= items.length) {
+        return;
+      }
+      results[index] = await mapper(items[index], index);
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
+
 function readServerState(pid) {
   try {
     const statusText = fs.readFileSync(`/proc/${pid}/status`, "utf8");
@@ -563,8 +597,10 @@ async function runLevel(users, options, tempRoot) {
     await waitForHealth(child, options.port, options.timeout, logPath);
 
     const baseline = readServerState(child.pid);
-    const identities = await Promise.all(
-      Array.from({ length: users }, () => createIdentity()),
+    const identities = await mapLimit(
+      Array.from({ length: users }),
+      options.concurrency,
+      () => createIdentity(),
     );
     const clients = identities.map(
       (_identity, index) =>
@@ -583,47 +619,43 @@ async function runLevel(users, options, tempRoot) {
     const cpuStart = baseline.cpuJiffies;
     let games = [];
     try {
-      await Promise.all(
-        clients.map((client, index) =>
-          safe(`auth user ${index}`, () => authenticate(client, identities[index]), errors),
+      await mapLimit(clients, options.concurrency, (client, index) =>
+        safe(`auth user ${index}`, () => authenticate(client, identities[index]), errors),
+      );
+
+      games = await mapLimit(pairPlayers, options.concurrency, (players, pairIndex) =>
+        safe(
+          `create game ${pairIndex}`,
+          () =>
+            players[0].client.request("POST", "/api/games", {
+              peerPubkey: players[1].identity.publicKeyId,
+              firstPlayer: players[0].identity.publicKeyId,
+            }),
+          errors,
         ),
       );
 
-      games = await Promise.all(
-        pairPlayers.map((players, pairIndex) =>
-          safe(
-            `create game ${pairIndex}`,
-            () =>
-              players[0].client.request("POST", "/api/games", {
-                peerPubkey: players[1].identity.publicKeyId,
-                firstPlayer: players[0].identity.publicKeyId,
-              }),
-            errors,
-          ),
-        ),
-      );
-
-      await Promise.all(
-        pairPlayers.map((players, pairIndex) => {
-          const created = games[pairIndex];
-          if (!created || !created.game) {
-            return Promise.resolve();
-          }
-          return safe(
-            `play game ${pairIndex}`,
-            () => playGame(created.game, players, options),
-            errors,
-          );
-        }),
-      );
+      await mapLimit(pairPlayers, options.concurrency, (players, pairIndex) => {
+        const created = games[pairIndex];
+        if (!created || !created.game) {
+          return Promise.resolve();
+        }
+        return safe(
+          `play game ${pairIndex}`,
+          () => playGame(created.game, players, options),
+          errors,
+        );
+      });
 
       const pollTasks = [];
       for (const client of clients) {
         for (let poll = 0; poll < options.polls; poll += 1) {
-          pollTasks.push(safe("game list poll", () => client.request("GET", "/api/games"), errors));
+          pollTasks.push(() =>
+            safe("game list poll", () => client.request("GET", "/api/games"), errors),
+          );
         }
       }
-      await Promise.all(pollTasks);
+      await mapLimit(pollTasks, options.concurrency, (poll) => poll());
     } finally {
       const workloadDurationMs = performance.now() - workloadStarted;
       const ended = readServerState(child.pid);
@@ -725,6 +757,7 @@ function printReport(results, options) {
   console.log(
     "The production relay on port 3000 and its database were not used. Each level starts a fresh relay with a temporary database.",
   );
+  console.log(`Concurrency cap: ${options.concurrency} in-flight users or games per phase.`);
 
   const throughputRows = results.map((result) => [
     result.users,
@@ -783,6 +816,8 @@ function printReport(results, options) {
   console.log("- Peak RSS includes the Node runtime baseline. RSS growth is peak RSS minus the baseline after startup.");
   console.log("- Per-user values are measured, not projected; use them to estimate how CPU, memory, and storage grow with real user counts.");
   console.log("- The workload simulates paired users creating games, posting moves and profiles, marking finished games over, and polling the match list.");
+  console.log("- Every simulated user uses a unique loopback source address, so per-IP rate limits behave like they would for separate clients.");
+  console.log("- The load generator runs on the same machine as the relay, so client crypto and socket work compete for CPU; use relay CPU/RSS for sizing and run the generator elsewhere for cleaner throughput numbers.");
 
   if (results.some((result) => result.errors.length > 0)) {
     console.log("\nRecorded errors");
@@ -838,6 +873,7 @@ async function main() {
             levels: options.levels,
             movesPerGame: options.moves,
             pollsPerUser: options.polls,
+            concurrency: options.concurrency,
             profiles: options.profiles,
             port: options.port,
           },

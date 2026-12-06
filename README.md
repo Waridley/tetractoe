@@ -77,12 +77,14 @@ For capacity planning, run the manual stress test:
 npm run perf:stress
 ```
 
-It starts a fresh relay on an isolated port (`3200` by default) with a temporary database, replays a synthetic two-player workload, and reports throughput, latency, relay CPU time, peak memory, and database size for each user level. The default levels are `10`, `50`, `100`, and `200` users, with eight moves per game and three match-list polls per user.
+It starts a fresh relay on an isolated port (`3200` by default) with a temporary database, replays a synthetic two-player workload, and reports throughput, latency, relay CPU time, peak memory, and database size for each user level. The default levels are `10`, `100`, `1,000`, and `10,000` users, with eight moves per game and three match-list polls per user. Work is capped at `200` concurrent users or games per phase so the test can scale to 10,000 users without exhausting the client; override that with `--concurrency`.
+
+Every simulated user has a unique loopback source address, so the relay's per-IP rate limits behave as they would for separate clients rather than blocking a single local address.
 
 This command is not part of `npm test`, `npm run test:e2e`, CI, or any automatic agent workflow. Run it manually only when you want to measure the relay. It never uses the production relay on port `3000` or the production database. Use `--json` for machine-readable output, `--keep` to preserve the temporary database, and override the workload with options such as:
 
 ```bash
-npm run perf:stress -- --levels 20,80,160 --moves 12 --polls 4 --json
+npm run perf:stress -- --levels 1000,10000 --moves 12 --polls 4 --concurrency 500 --json
 ```
 
 ## Configuration
