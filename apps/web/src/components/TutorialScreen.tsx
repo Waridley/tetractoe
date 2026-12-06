@@ -34,8 +34,9 @@ type Stage = "place" | "handoff" | "won";
 interface TooltipPosition {
   top: number;
   left: number;
-  placement: "above" | "below";
+  placement: "above" | "below" | "left" | "right";
   arrowLeft: number;
+  arrowTop: number;
 }
 
 function tutorialStatus(
@@ -318,7 +319,8 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
         Math.abs(a.top - b.top) < 0.5 &&
         Math.abs(a.left - b.left) < 0.5 &&
         a.placement === b.placement &&
-        Math.abs(a.arrowLeft - b.arrowLeft) < 0.5
+        Math.abs(a.arrowLeft - b.arrowLeft) < 0.5 &&
+        Math.abs(a.arrowTop - b.arrowTop) < 0.5
       );
     };
 
@@ -429,33 +431,63 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
         .querySelector<HTMLElement>(".status")
         ?.getBoundingClientRect();
       const aboveTop = anchor.top - tip.height - gap;
+      const belowTop = anchor.bottom + gap;
       const aboveOverlapsStatus =
         statusRect !== undefined &&
         aboveTop < statusRect.bottom + 6 &&
         aboveTop + tip.height > statusRect.top - 6;
 
-      let placement = preferred;
-      let top = placement === "above" ? aboveTop : anchor.bottom + gap;
+      const maxTop = Math.max(8, window.innerHeight - tip.height - 8);
+      const maxLeft = Math.max(8, window.innerWidth - tip.width - 8);
+      const anchorCenterX = anchor.left + anchor.width / 2;
+      const anchorCenterY = anchor.top + anchor.height / 2;
+      const centeredTop = anchorCenterY - tip.height / 2;
+      const centeredLeft = anchorCenterX - tip.width / 2;
+      const rightLeft = anchor.right + gap;
+      const leftLeft = anchor.left - tip.width - gap;
 
-      if (placement === "above" && (aboveTop < 8 || aboveOverlapsStatus)) {
-        placement = "below";
-        top = anchor.bottom + gap;
-      } else if (placement === "below" && top + tip.height > window.innerHeight - 8) {
-        placement = "above";
-        top = anchor.top - tip.height - gap;
+      let placement = preferred;
+      let top = centeredTop;
+      let left = centeredLeft;
+
+      if (placement === "above") {
+        top = aboveTop;
+        if (aboveTop < 8 || aboveOverlapsStatus) {
+          placement = "below";
+          top = belowTop;
+        }
+      } else if (placement === "below") {
+        top = belowTop;
+        if (top + tip.height > window.innerHeight - 8) {
+          placement = "above";
+          top = aboveTop;
+        }
+      } else if (placement === "right") {
+        left = rightLeft;
+        if (left + tip.width > window.innerWidth - 8) {
+          placement = "left";
+          left = leftLeft;
+        }
+      } else {
+        left = leftLeft;
+        if (left < 8) {
+          placement = "right";
+          left = rightLeft;
+        }
       }
 
-      const maxTop = Math.max(8, window.innerHeight - tip.height - 8);
       top = Math.min(Math.max(8, top), maxTop);
+      left = Math.min(Math.max(8, left), maxLeft);
 
-      const anchorCenter = anchor.left + anchor.width / 2;
-      const maxLeft = Math.max(8, window.innerWidth - tip.width - 8);
-      const left = Math.min(Math.max(8, anchorCenter - tip.width / 2), maxLeft);
       const arrowLeft = Math.min(
-        Math.max(18, anchorCenter - left),
+        Math.max(18, anchorCenterX - left),
         Math.max(18, tip.width - 18),
       );
-      return { top, left, placement, arrowLeft };
+      const arrowTop = Math.min(
+        Math.max(18, anchorCenterY - top),
+        Math.max(18, tip.height - 18),
+      );
+      return { top, left, placement, arrowLeft, arrowTop };
     };
 
     const scrollKey = `${userMoveIndex}:${stage}:${selectedPiece ?? "none"}`;
@@ -622,10 +654,17 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
           tipRect.width > 0 &&
           tipRect.height > 0
         ) {
-          const candidates: Array<TooltipPosition["placement"]> = ["below", "above"];
+          const candidates: Array<TooltipPosition["placement"]> = [
+            "above",
+            "below",
+            "right",
+            "left",
+          ];
           let chosen: TooltipPosition | null = null;
+          let fallback: TooltipPosition | null = null;
           for (const preferred of candidates) {
             const candidate = placeTooltip(pieceRect, tipRect, preferred);
+            fallback ??= candidate;
             const candidateBox = {
               top: candidate.top,
               left: candidate.left,
@@ -639,6 +678,7 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
               break;
             }
           }
+          chosen ??= fallback;
           setPieceTooltipPosition((current) => (samePosition(current, chosen) ? current : chosen));
         } else {
           setPieceTooltipPosition((current) => (current === null ? current : null));
@@ -775,38 +815,42 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
       </p>
 
       <div className="game-layout">
-        <div className="board-wrap">
-          <Board
-            state={state}
-            viewMode={viewMode}
-            theme={theme}
-            onPlace={handlePlace}
-            disabled={!started || stage !== "place" || state.status !== "active"}
-            pendingPlacement={pendingPlacement}
-            showLabels={showLabels}
-            highlightIndex={highlightIndex}
-          />
+        <div className="board-column">
+          <div className="current-piece-section">
+            <h3>
+              {state.status === "won"
+                ? "Tutorial complete"
+                : stage === "handoff"
+                  ? "Placed piece"
+                  : "Current piece to place"}
+            </h3>
+            {state.currentPiece !== null ? (
+              <div className="current-piece" ref={currentPieceRef}>
+                <PieceIcon piece={state.currentPiece} size="3rem" />
+                <PieceAttributes piece={state.currentPiece} />
+              </div>
+            ) : state.status === "won" ? (
+              <p className="notice tutorial-complete">{status}</p>
+            ) : (
+              <p>No piece on the table yet.</p>
+            )}
+          </div>
+
+          <div className="board-wrap">
+            <Board
+              state={state}
+              viewMode={viewMode}
+              theme={theme}
+              onPlace={handlePlace}
+              disabled={!started || stage !== "place" || state.status !== "active"}
+              pendingPlacement={pendingPlacement}
+              showLabels={showLabels}
+              highlightIndex={highlightIndex}
+            />
+          </div>
         </div>
 
         <div className="side-panel">
-          <h3>
-            {state.status === "won"
-              ? "Tutorial complete"
-              : stage === "handoff"
-                ? "Placed piece"
-                : "Current piece to place"}
-          </h3>
-          {state.currentPiece !== null ? (
-            <div className="current-piece" ref={currentPieceRef}>
-              <PieceIcon piece={state.currentPiece} size="3rem" />
-              <PieceAttributes piece={state.currentPiece} />
-            </div>
-          ) : state.status === "won" ? (
-            <p className="notice tutorial-complete">{status}</p>
-          ) : (
-            <p>No piece on the table yet.</p>
-          )}
-
           <h3>{stage === "handoff" ? "Select a piece to hand over" : "Piece pool"}</h3>
           <div className="handoff-row">
             <button
@@ -856,6 +900,7 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
               left: tooltipPosition?.left ?? 0,
               visibility: tooltipPosition ? "visible" : "hidden",
               "--tutorial-arrow-x": `${tooltipPosition?.arrowLeft ?? 0}px`,
+              "--tutorial-arrow-y": `${tooltipPosition?.arrowTop ?? 0}px`,
             } as CSSProperties
           }
           aria-hidden="true"
@@ -875,6 +920,7 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
               left: pieceTooltipPosition?.left ?? 0,
               visibility: pieceTooltipPosition ? "visible" : "hidden",
               "--tutorial-arrow-x": `${pieceTooltipPosition?.arrowLeft ?? 0}px`,
+              "--tutorial-arrow-y": `${pieceTooltipPosition?.arrowTop ?? 0}px`,
             } as CSSProperties
           }
           aria-hidden="true"

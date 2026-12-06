@@ -984,6 +984,19 @@ p {
   margin-top: 1rem;
 }
 
+.board-column {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  gap: 1rem;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.current-piece-section h3 {
+  margin-top: 0;
+}
+
 .board-wrap {
   flex: 0 1 auto;
   overflow: auto;
@@ -1460,6 +1473,23 @@ p {
   top: -0.42rem;
   border-left: 3px solid var(--tutorial-ring);
   border-top: 3px solid var(--tutorial-ring);
+}
+
+.tutorial-tooltip[data-placement="right"]::after {
+  top: var(--tutorial-arrow-y, 50%);
+  left: -0.42rem;
+  transform: translateY(-50%) rotate(45deg);
+  border-bottom: 3px solid var(--tutorial-ring);
+  border-left: 3px solid var(--tutorial-ring);
+}
+
+.tutorial-tooltip[data-placement="left"]::after {
+  top: var(--tutorial-arrow-y, 50%);
+  right: -0.42rem;
+  left: auto;
+  transform: translateY(-50%) rotate(45deg);
+  border-top: 3px solid var(--tutorial-ring);
+  border-right: 3px solid var(--tutorial-ring);
 }
 
 .tutorial-tooltip-scroll {

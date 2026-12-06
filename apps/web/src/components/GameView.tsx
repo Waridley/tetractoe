@@ -78,45 +78,49 @@ export function GameView({
       />
 
       <div className="game-layout">
-        <div className="board-wrap">
-          <Board
-            state={state}
-            viewMode={viewMode}
-            theme={theme}
-            onPlace={onPlace}
-            disabled={busy || !active || state.currentPiece === null || !myTurn}
-            pendingPlacement={pendingPlacement}
-            showLabels={showLabels}
-          />
+        <div className="board-column">
+          <div className="current-piece-section">
+            <h3>
+              {archived
+                ? "Archived game"
+                : !active
+                  ? "Game over"
+                  : pendingPlacement !== null
+                    ? `Placed piece at ${squareName(pendingPlacement)}`
+                    : myTurn
+                      ? "Current piece to place"
+                      : "Piece handed to the opponent"}
+            </h3>
+            {state.currentPiece !== null ? (
+              <div className="current-piece">
+                <PieceIcon piece={state.currentPiece} size="3rem" />
+                <PieceAttributes piece={state.currentPiece} />
+              </div>
+            ) : (
+              <p>
+                {archived
+                  ? "This game was archived because a newer game exists with this player."
+                  : active
+                    ? "No piece is on the table yet."
+                    : "The game is over."}
+              </p>
+            )}
+          </div>
+
+          <div className="board-wrap">
+            <Board
+              state={state}
+              viewMode={viewMode}
+              theme={theme}
+              onPlace={onPlace}
+              disabled={busy || !active || state.currentPiece === null || !myTurn}
+              pendingPlacement={pendingPlacement}
+              showLabels={showLabels}
+            />
+          </div>
         </div>
 
         <div className="side-panel">
-          <h3>
-            {archived
-              ? "Archived game"
-              : !active
-                ? "Game over"
-                : pendingPlacement !== null
-                  ? `Placed piece at ${squareName(pendingPlacement)}`
-                  : myTurn
-                    ? "Current piece to place"
-                    : "Piece handed to the opponent"}
-          </h3>
-          {state.currentPiece !== null ? (
-            <div className="current-piece">
-              <PieceIcon piece={state.currentPiece} size="3rem" />
-              <PieceAttributes piece={state.currentPiece} />
-            </div>
-          ) : (
-            <p>
-              {archived
-                ? "This game was archived because a newer game exists with this player."
-                : active
-                  ? "No piece is on the table yet."
-                  : "The game is over."}
-            </p>
-          )}
-
           <h3>
             {!active
               ? "Piece pool"
