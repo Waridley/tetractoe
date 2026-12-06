@@ -1036,62 +1036,10 @@ export default function Board3D({
               d="M3 4.5v3.5h3.5"
             />
             <g fill="currentColor">
-              <path
-                fillRule="evenodd"
-                d="M9.2 7.1a2.4 2.4 0 1 1 0 4.8 2.4 2.4 0 0 1 0-4.8ZM9.2 8.35a1.15 1.15 0 1 1 0 2.3 1.15 1.15 0 0 1 0-2.3ZM14.8 7.1a2.4 2.4 0 1 1 0 4.8 2.4 2.4 0 0 1 0-4.8ZM14.8 8.35a1.15 1.15 0 1 1 0 2.3 1.15 1.15 0 0 1 0-2.3Z"
-              />
+              <circle cx="9.2" cy="9.5" r="2.4" />
+              <circle cx="14.8" cy="9.5" r="2.4" />
               <rect x="8" y="10.1" width="8" height="5.7" rx="1.2" />
-              <path d="M16 11.7 17.8 12.3v2.2L16 15.1Z" />
-              <rect
-                x="8.92"
-                y="7.2"
-                width="0.56"
-                height="4.6"
-                rx="0.28"
-                transform="rotate(0 9.2 9.5)"
-              />
-              <rect
-                x="8.92"
-                y="7.2"
-                width="0.56"
-                height="4.6"
-                rx="0.28"
-                transform="rotate(60 9.2 9.5)"
-              />
-              <rect
-                x="8.92"
-                y="7.2"
-                width="0.56"
-                height="4.6"
-                rx="0.28"
-                transform="rotate(120 9.2 9.5)"
-              />
-              <rect
-                x="14.52"
-                y="7.2"
-                width="0.56"
-                height="4.6"
-                rx="0.28"
-                transform="rotate(0 14.8 9.5)"
-              />
-              <rect
-                x="14.52"
-                y="7.2"
-                width="0.56"
-                height="4.6"
-                rx="0.28"
-                transform="rotate(60 14.8 9.5)"
-              />
-              <rect
-                x="14.52"
-                y="7.2"
-                width="0.56"
-                height="4.6"
-                rx="0.28"
-                transform="rotate(120 14.8 9.5)"
-              />
-              <circle cx="9.2" cy="9.5" r="0.5" />
-              <circle cx="14.8" cy="9.5" r="0.5" />
+              <path d="M16 12.5 17.8 11.7v6.6L16 14.3Z" />
             </g>
           </svg>
         </button>
