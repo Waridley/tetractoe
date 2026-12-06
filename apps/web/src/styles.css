@@ -1610,6 +1610,59 @@ p {
   padding: 0.75rem;
 }
 
+.onboarding-warning {
+  margin-top: 1rem;
+  padding: 0.75rem;
+  border: 2px solid var(--danger);
+  border-radius: 0.5rem;
+  background: var(--surface-2);
+}
+
+.onboarding-warning-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+.onboarding-warning-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+}
+
+.onboarding-card .info-button {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  min-width: 0;
+  padding: 0;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--fg);
+  cursor: pointer;
+}
+
+.onboarding-card .info-button svg {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.onboarding-card .info-button[aria-expanded="true"] {
+  background: var(--fg);
+  color: var(--surface);
+}
+
+.onboarding-identity-info {
+  margin: 0.75rem 0 0;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+}
+
 .name-form {
   display: flex;
   flex-direction: column;

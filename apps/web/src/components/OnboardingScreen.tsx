@@ -29,6 +29,7 @@ export function OnboardingScreen({
   const [backup, setBackup] = useState<{ name: string; text: string } | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const [showImport, setShowImport] = useState(false);
+  const [showIdentityInfo, setShowIdentityInfo] = useState(false);
 
   async function selectBackupFile(file: File | undefined) {
     if (!file) {
@@ -67,6 +68,50 @@ export function OnboardingScreen({
         Tetractoe saves your player profile here. A random display name has been filled in below;
         edit it or generate another one. The other player will see this name in games and invites.
       </p>
+
+      <div className="onboarding-warning">
+        <div className="onboarding-warning-row">
+          <p className="onboarding-warning-text">
+            <strong>Don&rsquo;t delete this site&rsquo;s browser data.</strong> Your player is
+            stored only in this browser, so clearing it deletes your player and saved games for
+            good.
+          </p>
+          <button
+            type="button"
+            className="info-button"
+            aria-label="More about player identity"
+            aria-expanded={showIdentityInfo}
+            aria-controls="onboarding-identity-info"
+            onClick={() => setShowIdentityInfo((current) => !current)}
+          >
+            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">
+              <circle
+                cx="12"
+                cy="12"
+                r="9.5"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+              />
+              <circle cx="12" cy="7.75" r="1.35" fill="currentColor" />
+              <path
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                d="M12 11.25v5.5"
+              />
+            </svg>
+          </button>
+        </div>
+        {showIdentityInfo && (
+          <p id="onboarding-identity-info" className="onboarding-identity-info">
+            A player is created on the device where you set it up and is not tied to any online
+            account. You can move your player to another device, or back it up and restore it
+            later.
+          </p>
+        )}
+      </div>
 
       <form
         id="onboarding-name-form"

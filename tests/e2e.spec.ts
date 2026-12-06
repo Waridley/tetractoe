@@ -1380,6 +1380,37 @@ test("first launch offers a generated word name and saves it", async ({ page }) 
   await expect(page.locator(".identity-name strong")).toHaveText(acceptedName);
 });
 
+test("onboarding warns about deleting browser data and explains player identity", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Set up your player" })).toBeVisible();
+
+  await expect(page.locator(".onboarding-warning-text")).toContainText(
+    "Don’t delete this site’s browser data.",
+  );
+  await expect(page.locator(".onboarding-warning-text")).toContainText(
+    "clearing it deletes your player and saved games",
+  );
+
+  const infoButton = page.getByRole("button", { name: "More about player identity" });
+  const infoPanel = page.locator("#onboarding-identity-info");
+  await expect(infoButton).toHaveAttribute("aria-expanded", "false");
+  await expect(infoPanel).toHaveCount(0);
+
+  await infoButton.click();
+  await expect(infoButton).toHaveAttribute("aria-expanded", "true");
+  await expect(infoPanel).toContainText("created on the device where you set it up");
+  await expect(infoPanel).toContainText("not tied to any online account");
+  await expect(infoPanel).toContainText("move your player to another device");
+  await expect(infoPanel).toContainText("back it up and restore it later");
+  expect(await runAxe(page)).toEqual([]);
+
+  await infoButton.click();
+  await expect(infoButton).toHaveAttribute("aria-expanded", "false");
+  await expect(infoPanel).toHaveCount(0);
+});
+
 test("onboarding redirects to rules and the tutorial offer sits above the rules", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Set up your player" })).toBeVisible();
