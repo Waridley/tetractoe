@@ -95,14 +95,16 @@ To watch relay usage over time while the active user count changes, run:
 npm run perf:soak
 ```
 
-This starts its own relay on port `3201` with a temporary database and runs until you press Ctrl+C. It cycles through the default user counts `10`, `100`, `1,000`, and `10,000`, spending 60 seconds at each level, and prints a usage sample every 5 seconds with active users, requests per second, latency percentiles, errors, relay CPU, RSS, and database size. Each active pair keeps one long-running encrypted game and sends synthetic moves every 500 ms by default, so an indefinite run does not grow the database without bound and does not trip the relay's per-user move or profile rate limits. Lowering `--move-interval` increases load but may hit those per-user rate limits.
+This starts its own relay on port `3201` with a temporary database and runs until you press Ctrl+C. It cycles through the default user counts `10`, `100`, `1,000`, and `10,000`, spending 60 seconds at each level. Every active pair plays a synthetic 16-move game, marks it over, waits 60 seconds, and starts another game. Finished games stay within the relay retention window, so the database grows over time instead of staying bounded. The total finished-game rate scales with the number of active pairs. Increase `--game-interval` to slow that growth, or lower it to collect DB-growth data faster.
 
-Users that become inactive stay signed in with their sessions and connections, so the RSS column includes idle users as well as active load.
+Every 5 seconds it redraws a live table in place instead of appending a new line. The table keeps the last 10 samples by default with active users, requests per second, p95 latency, errors, relay CPU, RSS, finished games, games per minute, database size, DB growth per minute, and bytes per finished game. It uses ANSI cursor movement, not the alternate screen, so the output stays in your normal terminal scrollback; when output is redirected, it falls back to plain rows. Change the number of recent samples with `--history`. The final summary reports total DB growth per hour and per day, which is useful for sizing retention storage. Lowering `--move-interval` increases load but may hit per-user move/profile rate limits.
+
+Users that become inactive stay signed in with their sessions and connections, so the RSS column includes idle users as well as active load. The relay's default closed-game retention is 30 days, so closed games from a normal soak run remain in the database.
 
 Like the finite stress test, this command is manual-only and never uses the production relay or database. Override the cycle and timing with options such as:
 
 ```bash
-npm run perf:soak -- --levels 10,100,1000 --phase 30 --interval 5 --move-interval 500 --concurrency 500
+npm run perf:soak -- --levels 10,100,1000 --phase 30 --game-interval 300 --moves-per-game 16 --history 12 --concurrency 500
 ```
 
 ## Configuration

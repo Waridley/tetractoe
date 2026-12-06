@@ -4,8 +4,8 @@
  *
  * Starts a fresh relay on an isolated port with a temporary database, cycles
  * the number of active user pairs, and prints relay usage at a fixed interval.
- * It keeps one long-running encrypted game per pair so an indefinite run does
- * not grow the database without bound.
+ * Each active pair finishes games at a controlled rate so the test can show how
+ * the database grows as closed games accumulate inside the retention window.
  *
  * This script is deliberately not part of `npm test`, `npm run test:e2e`, CI, or
  * any automatic agent workflow. Run it manually with `npm run perf:soak` and
@@ -49,6 +49,9 @@ Options:
   --levels <list>        Comma-separated user counts to cycle (default: 10,100,1000,10000)
   --phase <seconds>      Time at each user count (default: 60)
   --interval <seconds>   Usage print interval (default: 5)
+  --history <n>          Recent samples kept in the live table (default: 10)
+  --moves-per-game <n>   Moves before a game is marked over (default: 16)
+  --game-interval <sec>  Delay before a pair starts its next game (default: 60)
   --move-interval <ms>   Minimum delay between moves per game (default: 500)
   --concurrency <n>      Maximum concurrent requests (default: 200)
   --port <n>             Isolated relay port (default: ${DEFAULT_SOAK_PORT})
@@ -57,13 +60,14 @@ Options:
   --keep                 Keep the temporary database
   --help                 Show this help
 
-The test runs until Ctrl+C. Every active pair keeps one long-running encrypted
-game and sends synthetic moves, so relay storage stays bounded during a long run.
+The test runs until Ctrl+C. Each active pair plays a synthetic game, marks it
+over, waits, and starts another. Finished games stay within the relay retention
+window, so the output shows how the database grows over time.
 
 Examples:
   npm run perf:soak
   npm run perf:soak -- --levels 10,100,1000 --phase 30 --interval 5
-  npm run perf:soak -- --levels 100,1000,10000 --phase 120 --concurrency 500
+  npm run perf:soak -- --levels 100,1000,10000 --phase 120 --game-interval 300
 `;
 }
 
@@ -88,6 +92,9 @@ function parseArgs(argv) {
     levels: [10, 100, 1000, 10000],
     phaseSeconds: 60,
     intervalSeconds: 5,
+    history: 10,
+    movesPerGame: 16,
+    gameIntervalSeconds: 60,
     moveIntervalMs: 500,
     concurrency: 200,
     port: DEFAULT_SOAK_PORT,
@@ -116,6 +123,15 @@ function parseArgs(argv) {
         break;
       case "--interval":
         options.intervalSeconds = Number(nextValue());
+        break;
+      case "--history":
+        options.history = Number(nextValue());
+        break;
+      case "--moves-per-game":
+        options.movesPerGame = Number(nextValue());
+        break;
+      case "--game-interval":
+        options.gameIntervalSeconds = Number(nextValue());
         break;
       case "--move-interval":
         options.moveIntervalMs = Number(nextValue());
@@ -149,6 +165,15 @@ function parseArgs(argv) {
   }
   if (!Number.isFinite(options.intervalSeconds) || options.intervalSeconds <= 0) {
     throw new Error("--interval must be a positive number of seconds");
+  }
+  if (!Number.isInteger(options.history) || options.history < 1) {
+    throw new Error("--history must be a positive integer");
+  }
+  if (!Number.isInteger(options.movesPerGame) || options.movesPerGame < 1) {
+    throw new Error("--moves-per-game must be a positive integer");
+  }
+  if (!Number.isFinite(options.gameIntervalSeconds) || options.gameIntervalSeconds < 0) {
+    throw new Error("--game-interval must be zero or a positive number of seconds");
   }
   if (!Number.isFinite(options.moveIntervalMs) || options.moveIntervalMs < 0) {
     throw new Error("--move-interval must be zero or a positive number of milliseconds");
@@ -263,6 +288,9 @@ function makeState() {
     totalRequests: 0,
     peakRssBytes: 0,
     lastSampleErrorTotal: 0,
+    initialDbBytes: 0,
+    finishedGames: 0,
+    stopReason: null,
     gate: null,
   };
 }
@@ -272,13 +300,9 @@ function requestStop(state, reason) {
     return;
   }
   state.stopping = true;
+  state.stopReason = reason ?? null;
   if (state.gate) {
     state.gate.close();
-  }
-  if (reason) {
-    console.error(`\nStopping soak test: ${reason}`);
-  } else {
-    console.error("\nStopping soak test...");
   }
   state.stopResolve();
 }
@@ -356,7 +380,10 @@ function resetPairGame(pair) {
   pair.gameKeys = null;
   pair.lastSeq = 0;
   pair.lastHash = null;
+  pair.moves = 0;
   pair.needsSync = false;
+  pair.pendingFinish = false;
+  pair.nextMoveAt = 0;
 }
 
 async function createGame(pair) {
@@ -368,10 +395,11 @@ async function createGame(pair) {
   pair.gameKeys = await derivePairKeys(pair);
   pair.lastSeq = response.game.lastSeq;
   pair.lastHash = response.game.lastHash;
+  pair.moves = response.game.lastSeq;
   pair.needsSync = false;
 }
 
-async function syncPair(pair) {
+async function syncPair(pair, state) {
   if (!pair.game) {
     return;
   }
@@ -389,14 +417,28 @@ async function syncPair(pair) {
     throw error;
   }
   if (detail.game.closedAt) {
+    if (pair.pendingFinish) {
+      state.finishedGames += 1;
+    }
     resetPairGame(pair);
     return;
   }
   pair.game = detail.game;
   pair.lastSeq = detail.game.lastSeq;
   pair.lastHash = detail.game.lastHash;
+  pair.moves = detail.game.lastSeq;
   pair.gameKeys ??= await derivePairKeys(pair);
   pair.needsSync = false;
+}
+
+async function finishGame(pair, state) {
+  pair.pendingFinish = true;
+  await pair.users[0].client.request(
+    "POST",
+    `/api/games/${encodeURIComponent(pair.game.id)}/over`,
+  );
+  state.finishedGames += 1;
+  resetPairGame(pair);
 }
 
 async function sendMove(pair, state, options) {
@@ -447,9 +489,16 @@ async function pairLoop(pair, state, options) {
   while (pair.desiredActive && !state.stopping) {
     try {
       if (pair.needsSync && pair.game) {
-        await syncPair(pair);
+        await syncPair(pair, state);
       }
       if (!pair.game) {
+        const waitMs = pair.nextGameAt - performance.now();
+        if (waitMs > 0) {
+          await waitForStopOrTimeout(waitMs, state);
+        }
+        if (!pair.desiredActive || state.stopping) {
+          break;
+        }
         await createGame(pair);
         if (!pair.game) {
           await waitForStopOrTimeout(500, state);
@@ -457,15 +506,22 @@ async function pairLoop(pair, state, options) {
         }
       }
 
-      const waitMs = pair.nextMoveAt - performance.now();
-      if (waitMs > 0) {
-        await waitForStopOrTimeout(waitMs, state);
+      if (pair.moves >= options.movesPerGame) {
+        await finishGame(pair, state);
+        pair.nextGameAt = performance.now() + options.gameIntervalSeconds * 1000;
+        continue;
+      }
+
+      const moveWaitMs = pair.nextMoveAt - performance.now();
+      if (moveWaitMs > 0) {
+        await waitForStopOrTimeout(moveWaitMs, state);
       }
       if (!pair.desiredActive || state.stopping) {
         break;
       }
 
       await sendMove(pair, state, options);
+      pair.moves += 1;
       pair.nextMoveAt = performance.now() + options.moveIntervalMs;
       pair.failures = 0;
     } catch (error) {
@@ -572,9 +628,12 @@ async function setActivePairs(targetPairs, state, options, metrics, gate) {
         gameKeys: null,
         lastSeq: 0,
         lastHash: null,
+        moves: 0,
         needsSync: false,
+        pendingFinish: false,
         failures: 0,
         nextMoveAt: 0,
+        nextGameAt: 0,
         desiredActive: false,
         worker: null,
         restartTimer: null,
@@ -608,9 +667,6 @@ async function phaseLoop(state, options, metrics, gate) {
     state.phase = phase;
     state.targetUsers = level;
     const pairCount = Math.floor(level / 2);
-    console.log(
-      `\n--- phase ${phase}: target ${level} users (${pairCount} long-running games) ---`,
-    );
     await setActivePairs(pairCount, state, options, metrics, gate);
     if (state.stopping) {
       break;
@@ -630,18 +686,173 @@ function formatElapsed(ms) {
   return `${String(minutes).padStart(2, "0")}:${String(remainder).padStart(2, "0")}`;
 }
 
-function printHeader() {
-  console.log(
-    "elapsed  phase  users t/a    req/s    p50    p95    p99   err   CPU%       RSS        DB",
-  );
-  console.log(
-    "-------  -----  -----------  -----  -----  -----  -----  ----  -----  --------  --------",
-  );
+const SAMPLE_COLUMNS = [
+  { key: "elapsed", header: "elapsed", width: 7, value: (sample) => sample.elapsed },
+  { key: "phase", header: "phase", width: 5, value: (sample) => sample.phase },
+  { key: "users", header: "users t/a", width: 11, value: (sample) => sample.users },
+  {
+    key: "req",
+    header: "req/s",
+    width: 5,
+    value: (sample) => formatNumber(sample.reqPerSecond, 1),
+  },
+  { key: "p95", header: "p95", width: 5, value: (sample) => formatNumber(sample.p95, 1) },
+  { key: "err", header: "err", width: 4, value: (sample) => String(sample.errors) },
+  {
+    key: "cpu",
+    header: "CPU%",
+    width: 5,
+    value: (sample) => formatNumber(sample.cpuPercent, 1),
+  },
+  { key: "rss", header: "RSS", width: 9, value: (sample) => formatBytes(sample.rssBytes) },
+  { key: "games", header: "games", width: 5, value: (sample) => String(sample.finishedGames) },
+  {
+    key: "gpm",
+    header: "g/min",
+    width: 5,
+    value: (sample) => formatNumber(sample.gamesPerMinute, 1),
+  },
+  { key: "db", header: "DB", width: 9, value: (sample) => formatBytes(sample.dbBytes) },
+  {
+    key: "dbpm",
+    header: "DB/min",
+    width: 9,
+    value: (sample) => formatBytes(sample.dbPerMinute),
+  },
+  { key: "bpg", header: "B/game", width: 8, value: (sample) => formatBytes(sample.bytesPerGame) },
+];
+
+const SAMPLE_COLUMN_BY_KEY = new Map(SAMPLE_COLUMNS.map((column) => [column.key, column]));
+const SAMPLE_COLUMN_SETS = [
+  SAMPLE_COLUMNS.map((column) => column.key),
+  ["elapsed", "users", "req", "p95", "err", "cpu", "rss", "games", "gpm", "db", "dbpm"],
+  ["elapsed", "users", "req", "err", "cpu", "rss", "games", "db", "dbpm"],
+  ["elapsed", "users", "req", "cpu", "rss", "games", "db", "dbpm"],
+  ["elapsed", "users", "req", "cpu", "rss", "games", "db"],
+  ["elapsed", "users", "req", "rss", "games", "db"],
+];
+
+function columnsForKeySet(keys) {
+  return keys.map((key) => SAMPLE_COLUMN_BY_KEY.get(key));
 }
 
-async function sampleLoop(state, options, child, metrics, dbPath) {
+function tableWidth(columns) {
+  return columns.reduce((total, column) => total + column.width, 0) + (columns.length - 1) * 2;
+}
+
+function selectSampleColumns(width) {
+  for (const keys of SAMPLE_COLUMN_SETS) {
+    const columns = columnsForKeySet(keys);
+    if (tableWidth(columns) <= width) {
+      return columns;
+    }
+  }
+  return columnsForKeySet(SAMPLE_COLUMN_SETS[SAMPLE_COLUMN_SETS.length - 1]);
+}
+
+function fitLine(text, width) {
+  if (width <= 0 || text.length <= width) {
+    return text;
+  }
+  if (width <= 3) {
+    return text.slice(0, width);
+  }
+  return `${text.slice(0, width - 3)}...`;
+}
+
+function formatSampleRow(sample, columns) {
+  return columns
+    .map((column) => {
+      const value = column.value(sample);
+      return fitLine(value, column.width).padStart(column.width);
+    })
+    .join("  ");
+}
+
+export class LiveTableRenderer {
+  constructor(options, stream = process.stdout) {
+    this.options = options;
+    this.stream = stream;
+    this.isTTY = Boolean(stream.isTTY);
+    this.previousLineCount = 0;
+    this.printedHeader = false;
+  }
+
+  terminalWidth() {
+    return Math.max(40, (this.stream.columns || 120) - 1);
+  }
+
+  historyLimit() {
+    const terminalRows = this.stream.rows || 24;
+    return Math.max(1, Math.min(this.options.history, terminalRows - 8));
+  }
+
+  headerLines(state) {
+    const width = this.terminalWidth();
+    const columns = selectSampleColumns(width);
+    const title = fitLine(
+      `Tetractoe soak | port ${this.options.port} | elapsed ${formatElapsed(performance.now() - state.startedAt)} | phase ${state.phase}: target ${state.targetUsers} / active ${state.activeUsers}`,
+      width,
+    );
+    const config = fitLine(
+      `temp DB | ${this.options.levels.join(" -> ")} users | ${this.options.phaseSeconds}s/phase | ${this.options.movesPerGame} moves/game | ${this.options.gameIntervalSeconds}s between games | ${this.options.moveIntervalMs}ms moves | concurrency ${this.options.concurrency} | Ctrl+C to stop`,
+      width,
+    );
+    const header = columns.map((column) => column.header.padStart(column.width)).join("  ");
+    const rule = columns.map((column) => "-".repeat(column.width)).join("  ");
+    return { title, config, header, rule, columns, width };
+  }
+
+  buildLines(state, samples) {
+    const { title, config, header, rule, columns, width } = this.headerLines(state);
+    const history = this.historyLimit();
+    const visible = samples.slice(-history);
+    const rows = Array.from({ length: Math.max(0, history - visible.length) }, () => "");
+    for (const sample of visible) {
+      rows.push(formatSampleRow(sample, columns));
+    }
+    const latestError = state.errors.recent[state.errors.recent.length - 1];
+    const latestMessage = latestError?.message.replace(/\s+/g, " ");
+    const status = fitLine(
+      latestError
+        ? `errors ${state.errors.total} | last ${latestError.label}: ${latestMessage}`
+        : `errors ${state.errors.total}`,
+      width,
+    );
+    return [title, config, "", header, rule, ...rows, "", status];
+  }
+
+  render(state, samples, newSample = null) {
+    if (!this.isTTY) {
+      if (!this.printedHeader) {
+        const { title, config, header, rule } = this.headerLines(state);
+        this.stream.write(`${title}\n${config}\n${header}\n${rule}\n`);
+        this.printedHeader = true;
+      }
+      if (newSample) {
+        this.stream.write(
+          `${formatSampleRow(newSample, selectSampleColumns(this.terminalWidth()))}\n`,
+        );
+      }
+      return;
+    }
+
+    const lines = this.buildLines(state, samples);
+    if (this.previousLineCount > 0) {
+      this.stream.write(`\x1b[${this.previousLineCount}A`);
+    }
+    this.stream.write("\x1b[J");
+    this.stream.write(`${lines.join("\n")}\n`);
+    this.previousLineCount = lines.length;
+  }
+}
+
+async function sampleLoop(state, options, child, metrics, dbPath, renderer) {
   let lastAt = performance.now();
   let lastCpu = readServerState(child.pid).cpuJiffies;
+  let lastFinishedGames = state.finishedGames;
+  let lastDbBytes = state.initialDbBytes;
+  const samples = [];
 
   while (!state.stopping) {
     await waitForStopOrTimeout(options.intervalSeconds * 1000, state);
@@ -676,30 +887,33 @@ async function sampleLoop(state, options, child, metrics, dbPath) {
         ? (cpuDelta / CLK_TCK) / (elapsedMs / 1000) * 100
         : null;
     const dbBytes = databaseBytes(dbPath);
-    const users = `${state.targetUsers}/${state.activeUsers}`;
-
-    console.log(
-      [
-        formatElapsed(now - state.startedAt).padStart(7),
-        String(state.phase).padStart(5),
-        users.padStart(11),
-        formatNumber(reqPerSecond, 1).padStart(5),
-        formatNumber(summary.latencyMs.p50, 1).padStart(5),
-        formatNumber(summary.latencyMs.p95, 1).padStart(5),
-        formatNumber(summary.latencyMs.p99, 1).padStart(5),
-        String(errorDelta).padStart(4),
-        formatNumber(cpuPercent, 1).padStart(5),
-        formatBytes(server.rssBytes).padStart(9),
-        formatBytes(dbBytes).padStart(9),
-      ].join("  "),
-    );
-
-    if (errorDelta > 0) {
-      const latest = state.errors.recent[state.errors.recent.length - 1];
-      if (latest) {
-        console.log(`         ! ${latest.label}: ${latest.message}`);
-      }
+    const finishedDelta = state.finishedGames - lastFinishedGames;
+    const dbDelta = dbBytes - lastDbBytes;
+    lastFinishedGames = state.finishedGames;
+    lastDbBytes = dbBytes;
+    const gamesPerMinute = elapsedMs > 0 ? finishedDelta / (elapsedMs / 1000) * 60 : 0;
+    const dbPerMinute = elapsedMs > 0 ? dbDelta / (elapsedMs / 1000) * 60 : 0;
+    const bytesPerGame = finishedDelta > 0 ? dbDelta / finishedDelta : null;
+    const sample = {
+      elapsed: formatElapsed(now - state.startedAt),
+      phase: String(state.phase),
+      users: `${state.targetUsers}/${state.activeUsers}`,
+      reqPerSecond,
+      p95: summary.latencyMs.p95,
+      errors: errorDelta,
+      cpuPercent,
+      rssBytes: server.rssBytes,
+      finishedGames: state.finishedGames,
+      gamesPerMinute,
+      dbBytes,
+      dbPerMinute,
+      bytesPerGame,
+    };
+    samples.push(sample);
+    if (samples.length > options.history) {
+      samples.shift();
     }
+    renderer.render(state, samples, sample);
   }
 }
 
@@ -708,9 +922,22 @@ function printSummary(state, dbPath) {
     return;
   }
   const elapsed = performance.now() - state.startedAt;
+  const dbBytes = databaseBytes(dbPath);
+  const dbGrowth = dbBytes - state.initialDbBytes;
+  const elapsedHours = elapsed / 3_600_000;
+  const dbPerHour = elapsedHours > 0 ? dbGrowth / elapsedHours : null;
+  const dbPerDay = dbPerHour !== null ? dbPerHour * 24 : null;
+  const bytesPerGame = state.finishedGames > 0 ? dbGrowth / state.finishedGames : null;
+
   console.log("\nSoak test stopped.");
+  if (state.stopReason) {
+    console.log(`Reason: ${state.stopReason}`);
+  }
   console.log(
-    `Elapsed ${formatElapsed(elapsed)} | requests ${state.totalRequests} | errors ${state.errors.total} | peak RSS ${formatBytes(state.peakRssBytes)} | DB ${formatBytes(databaseBytes(dbPath))}`,
+    `Elapsed ${formatElapsed(elapsed)} | requests ${state.totalRequests} | errors ${state.errors.total} | finished games ${state.finishedGames} | peak RSS ${formatBytes(state.peakRssBytes)} | DB ${formatBytes(dbBytes)}`,
+  );
+  console.log(
+    `DB growth ${formatBytes(dbGrowth)} | ${formatBytes(dbPerHour)}/hour | ${formatBytes(dbPerDay)}/day | ${formatBytes(bytesPerGame)} per finished game`,
   );
 }
 
@@ -729,6 +956,7 @@ async function main() {
   const logBuffer = createLogBuffer();
   const metrics = new RequestMetrics();
   const gate = new RequestGate(options.concurrency);
+  const renderer = new LiveTableRenderer(options);
   const state = makeState();
   state.gate = gate;
   let child = null;
@@ -746,6 +974,8 @@ async function main() {
         WEB_DIST: webDist,
         NODE_ENV: "test",
         COOKIE_SECURE: "false",
+        CLOSED_GAME_RETENTION_MS:
+          process.env.CLOSED_GAME_RETENTION_MS ?? String(30 * 24 * 60 * 60 * 1000),
       },
       stdio: ["ignore", "pipe", "pipe"],
     });
@@ -760,16 +990,20 @@ async function main() {
       "The production relay on port 3000 and its database were not used. This relay uses a temporary database.",
     );
     console.log(
-      `Cycle: ${options.levels.join(" -> ")} users | ${options.phaseSeconds}s per phase | ${options.intervalSeconds}s samples | ${options.moveIntervalMs}ms move interval | concurrency ${options.concurrency}`,
+      `Cycle: ${options.levels.join(" -> ")} users | ${options.phaseSeconds}s per phase | ${options.intervalSeconds}s samples | ${options.movesPerGame} moves/game | ${options.gameIntervalSeconds}s between games | ${options.moveIntervalMs}ms move interval | concurrency ${options.concurrency}`,
     );
     console.log("Every user has a unique loopback source address, so per-IP rate limits apply as they would to separate clients.");
+    console.log("Finished games remain within the relay retention window, so DB growth is expected.");
     console.log("The load generator runs on the same machine as the relay; client work competes for CPU.");
     console.log("Press Ctrl+C to stop.\n");
 
+    state.initialDbBytes = databaseBytes(dbPath);
     state.startedAt = performance.now();
-    printHeader();
+    state.phase = 1;
+    state.targetUsers = options.levels[0];
+    renderer.render(state, [], null);
 
-    const sampler = sampleLoop(state, options, child, metrics, dbPath).catch((error) => {
+    const sampler = sampleLoop(state, options, child, metrics, dbPath, renderer).catch((error) => {
       state.errors.record("sampler", error);
       requestStop(state, "sampler failed");
     });
