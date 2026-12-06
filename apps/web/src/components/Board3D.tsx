@@ -957,6 +957,22 @@ export default function Board3D({
               strokeLinejoin="round"
               d="M3 3v5h5"
             />
+            <path
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              d="M10.1 9.9 10.9 8.4h3.2l.8 1.5h.9a1.2 1.2 0 0 1 1.2 1.2v3.2a1.2 1.2 0 0 1-1.2 1.2H7.9a1.2 1.2 0 0 1-1.2-1.2v-3.2a1.2 1.2 0 0 1 1.2-1.2h2.2Z"
+            />
+            <circle
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              cx="11.85"
+              cy="12.7"
+              r="1.5"
+            />
           </svg>
         </button>
       )}
