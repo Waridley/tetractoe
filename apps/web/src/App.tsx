@@ -35,6 +35,7 @@ import { mergeHistory } from "./history";
 import { generateDisplayName } from "./displayNames";
 import { recordGames } from "./stats";
 import { HomeScreen } from "./components/HomeScreen";
+import { BlockedPlayersScreen } from "./components/BlockedPlayersScreen";
 import { ContactScreen } from "./components/ContactScreen";
 import { AutomaGameScreen } from "./components/AutomaGameScreen";
 import { LocalGameScreen } from "./components/LocalGameScreen";
@@ -55,6 +56,7 @@ type Screen =
   | { type: "automa" }
   | { type: "rules" }
   | { type: "stats" }
+  | { type: "blocked" }
   | { type: "tutorial" }
   | { type: "contact"; contact: Contact }
   | { type: "game"; gameId: string; peerName: string }
@@ -152,7 +154,15 @@ function loadSettings(): DisplaySettings {
 interface LocationRoute {
   invite: Invite | null;
   gameId: string | null;
-  screen: "practice" | "automa" | "rules" | "stats" | "tutorial" | "contact" | null;
+  screen:
+    | "practice"
+    | "automa"
+    | "rules"
+    | "stats"
+    | "blocked"
+    | "tutorial"
+    | "contact"
+    | null;
   contactPeer: string | null;
 }
 
@@ -164,6 +174,7 @@ function readLocationRoute(): LocationRoute {
     screenValue === "automa" ||
     screenValue === "rules" ||
     screenValue === "stats" ||
+    screenValue === "blocked" ||
     screenValue === "tutorial" ||
     screenValue === "contact"
       ? screenValue
@@ -189,6 +200,7 @@ function urlForScreen(screen: Screen): string {
     case "automa":
     case "rules":
     case "stats":
+    case "blocked":
     case "tutorial":
       url.searchParams.set("screen", screen.type);
       break;
@@ -1228,6 +1240,17 @@ export default function App() {
         />
       )}
 
+      {screen.type === "blocked" && (
+        <BlockedPlayersScreen
+          identity={identity}
+          contacts={contacts}
+          offline={offline}
+          relayReady={sessionReady && !offline}
+          onBack={goBack}
+          onRelayUnavailable={markRelayUnavailable}
+        />
+      )}
+
       {screen.type === "tutorial" && (
         <TutorialScreen
           viewMode={settings.viewMode}
@@ -1322,6 +1345,12 @@ export default function App() {
               {contactShareStatus}
             </p>
           )}
+        </div>
+
+        <div className="setting-row">
+          <button type="button" onClick={() => navigate({ type: "blocked" })}>
+            Blocked players
+          </button>
         </div>
 
         <div className="setting-row">

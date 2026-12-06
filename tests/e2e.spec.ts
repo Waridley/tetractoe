@@ -2719,12 +2719,14 @@ test("contact details show the active game and log, and blocking moves the conta
   await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: "Block player" }).click();
   await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
-  await expect(pageA.getByRole("heading", { name: "Blocked players" })).toBeVisible({
-    timeout: 15_000,
-  });
   await expect(
     pageA.locator('section[aria-labelledby="contacts-heading"] .contact-card'),
   ).toHaveCount(0);
+  await pageA.locator("summary").filter({ hasText: "Settings" }).click();
+  await pageA.getByRole("button", { name: "Blocked players" }).click();
+  await expect(pageA.getByRole("heading", { name: "Blocked players" })).toBeVisible({
+    timeout: 15_000,
+  });
   await expect(
     pageA.locator('section[aria-labelledby="blocked-heading"] .contact-card'),
   ).toHaveCount(1);
@@ -3670,12 +3672,14 @@ test("an indefinite decline blocks a player until unblocked", async ({ browser, 
 
   await pageA.getByRole("button", { name: "Back" }).click();
   await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
-  await expect(pageA.getByRole("heading", { name: "Blocked players" })).toBeVisible();
-  const blockedSection = pageA.locator('section[aria-labelledby="blocked-heading"]');
-  await expect(blockedSection.locator(".contact-card")).toHaveCount(1);
   await expect(
     pageA.locator('section[aria-labelledby="contacts-heading"] .contact-card'),
   ).toHaveCount(0);
+  await pageA.locator("summary").filter({ hasText: "Settings" }).click();
+  await pageA.getByRole("button", { name: "Blocked players" }).click();
+  await expect(pageA.getByRole("heading", { name: "Blocked players" })).toBeVisible();
+  const blockedSection = pageA.locator('section[aria-labelledby="blocked-heading"]');
+  await expect(blockedSection.locator(".contact-card")).toHaveCount(1);
 
   await pageB.getByRole("button", { name: "Back" }).click();
   await expect(pageB.getByRole("heading", { name: "Your games" })).toBeVisible();
@@ -3712,6 +3716,9 @@ test("an indefinite decline blocks a player until unblocked", async ({ browser, 
   await blockedSection.getByRole("button", { name: "Unblock" }).click();
   await expect(blockedSection.locator(".contact-card")).toHaveCount(0);
   await expect(blockedSection).toContainText("No blocked players.");
+
+  await pageA.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(pageA.getByRole("heading", { name: "Your games" })).toBeVisible();
   const restoredCard = pageA.locator(
     'section[aria-labelledby="contacts-heading"] .contact-card',
   );

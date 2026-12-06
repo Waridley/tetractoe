@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { GameState } from "@tetractoe/rules";
 import { fingerprintFromJwk } from "@tetractoe/crypto";
 import {
-  deleteRestriction,
   getGame,
   getGameOffers,
   getGames,
@@ -507,16 +506,6 @@ export function HomeScreen({
   const visibleContacts = contacts.filter((contact) => !blockedPubkeys.has(contact.pubkey));
   const duplicateNames = duplicateDisplayNameKeys(contacts);
 
-  async function unblock(peerPubkey: string) {
-    setError(null);
-    try {
-      await deleteRestriction(peerPubkey);
-      await refresh();
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Could not unblock this player.");
-    }
-  }
-
   function restrictionNote(pubkey: string): string | null {
     const outgoing = outgoingRestrictions.get(pubkey);
     const incoming = incomingRestrictions.get(pubkey);
@@ -762,44 +751,6 @@ export function HomeScreen({
                     onClick={() => onCreateGame(contact)}
                   >
                     Play
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </section>
-
-      <section aria-labelledby="blocked-heading">
-        <h2 id="blocked-heading">Blocked players</h2>
-        <p className="muted">
-          These players cannot start new matches with you until you unblock them.
-        </p>
-        {blockedRestrictions.length === 0 ? (
-          <p className="muted">No blocked players.</p>
-        ) : (
-          <ul className="card-list">
-            {blockedRestrictions.map((restriction) => {
-              const contact = contacts.find((item) => item.pubkey === restriction.blocked);
-              return (
-                <li key={restriction.blocked} className="contact-card">
-                  <div>
-                    <strong>
-                      {contact?.name ?? "Unknown player"}
-                      {contact && duplicateNames.has(displayNameKey(contact.name)) && (
-                        <span className="player-suffix">
-                          {" "}
-                          ({shortPlayerId(contact.pubkey)})
-                        </span>
-                      )}
-                    </strong>
-                  </div>
-                  <button
-                    type="button"
-                    className="secondary"
-                    onClick={() => void unblock(restriction.blocked)}
-                  >
-                    Unblock
                   </button>
                 </li>
               );
