@@ -487,7 +487,7 @@ export function ContactScreen({
       </section>
 
       <section aria-labelledby="contact-share-heading">
-        <h2 id="contact-share-heading">Share game history</h2>
+        <h2 id="contact-share-heading">Share Game History</h2>
         <p className="muted">
           Send {contact.name} your games and statistics so they can import them, or share the
           history with anyone.
@@ -529,7 +529,7 @@ export function ContactScreen({
       </section>
 
       <section aria-labelledby="contact-active-heading">
-        <h2 id="contact-active-heading">Active game</h2>
+        <h2 id="contact-active-heading">Active Game</h2>
         {loadingGames ? (
           <CardSkeleton />
         ) : activeGame ? (
@@ -554,7 +554,7 @@ export function ContactScreen({
       </section>
 
       <section aria-labelledby="contact-log-heading">
-        <h2 id="contact-log-heading">Game log</h2>
+        <h2 id="contact-log-heading">Game Log</h2>
         <p className="muted">Completed games with {contact.name}.</p>
         {waitingReviews > 0 && (
           <p className="muted">

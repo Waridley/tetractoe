@@ -778,7 +778,7 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
         </button>
       </div>
 
-      <h2 id="tutorial-heading">Scripted tutorial</h2>
+      <h2 id="tutorial-heading">Scripted Tutorial</h2>
       <p className="muted">
         Follow the instructions. You are the second player, so the opponent opens by handing
         you a piece. Every move is pre-determined so you can focus on the controls.
@@ -819,10 +819,10 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
           <div className="current-piece-section">
             <h3>
               {state.status === "won"
-                ? "Tutorial complete"
+                ? "Tutorial Complete"
                 : stage === "handoff"
-                  ? "Placed piece"
-                  : "Current piece to place"}
+                  ? "Placed Piece"
+                  : "Current Piece to Place"}
             </h3>
             {state.currentPiece !== null ? (
               <div className="current-piece" ref={currentPieceRef}>
@@ -851,7 +851,7 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
         </div>
 
         <div className="side-panel">
-          <h3>{stage === "handoff" ? "Select a piece to hand over" : "Piece pool"}</h3>
+          <h3>{stage === "handoff" ? "Select a Piece to Hand Over" : "Piece Pool"}</h3>
           <div className="handoff-row">
             <button
               type="button"

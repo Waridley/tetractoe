@@ -82,14 +82,14 @@ export function GameView({
           <div className="current-piece-section">
             <h3>
               {archived
-                ? "Archived game"
+                ? "Archived Game"
                 : !active
-                  ? "Game over"
+                  ? "Game Over"
                   : pendingPlacement !== null
-                    ? `Placed piece at ${squareName(pendingPlacement)}`
+                    ? `Placed Piece at ${squareName(pendingPlacement)}`
                     : myTurn
-                      ? "Current piece to place"
-                      : "Piece handed to the opponent"}
+                      ? "Current Piece to Place"
+                      : "Piece Handed to the Opponent"}
             </h3>
             {state.currentPiece !== null ? (
               <div className="current-piece">
@@ -123,12 +123,12 @@ export function GameView({
         <div className="side-panel">
           <h3>
             {!active
-              ? "Piece pool"
+              ? "Piece Pool"
               : !myTurn
-                ? "Piece pool"
+                ? "Piece Pool"
                 : state.currentPiece === null
-                  ? "Select an opening piece"
-                  : "Select a piece to hand over"}
+                  ? "Select an Opening Piece"
+                  : "Select a Piece to Hand Over"}
           </h3>
           <div className="handoff-row">
             <button

@@ -837,7 +837,7 @@ export function HomeScreen({
       </section>
 
       <section aria-labelledby="home-stats-heading">
-        <h2 id="home-stats-heading">Your statistics</h2>
+        <h2 id="home-stats-heading">Your Statistics</h2>
         <p className="muted">
           Your results and move counts are saved with your player.
         </p>
@@ -900,7 +900,7 @@ export function HomeScreen({
       </section>
 
       <section aria-labelledby="invite-heading">
-        <h2 id="invite-heading">Invite someone</h2>
+        <h2 id="invite-heading">Invite Someone</h2>
         <p className="muted">
           Create an invite link to share with the other player.
         </p>
@@ -920,7 +920,7 @@ export function HomeScreen({
       </section>
 
       <section aria-labelledby="learn-heading">
-        <h2 id="learn-heading">Learn the game</h2>
+        <h2 id="learn-heading">Learn the Game</h2>
         <p className="muted">
           Read a rules overview, play a short scripted tutorial, or practice against the
           Automa.
@@ -950,7 +950,7 @@ export function HomeScreen({
 
       {!installed && (
         <section aria-labelledby="install-heading">
-          <h2 id="install-heading">Install app</h2>
+          <h2 id="install-heading">Install App</h2>
           <p className="muted">
             Install Tetractoe to launch it from your home screen and play in its own window.
           </p>

@@ -13,7 +13,7 @@ async function selectAndHand(page: import("@playwright/test").Page, description:
 
 async function forfeitGame(page: import("@playwright/test").Page) {
   await page.getByRole("button", { name: "Forfeit" }).click();
-  const dialog = page.getByRole("dialog", { name: /^Forfeit game with / });
+  const dialog = page.getByRole("dialog", { name: /^Forfeit Game with / });
   await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: "Forfeit game" }).click();
 }
@@ -62,8 +62,8 @@ async function openPage(
 ) {
   await page.goto(url, options);
 
-  const onboardingHeading = page.getByRole("heading", { name: "Set up your player" });
-  const rulesHeading = page.getByRole("heading", { name: "Rules overview" });
+  const onboardingHeading = page.getByRole("heading", { name: "Set Up Your Player" });
+  const rulesHeading = page.getByRole("heading", { name: "Rules Overview" });
   const appHeading = page.getByRole("heading", {
     name: /^(Active Games|Join |Game with )/,
   });
@@ -96,7 +96,7 @@ async function downloadPlayerBackup(page: import("@playwright/test").Page) {
 
 async function openScaleDialog(page: import("@playwright/test").Page) {
   await page.getByRole("button", { name: "Adjust scale" }).click();
-  const dialog = page.getByRole("dialog", { name: "Interface scale" });
+  const dialog = page.getByRole("dialog", { name: "Interface Scale" });
   await expect(dialog).toBeVisible();
   return dialog;
 }
@@ -225,7 +225,7 @@ test("rules overview is reachable from the main menu and has no WCAG violations"
   await expect(page.getByRole("heading", { name: "Active Games" })).toBeVisible();
 
   await page.getByRole("button", { name: "Rules" }).click();
-  const rulesHeading = page.getByRole("heading", { name: "Rules overview" });
+  const rulesHeading = page.getByRole("heading", { name: "Rules Overview" });
   await expect(rulesHeading).toBeVisible();
   await expectAbove(page.getByRole("button", { name: "Done" }), rulesHeading);
   await expect(page.getByRole("button", { name: "Play tutorial" })).toBeVisible();
@@ -244,7 +244,7 @@ test("interactive tutorial completes a scripted win", async ({ page }) => {
 
   await openPage(page, "/");
   await page.getByRole("button", { name: "Tutorial" }).click();
-  const tutorialHeading = page.getByRole("heading", { name: "Scripted tutorial" });
+  const tutorialHeading = page.getByRole("heading", { name: "Scripted Tutorial" });
   await expect(tutorialHeading).toBeVisible();
   await expectAbove(page.getByRole("button", { name: "Done" }), tutorialHeading);
   await expectAbove(
@@ -321,7 +321,7 @@ test("tutorial scrolls the first two actions fully into view", async ({ page }) 
   await page.setViewportSize({ width: 390, height: 400 });
   await openPage(page, "/");
   await page.getByRole("button", { name: "Tutorial" }).click();
-  await expect(page.getByRole("heading", { name: "Scripted tutorial" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Scripted Tutorial" })).toBeVisible();
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
   await page.getByRole("button", { name: "Start", exact: true }).click();
 
@@ -379,7 +379,7 @@ test("tutorial starts at the top, keeps both move-1 cues in view, and shows firs
   expect(await normalPage.evaluate(() => window.scrollY)).toBeGreaterThan(0);
 
   await startButton.click();
-  await expect(normalPage.getByRole("heading", { name: "Scripted tutorial" })).toBeVisible();
+  await expect(normalPage.getByRole("heading", { name: "Scripted Tutorial" })).toBeVisible();
   const tutorialStart = normalPage.getByRole("button", { name: "Start", exact: true });
   await expect(tutorialStart).toBeVisible();
   await expect(tutorialStart).toHaveClass(/tutorial-target/);
@@ -418,7 +418,7 @@ test("tutorial starts at the top, keeps both move-1 cues in view, and shows firs
   const scaledStart = scaledPage.getByRole("button", { name: "Tutorial" });
   await scaledStart.scrollIntoViewIfNeeded();
   await scaledStart.click();
-  await expect(scaledPage.getByRole("heading", { name: "Scripted tutorial" })).toBeVisible();
+  await expect(scaledPage.getByRole("heading", { name: "Scripted Tutorial" })).toBeVisible();
   expect(await scaledPage.evaluate(() => window.scrollY)).toBe(0);
   const scaledTutorialStart = scaledPage.getByRole("button", { name: "Start", exact: true });
   await expect(scaledTutorialStart).toHaveClass(/tutorial-target/);
@@ -494,7 +494,7 @@ test("tutorial action ring uses a bright color for each theme", async ({ page })
 
   await openPage(page, "/");
   await page.getByRole("button", { name: "Tutorial" }).click();
-  await expect(page.getByRole("heading", { name: "Scripted tutorial" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Scripted Tutorial" })).toBeVisible();
   await page.getByRole("button", { name: "Start", exact: true }).click();
 
   const status = (await page.locator(".tutorial-status").textContent()) ?? "";
@@ -1347,7 +1347,7 @@ test("PWA install criteria are available from the production build", async ({ br
 
 test("first launch offers a generated word name and saves it", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Set up your player" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Set Up Your Player" })).toBeVisible();
 
   const suggestion = page.locator("#onboarding-name");
   await expect(suggestion).toHaveValue(/^[A-Z][a-z]+ [A-Z][a-z]+$/);
@@ -1366,7 +1366,7 @@ test("first launch offers a generated word name and saves it", async ({ page }) 
 
   const acceptedName = await suggestion.inputValue();
   await page.getByRole("button", { name: "Save" }).click();
-  await expect(page.getByRole("heading", { name: "Rules overview" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Rules Overview" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Play tutorial" })).toBeVisible();
   await expect(page.getByText("based on Quarto")).toBeVisible();
   expect(await runAxe(page)).toEqual([]);
@@ -1376,7 +1376,7 @@ test("first launch offers a generated word name and saves it", async ({ page }) 
 
   await page.reload();
   await expect(page.getByRole("heading", { name: "Active Games" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Set up your player" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Set Up Your Player" })).toHaveCount(0);
   await expect(page.locator(".identity-name strong")).toHaveText(acceptedName);
 });
 
@@ -1384,7 +1384,7 @@ test("onboarding warns about deleting browser data and explains player identity"
   page,
 }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Set up your player" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Set Up Your Player" })).toBeVisible();
 
   await expect(page.locator(".onboarding-warning-text")).toContainText(
     "Don’t delete this site’s browser data.",
@@ -1415,10 +1415,10 @@ test("onboarding warns about deleting browser data and explains player identity"
 
 test("onboarding redirects to rules and the tutorial offer sits above the rules", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Set up your player" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Set Up Your Player" })).toBeVisible();
 
   await page.getByRole("button", { name: "Save" }).click();
-  await expect(page.getByRole("heading", { name: "Rules overview" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Rules Overview" })).toBeVisible();
 
   const tutorialButton = page.getByRole("button", { name: "Play tutorial" });
   await expect(tutorialButton).toBeVisible();
@@ -1429,7 +1429,7 @@ test("onboarding redirects to rules and the tutorial offer sits above the rules"
   expect(tutorialBox!.y).toBeLessThan(rulesIntroBox!.y);
 
   await tutorialButton.click();
-  await expect(page.getByRole("heading", { name: "Scripted tutorial" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Scripted Tutorial" })).toBeVisible();
 
   await page.getByRole("button", { name: "Done" }).click();
   await expect(page.getByRole("heading", { name: "Active Games" })).toBeVisible();
@@ -1437,11 +1437,11 @@ test("onboarding redirects to rules and the tutorial offer sits above the rules"
 
 test("onboarding accepts a custom display name", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Set up your player" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Set Up Your Player" })).toBeVisible();
 
   await page.locator("#onboarding-name").fill("Alice");
   await page.getByRole("button", { name: "Save" }).click();
-  await expect(page.getByRole("heading", { name: "Rules overview" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Rules Overview" })).toBeVisible();
   await page.getByRole("button", { name: "Done" }).click();
   await expect(page.getByRole("heading", { name: "Active Games" })).toBeVisible();
   await expect(page.locator(".identity-name strong")).toHaveText("Alice");
@@ -1452,15 +1452,15 @@ test("onboarding accessibility options apply live and persist", async ({ browser
   const page = await context.newPage();
 
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Set up your player" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Accessibility and display" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Set Up Your Player" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Accessibility and Display" })).toBeVisible();
 
   const saveBox = await page.getByRole("button", { name: "Save" }).boundingBox();
   const importBox = await page
     .getByRole("button", { name: "Import an existing player" })
     .boundingBox();
   const accessibilityBox = await page
-    .getByRole("heading", { name: "Accessibility and display" })
+    .getByRole("heading", { name: "Accessibility and Display" })
     .boundingBox();
   expect(saveBox).not.toBeNull();
   expect(importBox).not.toBeNull();
@@ -1469,7 +1469,7 @@ test("onboarding accessibility options apply live and persist", async ({ browser
   expect(accessibilityBox!.y).toBeLessThan(saveBox!.y);
 
   await openScaleDialog(page);
-  const dialogBox = await page.getByRole("dialog", { name: "Interface scale" }).boundingBox();
+  const dialogBox = await page.getByRole("dialog", { name: "Interface Scale" }).boundingBox();
   expect(dialogBox).not.toBeNull();
   expect(dialogBox!.x).toBeGreaterThanOrEqual(0);
   expect(dialogBox!.x + dialogBox!.width).toBeLessThanOrEqual(320);
@@ -1494,7 +1494,7 @@ test("onboarding accessibility options apply live and persist", async ({ browser
   ).toBeLessThanOrEqual(metrics.clientWidth + 1);
 
   await page.getByRole("button", { name: "Save" }).click();
-  await expect(page.getByRole("heading", { name: "Rules overview" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Rules Overview" })).toBeVisible();
   await page.getByRole("button", { name: "Done" }).click();
   await expect(page.getByRole("heading", { name: "Active Games" })).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "contrast-dark");
@@ -1523,7 +1523,7 @@ test("onboarding imports an existing identity", async ({ browser, page: pageA })
   const contextB = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const pageB = await contextB.newPage();
   await pageB.goto("/");
-  await expect(pageB.getByRole("heading", { name: "Set up your player" })).toBeVisible();
+  await expect(pageB.getByRole("heading", { name: "Set Up Your Player" })).toBeVisible();
 
   await pageB.getByRole("button", { name: "Import an existing player" }).click();
   await pageB.locator("#onboarding-backup").setInputFiles({
@@ -1534,7 +1534,7 @@ test("onboarding imports an existing identity", async ({ browser, page: pageA })
   await expect(pageB.locator(".onboarding-import .hint")).toContainText(backup.name);
   await pageB.getByRole("button", { name: "Import player" }).click();
 
-  await expect(pageB.getByRole("heading", { name: "Rules overview" })).toBeVisible();
+  await expect(pageB.getByRole("heading", { name: "Rules Overview" })).toBeVisible();
   await pageB.getByRole("button", { name: "Done" }).click();
   await expect(pageB.getByRole("heading", { name: "Active Games" })).toBeVisible();
   await expect(pageB.locator(".identity-name strong")).toHaveText("Alice");
@@ -1742,7 +1742,7 @@ test("cached game list and archived logs survive an unreachable relay", async ({
   await pageA.locator(".game-log .card").click();
   await expect(pageA.getByRole("heading", { name: /^Game with / })).toBeVisible();
   await expect(pageA.locator(".status")).toContainText("You're offline");
-  await expect(pageA.getByRole("heading", { name: "Game over" })).toBeVisible();
+  await expect(pageA.getByRole("heading", { name: "Game Over" })).toBeVisible();
 
   await contextB.close();
 });
@@ -1875,7 +1875,7 @@ test("unreadable finished games prompt for deletion instead of a persistent warn
   const dialog = page.getByRole("dialog");
   await expect(dialog).toBeVisible();
   await expect(
-    page.getByRole("heading", { name: "Delete 1 game that could not be opened?" }),
+    page.getByRole("heading", { name: "Delete 1 Game That Could Not Be Opened?" }),
   ).toBeVisible();
 
   await page.getByRole("button", { name: "Delete game" }).click();
@@ -1884,7 +1884,7 @@ test("unreadable finished games prompt for deletion instead of a persistent warn
   await page.reload();
   await expect(page.getByRole("heading", { name: "Active Games" })).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(page.getByRole("heading", { name: /could not be opened/ })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: /Could Not Be Opened/ })).toHaveCount(0);
 });
 
 test("legacy local deletion markers cannot hide active games", async ({ browser, page: pageA }) => {
@@ -2026,7 +2026,7 @@ test("async status rows reserve their space and keep content stable", async ({ p
 
   await page.unroute("**/api/**");
   await page.getByRole("button", { name: "Stats", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Your statistics" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Your Statistics" })).toBeVisible();
 
   const statsSection = page.locator('section[aria-labelledby="stats-heading"]');
   const grid = statsSection.locator(".stats-grid");
@@ -2073,7 +2073,7 @@ test("interface scale dialog fits and stays usable on mobile", async ({ page }) 
   expect(box).not.toBeNull();
   expect(box!.height).toBeLessThan(40);
 
-  const dialogBox = await page.getByRole("dialog", { name: "Interface scale" }).boundingBox();
+  const dialogBox = await page.getByRole("dialog", { name: "Interface Scale" }).boundingBox();
   expect(dialogBox).not.toBeNull();
   expect(dialogBox!.x).toBeGreaterThanOrEqual(0);
   expect(dialogBox!.x + dialogBox!.width).toBeLessThanOrEqual(390);
@@ -2109,7 +2109,7 @@ test("practice against the Automa is a separate mode and it replies automaticall
   page.on("pageerror", (error) => errors.push(error.message));
 
   await openPage(page, "/");
-  await expect(page.getByRole("heading", { name: "Learn the game" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Learn the Game" })).toBeVisible();
   const automaButton = page.getByRole("button", { name: "Vs. Automa" });
   await expect(automaButton).toBeVisible();
   await expect(
@@ -2455,7 +2455,7 @@ test("first remote move offers move notifications and enables them", async ({
   // The accepting player sends the first move to their opponent.
   await selectAndHand(pageB, "Light Small Round Hollow");
 
-  const prompt = pageB.getByRole("dialog", { name: "Enable move notifications?" });
+  const prompt = pageB.getByRole("dialog", { name: "Enable Move Notifications?" });
   await expect(prompt).toBeVisible();
   await expect(prompt).toContainText("first move");
   await expect(prompt).toContainText("ask for permission");
@@ -2493,7 +2493,7 @@ test("declining move notifications leaves the setting off", async ({ browser, pa
 
   await selectAndHand(pageB, "Light Small Round Hollow");
 
-  const prompt = pageB.getByRole("dialog", { name: "Enable move notifications?" });
+  const prompt = pageB.getByRole("dialog", { name: "Enable Move Notifications?" });
   await expect(prompt).toBeVisible();
   await prompt.getByRole("button", { name: "Not now" }).click();
   await expect(prompt).toHaveCount(0);
@@ -2822,7 +2822,7 @@ test("contact details show the active game and log, and blocking moves the conta
   ).toHaveCount(0);
   await pageA.locator("summary").filter({ hasText: "Settings" }).click();
   await pageA.getByRole("button", { name: "Blocked players" }).click();
-  await expect(pageA.getByRole("heading", { name: "Blocked players" })).toBeVisible({
+  await expect(pageA.getByRole("heading", { name: "Blocked Players" })).toBeVisible({
     timeout: 15_000,
   });
   await expect(
@@ -2855,7 +2855,7 @@ test("deleting a contact removes it without deleting game history", async ({
   await expect(pageA.getByRole("heading", { name: /^Contact: / })).toBeVisible();
 
   await pageA.getByRole("button", { name: "Delete contact" }).click();
-  const dialog = pageA.getByRole("dialog", { name: /^Delete contact / });
+  const dialog = pageA.getByRole("dialog", { name: /^Delete Contact / });
   await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: "Delete contact" }).click();
   await expect(pageA.getByRole("heading", { name: "Active Games" })).toBeVisible();
@@ -3039,7 +3039,7 @@ test("forfeit at any time ends the game and Done files it in the log", async ({ 
 
   // Forfeiting asks for confirmation, and cancelling leaves the game active.
   await pageA.getByRole("button", { name: "Forfeit" }).click();
-  const forfeitDialog = pageA.getByRole("dialog", { name: /^Forfeit game with / });
+  const forfeitDialog = pageA.getByRole("dialog", { name: /^Forfeit Game with / });
   await expect(forfeitDialog).toBeVisible();
   await forfeitDialog.getByRole("button", { name: "Cancel" }).click();
   await expect(forfeitDialog).toBeHidden();
@@ -3148,7 +3148,7 @@ test("game log entries can be deleted from the game screen after confirmation", 
   await expect(pageA.getByRole("button", { name: "Rematch" })).toBeVisible();
 
   await deleteButton.click();
-  const dialog = pageA.getByRole("dialog", { name: /^Delete game with / });
+  const dialog = pageA.getByRole("dialog", { name: /^Delete Game with / });
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText("You can restore deleted games from Settings");
 
@@ -3172,7 +3172,7 @@ test("game log entries can be deleted from the game screen after confirmation", 
 
   // Deleting a log entry never decrements statistics.
   await pageA.getByRole("button", { name: "Stats", exact: true }).click();
-  await expect(pageA.getByRole("heading", { name: "Your statistics" })).toBeVisible();
+  await expect(pageA.getByRole("heading", { name: "Your Statistics" })).toBeVisible();
   await expect(pageA.locator(".stats-grid dd").first()).toHaveText("1");
   await pageA.getByRole("button", { name: "Back" }).click();
   await expect(pageA.getByRole("heading", { name: "Active Games" })).toBeVisible();
@@ -3210,7 +3210,7 @@ test("game log entries can be deleted from the game screen after confirmation", 
 
   // Restoring a deleted game does not double-count its statistics.
   await pageA.getByRole("button", { name: "Stats", exact: true }).click();
-  await expect(pageA.getByRole("heading", { name: "Your statistics" })).toBeVisible();
+  await expect(pageA.getByRole("heading", { name: "Your Statistics" })).toBeVisible();
   await expect(pageA.locator(".stats-grid dd").first()).toHaveText("1");
 
   expect(await runAxe(pageA)).toEqual([]);
@@ -3268,7 +3268,7 @@ test("a reviewed finished game stays gone after local deletion", async ({
   await expect(pageA.locator(".game-log .card")).toHaveCount(1);
   await pageA.locator(".game-log .card").click();
   await pageA.getByRole("button", { name: "Delete", exact: true }).click();
-  const dialog = pageA.getByRole("dialog", { name: /^Delete game with / });
+  const dialog = pageA.getByRole("dialog", { name: /^Delete Game with / });
   await dialog.getByRole("button", { name: "Delete game" }).click();
   await expect(pageA.getByRole("heading", { name: "Active Games" })).toBeVisible();
   await expect(pageA.locator(".game-log .card")).toHaveCount(0);
@@ -3350,7 +3350,7 @@ test("deleting a filed game records a missing review on the relay", async ({
   await pageA.locator(".game-log .card").click();
   blockReviews = false;
   await pageA.getByRole("button", { name: "Delete", exact: true }).click();
-  const dialog = pageA.getByRole("dialog", { name: /^Delete game with / });
+  const dialog = pageA.getByRole("dialog", { name: /^Delete Game with / });
   await dialog.getByRole("button", { name: "Delete game" }).click();
   await expect(pageA.getByRole("heading", { name: "Active Games" })).toBeVisible();
 
@@ -3552,7 +3552,7 @@ test("Done does not answer a rematch request and a decline blocks another reques
   await expect(pageA.getByRole("button", { name: "Decline rematch" })).toBeVisible();
 
   await pageA.getByRole("button", { name: "Decline rematch" }).click();
-  const declineDialog = pageA.getByRole("dialog", { name: /Decline rematch with/ });
+  const declineDialog = pageA.getByRole("dialog", { name: /Decline Rematch with/ });
   await expect(declineDialog).toBeVisible();
   await declineDialog.locator("#decline-duration").selectOption("60");
   await declineDialog.getByRole("button", { name: "Decline rematch" }).click();
@@ -3607,7 +3607,7 @@ test("fresh matches can be declined and pause new matches", async ({ browser, pa
 
   // The new presets and custom durations are available. No pause is the default.
   await pageA.getByRole("button", { name: "Decline match" }).click();
-  const dialog = pageA.getByRole("dialog", { name: /Decline match with/ });
+  const dialog = pageA.getByRole("dialog", { name: /Decline Match with/ });
   await expect(dialog).toBeVisible();
   await expect(dialog.locator("#decline-duration")).toHaveValue("0");
   await expect(dialog.locator('#decline-duration option[value="0"]')).toHaveText(
@@ -3686,7 +3686,7 @@ test("a zero-time decline applies no pause", async ({ browser, page: pageA }) =>
   await activeCardsA.first().click();
 
   await pageA.getByRole("button", { name: "Decline match" }).click();
-  const dialog = pageA.getByRole("dialog", { name: /Decline match with/ });
+  const dialog = pageA.getByRole("dialog", { name: /Decline Match with/ });
   await expect(dialog).toBeVisible();
   await dialog.locator("#decline-duration").selectOption("0");
   await expect(dialog).toContainText("can start another match immediately");
@@ -3740,7 +3740,7 @@ test("custom decline durations are applied", async ({ browser, page: pageA }) =>
   await activeCardsA.first().click();
 
   await pageA.getByRole("button", { name: "Decline match" }).click();
-  const dialog = pageA.getByRole("dialog", { name: /Decline match with/ });
+  const dialog = pageA.getByRole("dialog", { name: /Decline Match with/ });
   await expect(dialog).toBeVisible();
   await dialog.locator("#decline-duration").selectOption("custom");
   await dialog.locator("#decline-custom-value").fill("90");
@@ -3796,7 +3796,7 @@ test("an indefinite decline blocks a player until unblocked", async ({ browser, 
 
   // Choosing indefinite requires a second confirmation, and Cancel still works.
   await pageA.getByRole("button", { name: "Decline match" }).click();
-  const dialog = pageA.getByRole("dialog", { name: /Decline match with/ });
+  const dialog = pageA.getByRole("dialog", { name: /Decline Match with/ });
   await expect(dialog).toBeVisible();
   await dialog.locator("#decline-duration").selectOption("indefinite");
   await dialog.getByRole("button", { name: "Decline match" }).click();
@@ -3824,7 +3824,7 @@ test("an indefinite decline blocks a player until unblocked", async ({ browser, 
   ).toHaveCount(0);
   await pageA.locator("summary").filter({ hasText: "Settings" }).click();
   await pageA.getByRole("button", { name: "Blocked players" }).click();
-  await expect(pageA.getByRole("heading", { name: "Blocked players" })).toBeVisible();
+  await expect(pageA.getByRole("heading", { name: "Blocked Players" })).toBeVisible();
   const blockedSection = pageA.locator('section[aria-labelledby="blocked-heading"]');
   await expect(blockedSection.locator(".contact-card")).toHaveCount(1);
 

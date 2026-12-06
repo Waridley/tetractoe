@@ -62,7 +62,7 @@ export function DeleteGameDialog({
         }
       }}
     >
-      <h2 id="delete-dialog-title">Delete game with {peerName}?</h2>
+      <h2 id="delete-dialog-title">Delete Game with {peerName}?</h2>
       <p id="delete-dialog-description">
         This removes the finished game from your game history. You can restore deleted games
         from Settings. It can still appear on another device.

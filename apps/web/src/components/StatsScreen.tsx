@@ -141,7 +141,7 @@ export function StatsScreen({
       </div>
 
       <section className="join-card" aria-labelledby="stats-heading">
-        <h2 id="stats-heading">Your statistics</h2>
+        <h2 id="stats-heading">Your Statistics</h2>
         <p className="muted">
           Your results and move counts are saved with your player.
         </p>

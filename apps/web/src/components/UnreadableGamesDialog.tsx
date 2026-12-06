@@ -55,6 +55,7 @@ export function UnreadableGamesDialog({
   }
 
   const gameWord = count === 1 ? "game" : "games";
+  const gameWordTitle = count === 1 ? "Game" : "Games";
 
   return (
     <dialog
@@ -75,7 +76,7 @@ export function UnreadableGamesDialog({
       }}
     >
       <h2 id="unreadable-games-title">
-        Delete {count} {gameWord} that could not be opened?
+        Delete {count} {gameWordTitle} That Could Not Be Opened?
       </h2>
       <p id="unreadable-games-description">
         These {gameWord} were created before the rename and can no longer be opened. Deleting

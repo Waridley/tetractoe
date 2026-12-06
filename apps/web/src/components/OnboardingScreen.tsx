@@ -63,7 +63,7 @@ export function OnboardingScreen({
 
   return (
     <section className="join-card onboarding-card" aria-labelledby="onboarding-heading">
-      <h1 id="onboarding-heading">Set up your player</h1>
+      <h1 id="onboarding-heading">Set Up Your Player</h1>
       <p>
         Tetractoe saves your player profile here. A random display name has been filled in below;
         edit it or generate another one. The other player will see this name in games and invites.
@@ -220,7 +220,7 @@ export function OnboardingScreen({
         className="onboarding-section"
         aria-labelledby="onboarding-accessibility-heading"
       >
-        <h2 id="onboarding-accessibility-heading">Accessibility and display</h2>
+        <h2 id="onboarding-accessibility-heading">Accessibility and Display</h2>
         <p className="muted">
           Adjust scale, contrast, or board display now. You can change these anytime in settings.
         </p>

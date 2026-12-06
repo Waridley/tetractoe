@@ -178,7 +178,7 @@ export function DeclineMatchDialog({
       }}
     >
       <h2 id="decline-dialog-title">
-        Decline {label} with {peerName}?
+        Decline {kind === "rematch" ? "Rematch" : "Match"} with {peerName}?
       </h2>
       <p id="decline-dialog-description">{description}</p>
 

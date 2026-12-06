@@ -57,7 +57,7 @@ export function ForfeitDialog({ peerName, onCancel, onConfirm }: ForfeitDialogPr
         }
       }}
     >
-      <h2 id="forfeit-dialog-title">Forfeit game with {peerName}?</h2>
+      <h2 id="forfeit-dialog-title">Forfeit Game with {peerName}?</h2>
       <p id="forfeit-dialog-description">
         Forfeiting ends the game immediately and counts as a loss for you. You cannot undo it.
       </p>

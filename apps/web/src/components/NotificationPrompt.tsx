@@ -73,7 +73,7 @@ export function NotificationPrompt({ peerName, onClose, onEnabled }: Notificatio
         }
       }}
     >
-      <h2 id="notification-prompt-title">Enable move notifications?</h2>
+      <h2 id="notification-prompt-title">Enable Move Notifications?</h2>
       <p id="notification-prompt-description">
         You just sent your first move to {peerName}. Get a notification when they make a move.
       </p>

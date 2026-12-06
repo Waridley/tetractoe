@@ -133,7 +133,7 @@ export function DisplaySettingsControls({ settings, onChange }: DisplaySettingsC
           }
         }}
       >
-        <h2 id="scale-dialog-title">Interface scale</h2>
+        <h2 id="scale-dialog-title">Interface Scale</h2>
         <p id="scale-dialog-hint">
           Drag the slider or type a percentage from 25 to 300. The page scales as you adjust it;
           this window is fixed in place so the control stays put.

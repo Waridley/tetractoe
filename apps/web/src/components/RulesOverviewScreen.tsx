@@ -19,7 +19,7 @@ export function RulesOverviewScreen({ onBack, onTutorial }: RulesOverviewScreenP
       </div>
 
       <section className="join-card tutorial-card" aria-labelledby="rules-heading">
-        <h2 id="rules-heading">Rules overview</h2>
+        <h2 id="rules-heading">Rules Overview</h2>
 
         <div className="rules-tutorial-offer">
           <p>Want to learn by doing? The scripted tutorial walks you through a complete win.</p>
@@ -36,7 +36,7 @@ export function RulesOverviewScreen({ onBack, onTutorial }: RulesOverviewScreenP
 
         <ol className="tutorial-steps">
           <li>
-            <h3>The pieces</h3>
+            <h3>The Pieces</h3>
             <p>
               Every piece has four binary attributes: color (Light or Dark), size (Small or
               Big), shape (Round or Triangle), and fill (Hollow or Solid). All 16 possible
@@ -53,7 +53,7 @@ export function RulesOverviewScreen({ onBack, onTutorial }: RulesOverviewScreenP
           </li>
 
           <li>
-            <h3>The opening move</h3>
+            <h3>The Opening Move</h3>
             <p>
               The first player does not place a piece. They choose one of the 16 pieces and
               hand it to the second player. The second player then places that piece on any
@@ -62,7 +62,7 @@ export function RulesOverviewScreen({ onBack, onTutorial }: RulesOverviewScreenP
           </li>
 
           <li>
-            <h3>Every turn after that</h3>
+            <h3>Every Turn After That</h3>
             <p>
               On your turn, place the piece you were handed on an empty square, then select one
               of the remaining pieces and hand it to your opponent. Placement and handoff happen
@@ -92,7 +92,7 @@ export function RulesOverviewScreen({ onBack, onTutorial }: RulesOverviewScreenP
           </li>
 
           <li>
-            <h3>Draws and forfeits</h3>
+            <h3>Draws and Forfeits</h3>
             <p>
               If all 16 squares are filled and no winning line exists, the game is a draw. Either
               player can also forfeit while the game is active. A forfeit ends the game and counts
@@ -101,7 +101,7 @@ export function RulesOverviewScreen({ onBack, onTutorial }: RulesOverviewScreenP
           </li>
 
           <li>
-            <h3>Play asynchronously</h3>
+            <h3>Play Asynchronously</h3>
             <p>
               You do not need to be online at the same time as your opponent. Games are saved and
               updated when you return. The main menu shows whose turn it is, and optional move

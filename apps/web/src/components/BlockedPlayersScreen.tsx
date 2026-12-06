@@ -119,7 +119,7 @@ export function BlockedPlayersScreen({
       </div>
 
       <section className="join-card" aria-labelledby="blocked-heading">
-        <h2 id="blocked-heading">Blocked players</h2>
+        <h2 id="blocked-heading">Blocked Players</h2>
         <p className="muted">
           These players cannot start new matches with you until you unblock them.
         </p>
