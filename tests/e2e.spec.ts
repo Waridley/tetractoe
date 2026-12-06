@@ -1091,6 +1091,71 @@ test("3D board supports touch rotate, two-finger pan and pinch zoom", async ({ p
 });
 
 
+test("3D camera reset stays inside the viewport at high interface scale", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openPage(page, "/");
+
+  await page.locator("summary").filter({ hasText: "Settings" }).click();
+  await openScaleDialog(page);
+  await page.locator("#ui-scale").fill("3");
+  await page.getByRole("button", { name: "Done" }).click();
+  await page.locator("summary").filter({ hasText: "Settings" }).click();
+
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+  await selectAndHand(page, "Light Big Round Hollow");
+
+  await page.locator("summary").filter({ hasText: "Settings" }).click();
+  await page.getByLabel("3D view").check();
+  await expect(page.locator(".board-3d canvas")).toBeVisible();
+
+  const board = page.locator(".board-3d");
+  await board.scrollIntoViewIfNeeded();
+  const boardBox = await board.boundingBox();
+  const viewport = page.viewportSize();
+  expect(boardBox).not.toBeNull();
+  expect(viewport).not.toBeNull();
+
+  const visibleLeft = Math.max(boardBox!.x, 0);
+  const visibleTop = Math.max(boardBox!.y, 0);
+  const visibleRight = Math.min(boardBox!.x + boardBox!.width, viewport!.width);
+  const visibleBottom = Math.min(boardBox!.y + boardBox!.height, viewport!.height);
+  const dragX = (visibleLeft + visibleRight) / 2;
+  const dragY = (visibleTop + visibleBottom) / 2;
+
+  await page.mouse.move(dragX, dragY);
+  await page.mouse.down();
+  await page.mouse.move(dragX + 80, dragY + 30, { steps: 8 });
+  await page.mouse.up();
+
+  const reset = page.getByRole("button", { name: "Reset camera view" });
+  await expect(reset).toBeVisible();
+
+  const expectInsideViewport = async () => {
+    const rect = await reset.boundingBox();
+    const current = page.viewportSize();
+    expect(rect).not.toBeNull();
+    expect(current).not.toBeNull();
+    expect(rect!.x, "button left edge").toBeGreaterThanOrEqual(0);
+    expect(rect!.y, "button top edge").toBeGreaterThanOrEqual(0);
+    expect(rect!.x + rect!.width, "button right edge").toBeLessThanOrEqual(current!.width);
+    expect(rect!.y + rect!.height, "button bottom edge").toBeLessThanOrEqual(current!.height);
+  };
+
+  await expectInsideViewport();
+
+  await page.evaluate(() => {
+    const wrap = document.querySelector(".board-wrap");
+    if (wrap) {
+      wrap.scrollLeft = wrap.scrollWidth;
+    }
+    window.scrollBy(0, 200);
+  });
+  await expectInsideViewport();
+
+  await reset.click();
+  await expect(reset).toHaveCount(0);
+});
+
 test("PWA install criteria are available from the production build", async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const page = await context.newPage();

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import type { GameState } from "@tetractoe/rules";
 import { pieceAttribute, pieceDescription, squareName } from "@tetractoe/rules";
@@ -335,6 +335,8 @@ export default function Board3D({
   highlightIndex = null,
 }: Board3DProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
+  const boardElementRef = useRef<HTMLDivElement | null>(null);
+  const resetButtonRef = useRef<HTMLButtonElement | null>(null);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
@@ -350,6 +352,81 @@ export default function Board3D({
   const [rects, setRects] = useState<CellRect[]>([]);
   const [renderError, setRenderError] = useState<string | null>(null);
   const [cameraMoved, setCameraMoved] = useState(false);
+
+  useLayoutEffect(() => {
+    if (!cameraMoved) {
+      return;
+    }
+    const button = resetButtonRef.current;
+    const board = boardElementRef.current;
+    if (!button || !board) {
+      return;
+    }
+
+    let frame: number | null = null;
+
+    const positionButton = () => {
+      frame = null;
+      const boardRect = board.getBoundingClientRect();
+      const wrap = board.closest<HTMLElement>(".board-wrap");
+      const wrapRect = wrap?.getBoundingClientRect() ?? null;
+      const viewportWidth = document.documentElement.clientWidth;
+      const viewportHeight = document.documentElement.clientHeight;
+      const left = Math.max(boardRect.left, wrapRect?.left ?? 0, 0);
+      const top = Math.max(boardRect.top, wrapRect?.top ?? 0, 0);
+      const right = Math.min(boardRect.right, wrapRect?.right ?? viewportWidth, viewportWidth);
+      const bottom = Math.min(
+        boardRect.bottom,
+        wrapRect?.bottom ?? viewportHeight,
+        viewportHeight,
+      );
+      const rootFontSize =
+        Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+      const margin = rootFontSize * 0.5;
+      const width = button.offsetWidth;
+      const height = button.offsetHeight;
+
+      if (right <= left || bottom <= top) {
+        button.style.visibility = "hidden";
+        return;
+      }
+
+      const maxLeft = Math.max(margin, viewportWidth - width - margin);
+      const maxTop = Math.max(margin, viewportHeight - height - margin);
+      const nextLeft = Math.min(Math.max(right - width - margin, margin), maxLeft);
+      const nextTop = Math.min(Math.max(bottom - height - margin, margin), maxTop);
+
+      button.style.visibility = "";
+      button.style.left = `${nextLeft}px`;
+      button.style.top = `${nextTop}px`;
+    };
+
+    const schedule = () => {
+      if (frame === null) {
+        frame = requestAnimationFrame(positionButton);
+      }
+    };
+
+    positionButton();
+    document.addEventListener("scroll", schedule, true);
+    window.addEventListener("resize", schedule);
+
+    const observer = new ResizeObserver(schedule);
+    observer.observe(board);
+    const wrap = board.closest<HTMLElement>(".board-wrap");
+    if (wrap) {
+      observer.observe(wrap);
+    }
+
+    return () => {
+      document.removeEventListener("scroll", schedule, true);
+      window.removeEventListener("resize", schedule);
+      observer.disconnect();
+      if (frame !== null) {
+        cancelAnimationFrame(frame);
+      }
+    };
+  }, [cameraMoved]);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -817,13 +894,13 @@ export default function Board3D({
   }
 
   return (
-    <div className="board board-3d">
+    <div ref={boardElementRef} className="board board-3d">
       <div ref={hostRef} className="board-3d-stage" />
       <p id="board-3d-camera-hint" className="sr-only">
         Drag with one finger or the left mouse button to rotate. Drag with two fingers or the
         right mouse button to pan. Pinch or scroll to zoom. On touch, continue dragging past
-        the vertical rotation limits to scroll the page. A reset camera button appears in the
-        bottom right corner whenever the view has been moved.
+        the vertical rotation limits to scroll the page. A reset camera button appears whenever
+        the view has been moved.
       </p>
       <div
         className="board-3d-overlay"
@@ -934,13 +1011,14 @@ export default function Board3D({
       </div>
       {cameraMoved && (
         <button
+          ref={resetButtonRef}
           type="button"
           className="board-3d-camera-reset"
           aria-label="Reset camera view"
           title="Reset camera view"
           onClick={() => cameraResetRef.current?.()}
         >
-          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">
+          <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true" focusable="false">
             <path
               fill="none"
               stroke="currentColor"
@@ -955,24 +1033,66 @@ export default function Board3D({
               strokeWidth="2.25"
               strokeLinecap="round"
               strokeLinejoin="round"
-              d="M3 3v5h5"
+              d="M3 4.5v3.5h3.5"
             />
-            <path
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              d="M10.1 9.9 10.9 8.4h3.2l.8 1.5h.9a1.2 1.2 0 0 1 1.2 1.2v3.2a1.2 1.2 0 0 1-1.2 1.2H7.9a1.2 1.2 0 0 1-1.2-1.2v-3.2a1.2 1.2 0 0 1 1.2-1.2h2.2Z"
-            />
-            <circle
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              cx="11.85"
-              cy="12.7"
-              r="1.5"
-            />
+            <g fill="currentColor">
+              <path
+                fillRule="evenodd"
+                d="M9.2 7.1a2.4 2.4 0 1 1 0 4.8 2.4 2.4 0 0 1 0-4.8ZM9.2 8.35a1.15 1.15 0 1 1 0 2.3 1.15 1.15 0 0 1 0-2.3ZM14.8 7.1a2.4 2.4 0 1 1 0 4.8 2.4 2.4 0 0 1 0-4.8ZM14.8 8.35a1.15 1.15 0 1 1 0 2.3 1.15 1.15 0 0 1 0-2.3Z"
+              />
+              <rect x="8" y="10.1" width="8" height="5.7" rx="1.2" />
+              <path d="M16 11.7 17.8 12.3v2.2L16 15.1Z" />
+              <rect
+                x="8.92"
+                y="7.2"
+                width="0.56"
+                height="4.6"
+                rx="0.28"
+                transform="rotate(0 9.2 9.5)"
+              />
+              <rect
+                x="8.92"
+                y="7.2"
+                width="0.56"
+                height="4.6"
+                rx="0.28"
+                transform="rotate(60 9.2 9.5)"
+              />
+              <rect
+                x="8.92"
+                y="7.2"
+                width="0.56"
+                height="4.6"
+                rx="0.28"
+                transform="rotate(120 9.2 9.5)"
+              />
+              <rect
+                x="14.52"
+                y="7.2"
+                width="0.56"
+                height="4.6"
+                rx="0.28"
+                transform="rotate(0 14.8 9.5)"
+              />
+              <rect
+                x="14.52"
+                y="7.2"
+                width="0.56"
+                height="4.6"
+                rx="0.28"
+                transform="rotate(60 14.8 9.5)"
+              />
+              <rect
+                x="14.52"
+                y="7.2"
+                width="0.56"
+                height="4.6"
+                rx="0.28"
+                transform="rotate(120 14.8 9.5)"
+              />
+              <circle cx="9.2" cy="9.5" r="0.5" />
+              <circle cx="14.8" cy="9.5" r="0.5" />
+            </g>
           </svg>
         </button>
       )}

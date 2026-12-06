@@ -1147,9 +1147,8 @@ p {
 }
 
 .board-3d-camera-reset {
-  position: absolute;
-  right: 0.5rem;
-  bottom: 0.5rem;
+  position: fixed;
+  z-index: 5;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1170,8 +1169,8 @@ p {
 }
 
 .board-3d-camera-reset svg {
-  width: 1.5rem;
-  height: 1.5rem;
+  width: 1.75rem;
+  height: 1.75rem;
 }
 
 
