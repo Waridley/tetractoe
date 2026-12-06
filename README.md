@@ -87,6 +87,24 @@ This command is not part of `npm test`, `npm run test:e2e`, CI, or any automatic
 npm run perf:stress -- --levels 1000,10000 --moves 12 --polls 4 --concurrency 500 --json
 ```
 
+### Manual indefinite soak test
+
+To watch relay usage over time while the active user count changes, run:
+
+```bash
+npm run perf:soak
+```
+
+This starts its own relay on port `3201` with a temporary database and runs until you press Ctrl+C. It cycles through the default user counts `10`, `100`, `1,000`, and `10,000`, spending 60 seconds at each level, and prints a usage sample every 5 seconds with active users, requests per second, latency percentiles, errors, relay CPU, RSS, and database size. Each active pair keeps one long-running encrypted game and sends synthetic moves every 500 ms by default, so an indefinite run does not grow the database without bound and does not trip the relay's per-user move or profile rate limits. Lowering `--move-interval` increases load but may hit those per-user rate limits.
+
+Users that become inactive stay signed in with their sessions and connections, so the RSS column includes idle users as well as active load.
+
+Like the finite stress test, this command is manual-only and never uses the production relay or database. Override the cycle and timing with options such as:
+
+```bash
+npm run perf:soak -- --levels 10,100,1000 --phase 30 --interval 5 --move-interval 500 --concurrency 500
+```
+
 ## Configuration
 
 `.env.example` lists the relay settings:

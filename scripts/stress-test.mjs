@@ -28,11 +28,11 @@ import {
 } from "@tetractoe/crypto";
 import { applyMove, createInitialState, legalMoves } from "@tetractoe/rules";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const PRODUCTION_PORT = 3000;
-const E2E_PORT = 3100;
-const DEFAULT_PORT = 3200;
-const CLK_TCK = 100; // Linux USER_HZ; /proc/<pid>/stat CPU fields use this.
+export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+export const PRODUCTION_PORT = 3000;
+export const E2E_PORT = 3100;
+export const DEFAULT_PORT = 3200;
+export const CLK_TCK = 100; // Linux USER_HZ; /proc/<pid>/stat CPU fields use this.
 
 function usage() {
   return `Usage: node scripts/stress-test.mjs [options]
@@ -157,7 +157,7 @@ function parseArgs(argv) {
   return options;
 }
 
-class ApiRequestError extends Error {
+export class ApiRequestError extends Error {
   constructor(status, body, method, pathname) {
     const detail =
       body && typeof body === "object" && "error" in body ? String(body.error) : "request failed";
@@ -168,7 +168,7 @@ class ApiRequestError extends Error {
   }
 }
 
-class RequestMetrics {
+export class RequestMetrics {
   constructor() {
     this.durations = [];
     this.statusCounts = new Map();
@@ -208,6 +208,14 @@ class RequestMetrics {
       },
     };
   }
+
+  takeWindow() {
+    const summary = this.summary();
+    this.durations = [];
+    this.statusCounts = new Map();
+    this.routeCounts = new Map();
+    return summary;
+  }
 }
 
 function routeLabel(method, pathname) {
@@ -238,11 +246,12 @@ function routeLabel(method, pathname) {
   return pathname;
 }
 
-class RelayClient {
-  constructor(port, localAddress, metrics, timeoutMs) {
+export class RelayClient {
+  constructor(port, localAddress, metrics, timeoutMs, gate = null) {
     this.port = port;
     this.metrics = metrics;
     this.timeoutMs = timeoutMs;
+    this.gate = gate;
     this.cookie = null;
     this.agent = new http.Agent({
       keepAlive: true,
@@ -252,6 +261,13 @@ class RelayClient {
   }
 
   async request(method, pathname, payload) {
+    if (this.gate) {
+      return this.gate.run(() => this.send(method, pathname, payload));
+    }
+    return this.send(method, pathname, payload);
+  }
+
+  async send(method, pathname, payload) {
     const body = payload === undefined ? undefined : JSON.stringify(payload);
     const headers = { accept: "application/json" };
     if (body !== undefined) {
@@ -332,7 +348,7 @@ class RelayClient {
   }
 }
 
-function localAddressFor(index) {
+export function localAddressFor(index) {
   // Use a unique loopback address per user. The relay rate-limits by source IP,
   // and 10,000 users cannot share the small 127.0.0.x range without tripping
   // limits that real distributed users would not share.
@@ -343,7 +359,7 @@ function localAddressFor(index) {
   return `127.${a}.${b}.${c}`;
 }
 
-async function authenticate(client, identity) {
+export async function authenticate(client, identity) {
   const challenge = await client.request("POST", "/api/auth/challenge", {
     pubkey: identity.publicKeyId,
   });
@@ -355,7 +371,7 @@ async function authenticate(client, identity) {
   });
 }
 
-async function postProfile(game, player, gameKey) {
+export async function postProfile(game, player, gameKey) {
   const actorPubkey = player.identity.publicKeyId;
   const aad = canonicalJson({ gameId: game.id, actorPubkey, purpose: "display-name" });
   const { ciphertext, iv } = await encryptState(
@@ -463,7 +479,7 @@ async function safe(label, operation, errors) {
   }
 }
 
-function sleep(ms) {
+export function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
@@ -485,7 +501,7 @@ async function mapLimit(items, limit, mapper) {
   return results;
 }
 
-function readServerState(pid) {
+export function readServerState(pid) {
   try {
     const statusText = fs.readFileSync(`/proc/${pid}/status`, "utf8");
     const rssMatch = statusText.match(/^VmRSS:\s+(\d+)\s+kB/m);
@@ -504,7 +520,7 @@ function readServerState(pid) {
   }
 }
 
-function databaseBytes(databasePath) {
+export function databaseBytes(databasePath) {
   let total = 0;
   for (const suffix of ["", "-wal", "-shm"]) {
     try {
@@ -516,7 +532,7 @@ function databaseBytes(databasePath) {
   return total;
 }
 
-async function healthCheck(port) {
+export async function healthCheck(port) {
   try {
     const response = await fetch(`http://127.0.0.1:${port}/api/health`, {
       signal: AbortSignal.timeout(2_000),
@@ -548,7 +564,7 @@ async function waitForHealth(child, port, timeoutMs, logPath) {
   throw new Error(`Relay did not become healthy within ${timeoutMs} ms.`);
 }
 
-async function stopRelay(child) {
+export async function stopRelay(child) {
   if (!child || child.exitCode !== null) {
     return;
   }
@@ -717,7 +733,7 @@ async function runLevel(users, options, tempRoot) {
   }
 }
 
-function formatBytes(bytes) {
+export function formatBytes(bytes) {
   if (bytes === null || bytes === undefined) {
     return "n/a";
   }
@@ -733,7 +749,7 @@ function formatBytes(bytes) {
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
-function formatNumber(value, digits = 2) {
+export function formatNumber(value, digits = 2) {
   return value === null || value === undefined ? "n/a" : value.toFixed(digits);
 }
 
@@ -894,7 +910,13 @@ async function main() {
   }
 }
 
-main().catch((error) => {
-  console.error(error instanceof Error ? error.message : error);
-  process.exitCode = 1;
-});
+const isMainModule =
+  process.argv[1] !== undefined &&
+  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (isMainModule) {
+  main().catch((error) => {
+    console.error(error instanceof Error ? error.message : error);
+    process.exitCode = 1;
+  });
+}
