@@ -425,18 +425,21 @@ export function ContactScreen({
         </div>
 
         <h2 id="contact-heading">Contact: {contact.name}</h2>
-        <div className="player-id-field">
-          <label htmlFor="contact-player-id">Player ID</label>
-          <textarea
-            id="contact-player-id"
-            className="player-id-input"
-            value={contact.pubkey}
-            readOnly
-            rows={3}
-            spellCheck={false}
-            onFocus={(event) => event.currentTarget.select()}
-          />
-        </div>
+        <details className="player-id-details">
+          <summary>Player ID</summary>
+          <div className="player-id-field">
+            <textarea
+              id="contact-player-id"
+              className="player-id-input"
+              aria-label="Player ID"
+              value={contact.pubkey}
+              readOnly
+              rows={3}
+              spellCheck={false}
+              onFocus={(event) => event.currentTarget.select()}
+            />
+          </div>
+        </details>
         <p className="muted">
           Contact details are saved here. Games with your contacts stay between the two of you.
         </p>

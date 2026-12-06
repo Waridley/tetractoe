@@ -357,6 +357,23 @@ p {
   font-weight: 700;
 }
 
+.player-id-details {
+  margin: 1rem 0;
+  padding: 0.75rem;
+  border: 2px solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--surface);
+}
+
+.player-id-details summary {
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.player-id-details .player-id-field {
+  margin: 0.75rem 0 0;
+}
+
 .player-id-input {
   width: 100%;
   min-height: 4.5rem;
