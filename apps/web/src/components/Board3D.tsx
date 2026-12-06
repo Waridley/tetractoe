@@ -1018,28 +1018,20 @@ export default function Board3D({
           title="Reset camera view"
           onClick={() => cameraResetRef.current?.()}
         >
-          <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true" focusable="false">
+          <svg viewBox="0 0 24 24" width="32" height="32" aria-hidden="true" focusable="false">
             <path
               fill="none"
               stroke="currentColor"
-              strokeWidth="2.25"
+              strokeWidth="1.9"
               strokeLinecap="round"
-              strokeLinejoin="round"
-              d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"
+              d="M2.21 12.34A9.8 9.8 0 1 0 5.19 4.95"
             />
-            <path
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.25"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              d="M3 4.5v3.5h3.5"
-            />
+            <path fill="currentColor" d="M3.75 6.8 4.29 2.28 8 5.18Z" />
             <g fill="currentColor">
-              <circle cx="9.2" cy="9.5" r="2.4" />
-              <circle cx="14.8" cy="9.5" r="2.4" />
-              <rect x="8" y="10.1" width="8" height="5.7" rx="1.2" />
-              <path d="M16 12.5 17.8 11.7v6.6L16 14.3Z" />
+              <circle cx="8.65" cy="9.35" r="1.9" />
+              <circle cx="12.55" cy="9.35" r="1.9" />
+              <rect x="6.8" y="11.1" width="7.6" height="5" rx="1.1" />
+              <path d="M14.2 12.9 17.1 11.65a.45.45 0 0 1 .5.41v3.08a.45.45 0 0 1-.5.41L14.2 14.3Z" />
             </g>
           </svg>
         </button>
