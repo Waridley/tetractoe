@@ -592,7 +592,9 @@ async function deliverTurnReminders(now = new Date()): Promise<void> {
 }
 
 const reminderTimer = setInterval(() => {
-  void deliverTurnReminders();
+  deliverTurnReminders().catch((error) => {
+    app.log.warn({ err: error }, "Turn reminder check failed");
+  });
 }, 30_000);
 reminderTimer.unref();
 
