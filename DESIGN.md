@@ -313,6 +313,7 @@ the game closes or is purged. Moves by the creator never free their own slots.
 - The match list and game screen poll while the app is open.
 - After the first remote move sent from a device, the game offers to enable move notifications. Accepting asks the browser for notification permission, stores the push subscription, and turns on the move-notification setting; declining leaves it off and the offer is not repeated.
 - Opt-in Web Push subscriptions are tied to participant public keys. The relay sends the other participant a generic notification containing only a game ID; board state and names are never sent.
+- Players can choose up to eight local times of day for "It's your turn" reminders. The relay checks open games at those times and sends a generic reminder only when the player is next to move. The client supplies an IANA time zone, so the relay follows daylight-saving changes without seeing board state.
 - The receiving device keeps a local game-ID-to-opponent-name index. The service worker reads it to show the decrypted display name in the notification, falling back to the generic relay text when no local name exists.
 - A service worker displays the notification and opens the matching game when clicked, reusing an open app window when possible.
 - VAPID keys are persisted by the relay unless supplied through environment variables.
@@ -341,6 +342,16 @@ CREATE TABLE games (
 CREATE TABLE relay_secrets (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   pair_token_secret TEXT NOT NULL
+);
+
+CREATE TABLE turn_reminders (
+  pubkey TEXT PRIMARY KEY,
+  times TEXT NOT NULL,
+  timezone TEXT NOT NULL,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  last_sent_key TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
 );
 
 CREATE TABLE moves (

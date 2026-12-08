@@ -1277,7 +1277,7 @@ test("PWA install criteria are available from the production build", async ({ br
     const worker = self as unknown as {
       lookupNotificationPeerName: (gameId: string) => Promise<string | null>;
       buildNotificationContent: (
-        payload: { title?: string; body?: string },
+        payload: { kind?: string; title?: string; body?: string },
         peerName: string | null,
         result?: string | null,
       ) => { title: string; body: string };
@@ -1286,10 +1286,17 @@ test("PWA install criteria are available from the production build", async ({ br
     const peerName = await worker.lookupNotificationPeerName("notification-test-game");
     const moveContent = worker.buildNotificationContent({}, peerName, null);
     const resultContent = worker.buildNotificationContent({}, peerName, "Amber Badger won");
+    const reminderContent = worker.buildNotificationContent(
+      { kind: "turn-reminder" },
+      peerName,
+      null,
+    );
     return {
       peerName,
       ...resultContent,
       moveTitle: moveContent.title,
+      reminderTitle: reminderContent.title,
+      reminderBody: reminderContent.body,
       url: worker.gameUrl("notification-test-game"),
     };
   });
@@ -1297,6 +1304,8 @@ test("PWA install criteria are available from the production build", async ({ br
   expect(notificationCopy.title).toBe("Amber Badger won");
   expect(notificationCopy.body).toContain("open the game");
   expect(notificationCopy.moveTitle).toBe("Amber Badger made a move");
+  expect(notificationCopy.reminderTitle).toBe("It's your turn");
+  expect(notificationCopy.reminderBody).toContain("make your move");
   expect(notificationCopy.url).toBe(`${installUrl}?game=notification-test-game`);
 
   const cdp = await context.newCDPSession(page);
@@ -2576,6 +2585,57 @@ test("declining move notifications leaves the setting off", async ({ browser, pa
   expect(
     await pageB.evaluate(() => localStorage.getItem("tetractoe-notification-prompt-handled")),
   ).toBe("1");
+
+  await contextB.close();
+});
+
+test("turn reminder times can be added and removed", async ({ browser, page: pageA }) => {
+  await openPage(pageA, "/");
+  await pageA.getByRole("button", { name: "Create invite link" }).click();
+  const inviteLink = await pageA.locator("#invite-link").inputValue();
+
+  const contextB = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  await installNotificationStubs(contextB);
+  const pageB = await contextB.newPage();
+  await openPage(pageB, inviteLink);
+  await pageB.getByRole("button", { name: "Accept invite and start game" }).click();
+  await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
+
+  await selectAndHand(pageB, "Light Small Round Hollow");
+
+  const prompt = pageB.getByRole("dialog", { name: "Enable Move Notifications?" });
+  await expect(prompt).toBeVisible();
+  await prompt.getByRole("button", { name: "Enable notifications" }).click();
+  await expect(prompt).toHaveCount(0);
+
+  await pageB.getByRole("button", { name: "Settings", exact: true }).click();
+  await expect(pageB.locator(".notification-reminders")).toBeVisible();
+  await expect(pageB.getByText("Turn reminders", { exact: true })).toBeVisible();
+
+  await pageB.locator("#reminder-time").fill("08:30");
+  await pageB.getByRole("button", { name: "Add time" }).click();
+
+  await expect(pageB.locator(".reminder-times li")).toHaveCount(1);
+  await expect(pageB.getByLabel(/Remind me when it/)).toBeChecked();
+
+  const saved = await pageB.evaluate(async () => {
+    const response = await fetch("/api/push/reminders", { credentials: "include" });
+    return response.json();
+  });
+  expect(saved.reminders.times).toEqual(["08:30"]);
+  expect(saved.reminders.enabled).toBe(true);
+  expect(typeof saved.reminders.timezone).toBe("string");
+  expect(saved.reminders.timezone.length).toBeGreaterThan(0);
+
+  await pageB.locator(".reminder-times li button").click();
+  await expect(pageB.locator(".reminder-times")).toContainText("No reminder times yet");
+
+  const cleared = await pageB.evaluate(async () => {
+    const response = await fetch("/api/push/reminders", { credentials: "include" });
+    return response.json();
+  });
+  expect(cleared.reminders.times).toEqual([]);
+  expect(cleared.reminders.enabled).toBe(false);
 
   await contextB.close();
 });

@@ -113,6 +113,16 @@ db.exec(`
     updated_at TEXT NOT NULL
   );
 
+  CREATE TABLE IF NOT EXISTS turn_reminders (
+    pubkey TEXT PRIMARY KEY,
+    times TEXT NOT NULL,
+    timezone TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    last_sent_key TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+
   CREATE INDEX IF NOT EXISTS games_player_a_idx ON games(player_a);
   CREATE INDEX IF NOT EXISTS games_player_b_idx ON games(player_b);
   CREATE INDEX IF NOT EXISTS game_reviews_pubkey_idx ON game_reviews(pubkey);
@@ -204,6 +214,16 @@ export interface PushSubscriptionRow {
   pubkey: string;
   p256dh: string;
   auth: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TurnReminderRow {
+  pubkey: string;
+  times: string;
+  timezone: string;
+  enabled: number;
+  last_sent_key: string | null;
   created_at: string;
   updated_at: string;
 }

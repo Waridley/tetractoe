@@ -87,6 +87,12 @@ export interface PushSubscriptionPayload {
   };
 }
 
+export interface TurnReminderSettings {
+  enabled: boolean;
+  times: string[];
+  timezone: string;
+}
+
 export class ApiError extends Error {
   status: number;
   body: unknown;
@@ -358,4 +364,19 @@ export async function deletePushSubscription(endpoint: string): Promise<void> {
     method: "DELETE",
     body: JSON.stringify({ endpoint }),
   });
+}
+
+export async function getTurnReminders(): Promise<TurnReminderSettings> {
+  const data = await request<{ reminders: TurnReminderSettings }>("/api/push/reminders");
+  return data.reminders;
+}
+
+export async function saveTurnReminders(
+  settings: TurnReminderSettings,
+): Promise<TurnReminderSettings> {
+  const data = await request<{ reminders: TurnReminderSettings }>("/api/push/reminders", {
+    method: "PUT",
+    body: JSON.stringify(settings),
+  });
+  return data.reminders;
 }

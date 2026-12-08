@@ -630,6 +630,69 @@ p {
   max-width: 100%;
 }
 
+.notification-reminders {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.notification-reminders p {
+  margin: 0;
+}
+
+.reminder-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  color: var(--fg);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.reminder-toggle input[type="checkbox"] {
+  width: 1.1rem;
+  height: 1.1rem;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.reminder-times {
+  display: grid;
+  gap: 0.4rem;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.reminder-times li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--surface);
+}
+
+.reminder-times li.muted {
+  border: none;
+  padding: 0;
+  background: transparent;
+}
+
+.reminder-add-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.reminder-add-row label {
+  font-weight: 600;
+}
+
 .card-list {
   list-style: none;
   padding: 0;
@@ -1811,6 +1874,18 @@ p {
   .setting-row input[type="text"],
   .setting-row select,
   .setting-row button {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .reminder-add-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .reminder-add-row input[type="time"],
+  .reminder-add-row button {
     width: 100%;
     min-width: 0;
     max-width: 100%;

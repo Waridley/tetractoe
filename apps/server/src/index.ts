@@ -19,6 +19,13 @@ import { classifyCreation } from "./admission.js";
 import { mintPairToken, verifyPairToken } from "./pairToken.js";
 import { createChallengeStore } from "./pow.js";
 import {
+  dueReminderKey,
+  isValidTimeZone,
+  isWaitingForTurn,
+  normalizeReminderTimes,
+  type TurnReminderSchedule,
+} from "./reminders.js";
+import {
   db,
   publicGame,
   publicMatch,
@@ -34,6 +41,7 @@ import {
   type PushConfigRow,
   type PushSubscriptionRow,
   type RematchRow,
+  type TurnReminderRow,
 } from "./db.js";
 
 const app = Fastify({ logger: true });
@@ -462,29 +470,18 @@ function ensureGameUnreviewed(gameId: string, pubkey: string): void {
   ).run(gameId, pubkey);
 }
 
-async function notifyOtherParticipant(
-  game: GameRow,
-  actorPubkey: string,
-  body = "Open the game to see the latest move or result.",
-): Promise<void> {
-  const otherPubkey = game.player_a === actorPubkey ? game.player_b : game.player_a;
-  if (!otherPubkey || otherPubkey === actorPubkey) {
-    return;
-  }
-
+async function sendPushToPlayer(
+  pubkey: string,
+  payload: Record<string, unknown>,
+): Promise<boolean> {
   const subscriptions = db
     .prepare("SELECT * FROM push_subscriptions WHERE pubkey = ?")
-    .all(otherPubkey) as unknown as PushSubscriptionRow[];
+    .all(pubkey) as unknown as PushSubscriptionRow[];
   if (subscriptions.length === 0) {
-    return;
+    return false;
   }
 
-  const payload = JSON.stringify({
-    title: "Tetractoe",
-    body,
-    gameId: game.id,
-    tag: `game-${game.id}`,
-  });
+  const body = JSON.stringify(payload);
 
   await Promise.allSettled(
     subscriptions.map(async (subscription) => {
@@ -494,7 +491,7 @@ async function notifyOtherParticipant(
             endpoint: subscription.endpoint,
             keys: { p256dh: subscription.p256dh, auth: subscription.auth },
           },
-          payload,
+          body,
           { TTL: 60 * 60 * 24, urgency: "normal", timeout: 5000 },
         );
       } catch (error) {
@@ -506,7 +503,98 @@ async function notifyOtherParticipant(
       }
     }),
   );
+
+  return true;
 }
+
+async function notifyOtherParticipant(
+  game: GameRow,
+  actorPubkey: string,
+  body = "Open the game to see the latest move or result.",
+): Promise<void> {
+  const otherPubkey = game.player_a === actorPubkey ? game.player_b : game.player_a;
+  if (!otherPubkey || otherPubkey === actorPubkey) {
+    return;
+  }
+
+  await sendPushToPlayer(otherPubkey, {
+    title: "Tetractoe",
+    body,
+    gameId: game.id,
+    tag: `game-${game.id}`,
+  });
+}
+
+/**
+ * At each chosen local time, remind a player only when one of their open games
+ * is waiting on their move. The relay knows just the latest actor and never
+ * decrypts board state.
+ */
+async function deliverTurnReminders(now = new Date()): Promise<void> {
+  const rows = db
+    .prepare("SELECT * FROM turn_reminders WHERE enabled = 1")
+    .all() as unknown as TurnReminderRow[];
+
+  for (const row of rows) {
+    let storedTimes: string[];
+    try {
+      storedTimes = JSON.parse(row.times) as string[];
+    } catch {
+      continue;
+    }
+    if (!Array.isArray(storedTimes)) {
+      continue;
+    }
+
+    const schedule: TurnReminderSchedule = {
+      enabled: row.enabled === 1,
+      times: normalizeReminderTimes(storedTimes),
+      timezone: row.timezone,
+    };
+
+    let key: string | null;
+    try {
+      key = dueReminderKey(schedule, row.last_sent_key, now);
+    } catch {
+      continue;
+    }
+    if (key === null) {
+      continue;
+    }
+
+    const waiting = db
+      .prepare(
+        `SELECT * FROM games
+         WHERE closed_at IS NULL AND (player_a = ? OR player_b = ?)
+         ORDER BY updated_at DESC`,
+      )
+      .all(row.pubkey, row.pubkey) as unknown as GameRow[];
+    const game = waiting.find((candidate) => isWaitingForTurn(candidate, row.pubkey));
+
+    // Mark this minute handled even when no game is waiting, so one reminder
+    // is sent at most once per chosen time per day.
+    db.prepare(
+      "UPDATE turn_reminders SET last_sent_key = ?, updated_at = ? WHERE pubkey = ?",
+    ).run(key, new Date().toISOString(), row.pubkey);
+
+    if (!game) {
+      continue;
+    }
+
+    await sendPushToPlayer(row.pubkey, {
+      kind: "turn-reminder",
+      title: "It's your turn",
+      body: "Open Tetractoe to make your move.",
+      gameId: game.id,
+      tag: `turn-reminder-${game.id}`,
+    });
+  }
+}
+
+const reminderTimer = setInterval(() => {
+  void deliverTurnReminders();
+}, 30_000);
+reminderTimer.unref();
 
 const envelopeSchema = z.object({
   gameId: z.string().min(1).max(100),
@@ -538,6 +626,14 @@ const pushSubscriptionSchema = z.object({
     p256dh: z.string().min(1).max(500),
     auth: z.string().min(1).max(500),
   }),
+});
+
+const reminderTimeSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+
+const turnReminderSchema = z.object({
+  enabled: z.boolean(),
+  times: z.array(reminderTimeSchema).max(8),
+  timezone: z.string().min(1).max(100),
 });
 
 app.addHook("onSend", async (request, reply, payload) => {
@@ -695,6 +791,83 @@ app.delete("/api/push/subscriptions", async (request, reply) => {
     .run(body.endpoint, pubkey);
 
   return { removed: Number(result.changes) > 0 };
+});
+
+app.get("/api/push/reminders", async (request, reply) => {
+  const pubkey = requireAuth(request, reply);
+  if (!pubkey) {
+    return;
+  }
+
+  const row = db
+    .prepare("SELECT * FROM turn_reminders WHERE pubkey = ?")
+    .get(pubkey) as unknown as TurnReminderRow | undefined;
+  if (!row) {
+    return { reminders: { enabled: false, times: [], timezone: "" } };
+  }
+
+  let storedTimes: string[] = [];
+  try {
+    const parsed = JSON.parse(row.times) as unknown;
+    if (Array.isArray(parsed)) {
+      storedTimes = parsed.filter((time): time is string => typeof time === "string");
+    }
+  } catch {
+    storedTimes = [];
+  }
+
+  return {
+    reminders: {
+      enabled: row.enabled === 1,
+      times: normalizeReminderTimes(storedTimes),
+      timezone: row.timezone,
+    },
+  };
+});
+
+app.put("/api/push/reminders", async (request, reply) => {
+  const pubkey = requireAuth(request, reply);
+  if (!pubkey) {
+    return;
+  }
+  if (!rateLimitPubkey(pubkey, "reminders", 60)) {
+    return reply.code(429).send({ error: "too many reminder updates" });
+  }
+
+  const body = turnReminderSchema.parse(request.body);
+  if (!isValidTimeZone(body.timezone)) {
+    return reply.code(400).send({ error: "invalid time zone" });
+  }
+
+  const times = normalizeReminderTimes(body.times);
+  const enabled = body.enabled && times.length > 0;
+  const now = new Date().toISOString();
+
+  db.prepare(
+    `INSERT INTO turn_reminders (pubkey, times, timezone, enabled, last_sent_key, created_at, updated_at)
+     VALUES (?, ?, ?, ?, NULL, ?, ?)
+     ON CONFLICT(pubkey) DO UPDATE SET
+       times = excluded.times,
+       timezone = excluded.timezone,
+       enabled = excluded.enabled,
+       last_sent_key = NULL,
+       updated_at = excluded.updated_at`,
+  ).run(
+    pubkey,
+    JSON.stringify(times),
+    body.timezone,
+    enabled ? 1 : 0,
+    now,
+    now,
+  );
+
+  return {
+    reminders: {
+      enabled,
+      times,
+      timezone: body.timezone,
+    },
+  };
 });
 
 interface GameCreation {

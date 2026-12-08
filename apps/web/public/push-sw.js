@@ -356,6 +356,16 @@ function buildNotificationContent(payload, peerName, result) {
       ? payload.body
       : "Open the game to see the latest move or result.";
 
+  if (payload && payload.kind === "turn-reminder") {
+    return {
+      title: typeof payload.title === "string" ? payload.title : "It's your turn",
+      body:
+        typeof payload.body === "string"
+          ? payload.body
+          : "Open Tetractoe to make your move.",
+    };
+  }
+
   if (result) {
     return { title: result, body: "Tap to open the game." };
   }
@@ -379,6 +389,7 @@ self.addEventListener("push", (event) => {
   }
 
   const gameId = typeof payload.gameId === "string" ? payload.gameId : null;
+  const isTurnReminder = payload.kind === "turn-reminder";
 
   event.waitUntil(
     (async () => {
@@ -386,19 +397,29 @@ self.addEventListener("push", (event) => {
       const peerName = cached.peerName;
       let result = cached.result;
 
-      if (!result) {
+      if (!isTurnReminder && !result) {
         result = await lookupRemoteGameResult(gameId, peerName);
       }
 
-      const content = buildNotificationContent(payload, peerName, result);
+      const content = buildNotificationContent(
+        payload,
+        peerName,
+        isTurnReminder ? null : result,
+      );
       const target = gameUrl(gameId);
+      const tag =
+        typeof payload.tag === "string"
+          ? payload.tag
+          : gameId
+            ? `game-${gameId}`
+            : "tetractoe";
 
       await self.registration.showNotification(content.title, {
         body: content.body,
-        tag: gameId ? `game-${gameId}` : "tetractoe",
+        tag,
         icon: "/icon-192.png",
         badge: "/icon-192.png",
-        data: { url: target, gameId, peerName, result },
+        data: { url: target, gameId, peerName, result: isTurnReminder ? null : result },
       });
     })(),
   );
