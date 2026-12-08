@@ -1,17 +1,40 @@
 import { describe, expect, it } from "vitest";
 import {
+  ALL_DAYS,
   dueReminderKey,
   isValidTimeZone,
   isWaitingForTurn,
   localClock,
+  normalizeReminderDays,
+  normalizeReminderSlots,
   normalizeReminderTimes,
 } from "./reminders";
 
 describe("turn reminders", () => {
-  it("normalizes reminder times", () => {
+  it("keeps three fixed reminder slots", () => {
+    expect(normalizeReminderSlots(["08:00"])).toEqual(["08:00", "", ""]);
+    expect(normalizeReminderSlots(["08:00", "bad", "18:00"])).toEqual([
+      "08:00",
+      "",
+      "18:00",
+    ]);
+    expect(normalizeReminderSlots(["08:00", "18:00", "20:00", "21:00"])).toEqual([
+      "08:00",
+      "18:00",
+      "20:00",
+    ]);
+  });
+
+  it("normalizes reminder times for scheduling", () => {
     expect(
-      normalizeReminderTimes(["18:00", "09:00", "18:00", "7:00", "25:00", "09:60"]),
+      normalizeReminderTimes(["18:00", "09:00", "18:00", "", "25:00"]),
     ).toEqual(["09:00", "18:00"]);
+  });
+
+  it("normalizes reminder weekdays", () => {
+    expect(normalizeReminderDays([1, 3, 3, 7, -1, 0])).toEqual([0, 1, 3]);
+    expect(normalizeReminderDays(ALL_DAYS)).toEqual(ALL_DAYS);
+    expect(normalizeReminderDays([])).toEqual([]);
   });
 
   it("rejects unknown time zones", () => {
@@ -22,14 +45,29 @@ describe("turn reminders", () => {
 
   it("reads the player's local clock in their time zone", () => {
     const now = new Date("2026-01-01T12:00:00Z");
-    expect(localClock(now, "UTC")).toEqual({ date: "2026-01-01", time: "12:00" });
+    expect(localClock(now, "UTC")).toEqual({
+      date: "2026-01-01",
+      weekday: 4,
+      time: "12:00",
+    });
     expect(localClock(now, "America/New_York")).toEqual({
       date: "2026-01-01",
+      weekday: 4,
       time: "07:00",
     });
     expect(localClock(now, "Asia/Tokyo")).toEqual({
       date: "2026-01-01",
+      weekday: 4,
       time: "21:00",
+    });
+  });
+
+  it("uses the local date when a time zone crosses midnight", () => {
+    const now = new Date("2026-01-01T23:30:00Z");
+    expect(localClock(now, "Asia/Tokyo")).toEqual({
+      date: "2026-01-02",
+      weekday: 5,
+      time: "08:30",
     });
   });
 
@@ -80,10 +118,11 @@ describe("turn reminders", () => {
     ).toBe(false);
   });
 
-  it("returns a reminder key only at a scheduled local time", () => {
+  it("returns a reminder key only at a scheduled time on a chosen weekday", () => {
     const schedule = {
       enabled: true,
       times: ["09:00", "18:00"],
+      days: ALL_DAYS,
       timezone: "UTC",
     };
     const now = new Date("2026-01-01T09:00:00Z");
@@ -98,5 +137,11 @@ describe("turn reminders", () => {
     expect(
       dueReminderKey({ ...schedule, times: [] }, null, now),
     ).toBeNull();
+    expect(
+      dueReminderKey({ ...schedule, days: [1] }, null, now),
+    ).toBeNull();
+    expect(
+      dueReminderKey({ ...schedule, days: [4] }, null, now),
+    ).toBe("2026-01-01|09:00");
   });
 });

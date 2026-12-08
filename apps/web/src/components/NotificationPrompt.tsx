@@ -8,7 +8,7 @@ interface NotificationPromptProps {
 }
 
 /**
- * Offers move notifications after the player's first remote move. Enabling it
+ * Offers notifications after the player's first remote move. Enabling it
  * requests browser permission and stores the push subscription, which the
  * settings panel picks up through the notifications-changed event.
  */
@@ -45,7 +45,7 @@ export function NotificationPrompt({ peerName, onClose, onEnabled }: Notificatio
       setError(
         caught instanceof Error
           ? caught.message
-          : "Could not enable move notifications.",
+          : "Could not enable notifications.",
       );
     } finally {
       setBusy(false);
@@ -73,12 +73,12 @@ export function NotificationPrompt({ peerName, onClose, onEnabled }: Notificatio
         }
       }}
     >
-      <h2 id="notification-prompt-title">Enable Move Notifications?</h2>
+      <h2 id="notification-prompt-title">Enable Notifications?</h2>
       <p id="notification-prompt-description">
-        You just sent your first move to {peerName}. Get a notification when they make a move.
+        You just sent your first move to {peerName}. Get notified when they make a move.
       </p>
       <p className="hint">
-        We'll ask for permission to show notifications, then turn on the move notifications setting.
+        We&apos;ll ask for permission to show notifications. You can change what you receive in Settings.
       </p>
       {error && (
         <p className="alert" role="alert">

@@ -90,7 +90,12 @@ export interface PushSubscriptionPayload {
 export interface TurnReminderSettings {
   enabled: boolean;
   times: string[];
+  days: number[];
   timezone: string;
+}
+
+export interface NotificationPreferences {
+  moveNotifications: boolean;
 }
 
 export class ApiError extends Error {
@@ -379,4 +384,24 @@ export async function saveTurnReminders(
     body: JSON.stringify(settings),
   });
   return data.reminders;
+}
+
+export async function getNotificationPreferences(): Promise<NotificationPreferences> {
+  const data = await request<{ preferences: NotificationPreferences }>(
+    "/api/push/preferences",
+  );
+  return data.preferences;
+}
+
+export async function saveNotificationPreferences(
+  preferences: NotificationPreferences,
+): Promise<NotificationPreferences> {
+  const data = await request<{ preferences: NotificationPreferences }>(
+    "/api/push/preferences",
+    {
+      method: "PUT",
+      body: JSON.stringify(preferences),
+    },
+  );
+  return data.preferences;
 }
