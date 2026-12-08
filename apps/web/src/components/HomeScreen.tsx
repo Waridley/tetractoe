@@ -111,6 +111,8 @@ export function HomeScreen({
   const initialRefreshDoneRef = useRef(false);
   const ownerRef = useRef(identity.publicKeyId);
   ownerRef.current = identity.publicKeyId;
+  const contactsRef = useRef(contacts);
+  contactsRef.current = contacts;
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -178,7 +180,7 @@ export function HomeScreen({
               void markGameOver(meta.id).catch(() => {});
             }
             const myIndex = playerIndexFor(meta, identity.publicKeyId);
-            const existing = contacts.find((contact) => contact.pubkey === peer);
+            const existing = contactsRef.current.find((contact) => contact.pubkey === peer);
             const fingerprint = await fingerprintFromJwk(JSON.parse(peer) as JsonWebKey);
             let remoteName: string | null = null;
             let peerStatsDigest: string | null = null;
@@ -279,7 +281,7 @@ export function HomeScreen({
       }
 
       const { names: canonicalNames, fingerprints: peerFingerprints } =
-        resolvePeerNames(merged, contacts);
+        resolvePeerNames(merged, contactsRef.current);
 
       const namedGames: CachedGame[] = merged.map((game) => ({
         meta: game.meta,
@@ -349,7 +351,7 @@ export function HomeScreen({
         // Statistics are a local convenience; game loading still succeeds.
       }
 
-      const updatedContacts = [...contacts];
+      const updatedContacts = [...contactsRef.current];
       let contactsChanged = false;
       for (const [peer, name] of canonicalNames) {
         if (removedContactPubkeysRef.current.has(peer)) {
@@ -405,7 +407,10 @@ export function HomeScreen({
         setRefreshing(false);
       }
     }
-  }, [contacts, identity, onContactsChange, onRelayUnavailable, relayReady]);
+  }, [identity, onContactsChange, onRelayUnavailable, relayReady]);
+
+  const refreshRef = useRef(refresh);
+  refreshRef.current = refresh;
 
   function applyGameUpdate(summary: CachedGame) {
     const next = gamesRef.current.map((game) =>
@@ -562,13 +567,13 @@ export function HomeScreen({
       }
 
       if (!cancelled) {
-        await refresh();
+        await refreshRef.current();
       }
     }
 
     async function tick() {
       if (!cancelled) {
-        await refresh();
+        await refreshRef.current();
       }
     }
 
@@ -584,7 +589,7 @@ export function HomeScreen({
       window.clearInterval(timer);
       window.removeEventListener("focus", tick);
     };
-  }, [gamesVersion, identity.publicKeyId, refresh]);
+  }, [gamesVersion, identity.publicKeyId, relayReady]);
 
   async function handleInvite() {
     setCopyStatus(null);

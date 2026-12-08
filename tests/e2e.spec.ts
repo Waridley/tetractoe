@@ -2062,6 +2062,39 @@ test("relay status recovers after a successful reconnection", async ({ page }) =
   await expect(page.getByRole("heading", { name: "Active Games" })).toBeVisible();
 });
 
+test("a completed refresh does not immediately start another", async ({
+  browser,
+  page: pageA,
+}) => {
+  await openPage(pageA, "/");
+  await pageA.getByRole("button", { name: "Create invite link" }).click();
+  const inviteLink = await pageA.locator("#invite-link").inputValue();
+
+  const contextB = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const pageB = await contextB.newPage();
+  await openPage(pageB, inviteLink);
+  await pageB.getByRole("button", { name: "Accept invite and start game" }).click();
+  await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
+  await expect(pageA.getByRole("button", { name: /^Game with / }).first()).toBeVisible({
+    timeout: 15_000,
+  });
+
+  // Wait until the initial refresh has fully settled.
+  const status = pageA.locator('section[aria-labelledby="games-heading"] .screen-status');
+  await expect(status.locator(".checkmark")).toBeVisible();
+
+  let refreshes = 0;
+  pageA.on("request", (request) => {
+    if (request.method() === "GET" && new URL(request.url()).pathname === "/api/games") {
+      refreshes += 1;
+    }
+  });
+  await pageA.waitForTimeout(2_000);
+  expect(refreshes).toBe(0);
+
+  await contextB.close();
+});
+
 test("interface scale dialog fits and stays usable on mobile", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openPage(page, "/");

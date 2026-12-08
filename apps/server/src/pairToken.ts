@@ -39,9 +39,21 @@ export function mintPairToken(
   now = Date.now(),
 ): string {
   const [a, b] = sortedPair(playerA, playerB);
-  const payload = canonicalJson({ v: 1, a, b, exp: now + ttlMs });
+  const payload = canonicalJson({ v: 1, a, b, exp: pairTokenExpiry(now, ttlMs) });
   const signature = createHmac("sha256", secret).update(payload).digest("base64url");
   return `${Buffer.from(payload, "utf8").toString("base64url")}.${signature}`;
+}
+
+/**
+ * Rounds the expiry to a minting window so repeated responses hand out the same
+ * token instead of a fresh value on every request. Without this, clients that
+ * persist the newest token (contacts, backups) would rewrite it after every
+ * poll. The token still remains valid for at least 7/8 of the configured TTL.
+ */
+function pairTokenExpiry(now: number, ttlMs: number): number {
+  const ttl = Math.max(1, Math.floor(ttlMs));
+  const window = Math.max(1, Math.floor(ttl / 8));
+  return Math.floor(now / window) * window + ttl;
 }
 
 export function verifyPairToken(

@@ -16,6 +16,16 @@ describe("pair tokens", () => {
     });
   });
 
+  it("returns the same token throughout a minting window", () => {
+    const first = mintPairToken(SECRET, "alice", "bob", 8000, 1000);
+    const second = mintPairToken(SECRET, "alice", "bob", 8000, 1999);
+    expect(second).toBe(first);
+    expect(verifyPairToken(SECRET, first, "alice", "bob", 1999)).toEqual({
+      valid: true,
+      fresh: true,
+    });
+  });
+
   it("marks an expired token as valid but stale", () => {
     const token = mintPairToken(SECRET, "alice", "bob", 1000, 1_000);
     expect(verifyPairToken(SECRET, token, "alice", "bob", 5_000)).toEqual({
