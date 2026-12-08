@@ -33,9 +33,9 @@ The game is asynchronous: players do not need to be online at the same time. Gam
 | Client | React + TypeScript PWA built with Vite |
 | Android | Installable PWA via Android Chrome first; Capacitor/Play Store later |
 | Views | Top-down default; optional 3D view |
-| Hosting | Private Tailnet MVP; relay on `x570` via `tailscale serve` |
+| Hosting | Tailnet for development; public VPS planned for release |
 | Identity | Client-held P-256 keypair; no email/password |
-| Invites | Signed invite links, treated as “magic links” |
+| Invites | Signed invite links; the relay verifies the signed key and expiry on acceptance |
 | Game state | End-to-end encrypted relay; server cannot read state |
 | Validation | Client-side rules validation; server validates envelope integrity only |
 | Storage | SQLite for MVP; Postgres later if needed |
@@ -157,19 +157,23 @@ No email, password, or central account provider is required.
 
 ### Invite links
 
-Invite links act as magic links:
+Invite links act as bearer magic links:
 
 ```
-https://host/join?pk=<publicKey>&name=<displayName>&exp=<timestamp>&sig=<signature>
+https://host/?join=<url-encoded JSON>
 ```
 
-- The signature binds the public key, name, and expiry.
-- The link is not an email login; it exchanges identity and establishes contact.
-- On accept, the recipient creates a game with both public keys.
-- The inviter sees the game in their match list.
-- Both clients store each other in a local contact book.
+The JSON carries `{pk, name, exp, sig}`. The signature covers only `{pk, exp}`;
+`name` is cosmetic and is never sent to the relay. On acceptance the client
+forwards the signed proof `{pk, exp, sig}`, the relay verifies the signature,
+expiry, and `pk`, then creates the game. The invite is not stored.
 
-The server does not need a contact graph; participant public keys are sufficient to route games.
+A player cannot start a game with an unknown identity without such a proof.
+Each accepted invite also consumes one of the accepting player’s invite slots
+(see §8, “Game-creation admission”).
+
+The relay does not need a contact graph; participant public keys are sufficient
+to route games. Both clients keep each other in a local contact book.
 
 ### Recovery and device linking
 
@@ -181,7 +185,7 @@ Required UX:
 - Allow an existing device to authorize a new device via QR or one-time token.
 - Always provide copyable text for QR codes; QR-only recovery is inaccessible.
 - Warn that clearing browser storage can destroy the identity and games.
-- The implemented backup/restore path downloads a JSON recovery file and restores it via file upload, carrying the identity, local contacts, and device-only archived games to another device. Multiple devices may share the same identity; this is deliberate for asynchronous play, not a single-device security model.
+- The implemented backup/restore path downloads a JSON recovery file and restores it via file upload, carrying the identity, local contacts, and device-only archived games to another device. Contacts carry their pair tokens, so a restored device keeps frictionless play with existing contacts. Multiple devices may share the same identity; this is deliberate for asynchronous play, not a single-device security model.
 - Active games and non-expired archived games are restored from the relay. Device-only archived games remain in the local cache, are copied through the backup when possible, and are ignored gracefully by the relay if they are not present.
 
 ## 7. End-to-end encrypted game state
@@ -258,14 +262,45 @@ Production never decrypts server-side. A separate dev mode may store plaintext o
 - `POST /api/auth/challenge` → nonce
 - `POST /api/auth/session` → session cookie
 
-### Identities
+### Players
 
-- Identity record created on first authenticated request.
-- Store public key and creation time only. Display names remain client-side.
+- There is no per-player table and no identity registry. Established status and
+  outstanding invite counts are derived from game metadata.
+- Display names remain client-side.
+
+### Game-creation admission
+
+New games are priced in client CPU and bounded per identity.
+
+- An existing open game for the pair is reused; no row is written, so it costs
+  nothing.
+- A fresh pair token, or any retained game between the pair, allows play without
+  work. A first game can only exist because a valid invite was accepted, so the
+  game itself proves the contact relationship.
+- A valid but expired pair token still proves the pair; it requires a moderate
+  proof of work and no invite.
+- A new pair requires a valid invite proof. Work is moderate when both identities
+  are established and heavier when either is new. It consumes one invite slot.
+- Anything else is rejected.
+
+The relay mints an in-memory challenge in `POST /api/pow/challenge` and in the
+`428` response from `POST /api/games`. The client solves it in a Web Worker and
+retries once; the server verifies a single hash.
+
+Pair tokens are stateless HMACs over `{v, a, b, exp}` for the sorted pair. They
+are fresh-minted in every response that exposes a game, so active pairs never
+see them expire. They remain valid as proof of the pair forever; once stale, they
+only add proof-of-work friction. Token lifetime is separate from game retention.
+
+Invite slots: at most three outstanding charged games per player. A slot frees
+when the opponent first moves in that charged game (making it two-sided) or when
+the game closes or is purged. Moves by the creator never free their own slots.
 
 ### Games
 
-- `POST /api/games` — create or reopen the single open game for a participant pair. If an open game already exists, it is returned instead of creating a duplicate.
+- `POST /api/games` — create or reopen the single open game for a participant
+  pair. The body may carry `invite`, `pairToken`, and `pow`. If an open game
+  already exists, it is returned instead of creating a duplicate.
 - `GET /api/games` — list games where the current identity is a participant, with metadata only.
 - `GET /api/games/:id` — return latest encrypted move and game metadata.
 - `POST /api/games/:id/moves` — append an encrypted move envelope. Closed games reject moves.
@@ -286,21 +321,26 @@ Production never decrypts server-side. A separate dev mode may store plaintext o
 ## 9. Data model
 
 ```sql
-CREATE TABLE identities (
-  pubkey TEXT PRIMARY KEY,
-  created_at TEXT NOT NULL
-);
-
 CREATE TABLE games (
   id TEXT PRIMARY KEY,
   player_a TEXT NOT NULL,
   player_b TEXT NOT NULL,
   game_salt BLOB NOT NULL,
+  genesis_hash TEXT NOT NULL,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   last_seq INTEGER NOT NULL DEFAULT 0,
   last_hash TEXT NOT NULL,
-  closed_at TEXT
+  closed_at TEXT,
+  last_actor TEXT,
+  both_moved INTEGER NOT NULL DEFAULT 0,
+  created_by TEXT,
+  invite_charged INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE relay_secrets (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  pair_token_secret TEXT NOT NULL
 );
 
 CREATE TABLE moves (
@@ -317,6 +357,16 @@ CREATE TABLE moves (
 ```
 
 No plaintext board, pieces, turn, or result is stored.
+
+The previous `identities` table is gone. `both_moved`, `created_by`, and
+`invite_charged` are metadata derived from games: they let the relay tell whether
+a pair has played both sides, who accepted an invite, and how many outstanding
+invite slots a player is using. No per-player counters are stored.
+`relay_secrets` holds a single relay signing key, not player data.
+
+Open games that never become two-sided are purged after 14 days by default;
+closed games after 30 days. This bounds creation-side storage to request rate ×
+retention.
 
 The `moves` table is a sync buffer, not the game log. The relay keeps the two newest encrypted snapshots for each game so a client can validate the latest transition, and drops older snapshots after every move. The complete move history lives in each client’s local game cache and travels only in exports, shares, and identity backups.
 

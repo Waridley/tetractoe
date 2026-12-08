@@ -14,6 +14,8 @@ export interface Contact {
   pubkey: string;
   name: string;
   fingerprint: string;
+  /** Proof of a two-sided game with this contact, refreshed from game metadata. */
+  pairToken?: string | null;
 }
 
 export interface CachedGame {

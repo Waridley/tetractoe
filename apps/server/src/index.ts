@@ -15,6 +15,9 @@ import {
   verifyEnvelope,
   verifyText,
 } from "@tetractoe/crypto";
+import { classifyCreation } from "./admission.js";
+import { mintPairToken, verifyPairToken } from "./pairToken.js";
+import { createChallengeStore } from "./pow.js";
 import {
   db,
   publicGame,
@@ -39,12 +42,38 @@ await app.register(cookie);
 const SESSION_COOKIE = "tl_session";
 const SESSION_TTL = 1000 * 60 * 60 * 24 * 30;
 const NONCE_TTL = 1000 * 60 * 5;
-const DEFAULT_CLOSED_GAME_RETENTION_MS = 1000 * 60 * 60 * 24 * 30;
-const configuredRetention = Number(process.env.CLOSED_GAME_RETENTION_MS);
-const CLOSED_GAME_RETENTION_MS =
-  Number.isFinite(configuredRetention) && configuredRetention >= 0
-    ? configuredRetention
-    : DEFAULT_CLOSED_GAME_RETENTION_MS;
+
+function envDuration(name: string, fallback: number): number {
+  const configured = Number(process.env[name]);
+  return Number.isFinite(configured) && configured >= 0 ? configured : fallback;
+}
+
+function envInteger(name: string, fallback: number, minimum = 0): number {
+  const configured = Number(process.env[name]);
+  return Number.isFinite(configured) && configured >= minimum
+    ? Math.floor(configured)
+    : fallback;
+}
+
+const CLOSED_GAME_RETENTION_MS = envDuration(
+  "CLOSED_GAME_RETENTION_MS",
+  1000 * 60 * 60 * 24 * 30,
+);
+const PENDING_GAME_RETENTION_MS = envDuration(
+  "PENDING_GAME_RETENTION_MS",
+  1000 * 60 * 60 * 24 * 14,
+);
+const PAIR_TOKEN_TTL = envDuration("PAIR_TOKEN_TTL", 1000 * 60 * 60 * 24 * 90);
+const INVITE_SLOTS = envInteger("INVITE_SLOTS", 3, 0);
+const POW_CHALLENGE_TTL = envDuration("POW_CHALLENGE_TTL", 1000 * 60 * 5);
+const MAX_PENDING_ONE_SIDED = envInteger("MAX_PENDING_ONE_SIDED", 10_000, 0);
+const MAX_OPEN_GAMES = envInteger("MAX_OPEN_GAMES", 50_000, 0);
+
+const POW_DIFFICULTIES = {
+  cold: envInteger("POW_HEX_NEW_PAIR_COLD", 5, 0),
+  established: envInteger("POW_HEX_NEW_PAIR_ESTABLISHED", 3, 0),
+  stale: envInteger("POW_HEX_STALE_PAIR", 3, 0),
+};
 
 const VAPID_SUBJECT = process.env.VAPID_SUBJECT ?? "mailto:tetractoe@example.com";
 
@@ -79,15 +108,61 @@ function loadVapidKeys(): VapidKeys {
 const vapidKeys = loadVapidKeys();
 setVapidDetails(VAPID_SUBJECT, vapidKeys.publicKey, vapidKeys.privateKey);
 
+interface RelaySecretRow {
+  pair_token_secret: string;
+}
+
+/**
+ * The pair-token key is relay configuration, not player data. It is persisted
+ * so tokens survive relay restarts. Rotating it invalidates every token; clients
+ * then fall back to retained game history or a fresh invite.
+ */
+function loadPairTokenSecret(): string {
+  const fromEnv = process.env.PAIR_TOKEN_SECRET?.trim();
+  if (fromEnv) {
+    return fromEnv;
+  }
+  const stored = db
+    .prepare("SELECT pair_token_secret FROM relay_secrets WHERE id = 1")
+    .get() as unknown as RelaySecretRow | undefined;
+  if (stored) {
+    return stored.pair_token_secret;
+  }
+  const generated = randomBase64(32);
+  db.prepare("INSERT INTO relay_secrets (id, pair_token_secret) VALUES (1, ?)").run(generated);
+  app.log.info("Generated and stored a persistent pair-token secret.");
+  return generated;
+}
+
+const pairTokenSecret = loadPairTokenSecret();
+
 const nonces = new Map<string, { pubkey: string; expires: number }>();
 const rateBuckets = new Map<string, { count: number; reset: number }>();
+const pubkeyRateBuckets = new Map<string, { count: number; reset: number }>();
+const powChallenges = createChallengeStore(POW_CHALLENGE_TTL);
 
+// IP buckets are a backstop for unauthenticated endpoints only. Authenticated
+// actions are limited per identity so VPN users are not penalized for sharing
+// an address with other players.
 function rateLimit(request: FastifyRequest, bucket: string, limit: number, windowMs = 60_000): boolean {
   const key = `${request.ip}:${bucket}`;
+  return bumpBucket(rateBuckets, key, limit, windowMs);
+}
+
+function rateLimitPubkey(pubkey: string, bucket: string, limit: number, windowMs = 60_000): boolean {
+  return bumpBucket(pubkeyRateBuckets, `${pubkey}:${bucket}`, limit, windowMs);
+}
+
+function bumpBucket(
+  buckets: Map<string, { count: number; reset: number }>,
+  key: string,
+  limit: number,
+  windowMs: number,
+): boolean {
   const now = Date.now();
-  const current = rateBuckets.get(key);
+  const current = buckets.get(key);
   if (!current || current.reset <= now) {
-    rateBuckets.set(key, { count: 1, reset: now + windowMs });
+    buckets.set(key, { count: 1, reset: now + windowMs });
     return true;
   }
   if (current.count >= limit) {
@@ -100,6 +175,17 @@ function rateLimit(request: FastifyRequest, bucket: string, limit: number, windo
 function purgeClosedGames(): void {
   const cutoff = new Date(Date.now() - CLOSED_GAME_RETENTION_MS).toISOString();
   db.prepare("DELETE FROM games WHERE closed_at IS NOT NULL AND closed_at <= ?").run(cutoff);
+}
+
+/**
+ * An open game that never got a move from both sides is abandoned. Purging it
+ * bounds every creation-side spam vector to rate × retention.
+ */
+function purgeOneSidedGames(): void {
+  const cutoff = new Date(Date.now() - PENDING_GAME_RETENTION_MS).toISOString();
+  db.prepare(
+    "DELETE FROM games WHERE closed_at IS NULL AND both_moved = 0 AND updated_at <= ?",
+  ).run(cutoff);
 }
 
 /**
@@ -159,6 +245,118 @@ function opposingPlayer(game: GameRow, pubkey: string): string {
   return game.player_a === pubkey ? game.player_b : game.player_a;
 }
 
+/** Established means the player has at least one game in which both sides moved. */
+function establishedPlayer(pubkey: string): boolean {
+  return Boolean(
+    db
+      .prepare(
+        `SELECT 1 FROM games
+         WHERE (player_a = ? OR player_b = ?) AND both_moved = 1
+         LIMIT 1`,
+      )
+      .get(pubkey, pubkey),
+  );
+}
+
+/**
+ * A retained game between the pair. The first game in a pair can only be
+ * created with a valid invite (or a legacy pre-admission game), so its existence
+ * is the server's proof of the contact relationship. This is the fallback when
+ * a client has no pair token (for example after a relay purge or a device wipe).
+ */
+function retainedPair(playerA: string, playerB: string): boolean {
+  return Boolean(
+    db
+      .prepare(
+        `SELECT 1 FROM games
+         WHERE (player_a = ? AND player_b = ?) OR (player_a = ? AND player_b = ?)
+         LIMIT 1`,
+      )
+      .get(playerA, playerB, playerB, playerA),
+  );
+}
+
+function outstandingInvites(pubkey: string): number {
+  const row = db
+    .prepare(
+      `SELECT COUNT(*) AS count FROM games
+       WHERE created_by = ? AND invite_charged = 1 AND both_moved = 0 AND closed_at IS NULL`,
+    )
+    .get(pubkey) as unknown as { count: number };
+  return row.count;
+}
+
+function openGameForPair(playerA: string, playerB: string): GameRow | undefined {
+  return db
+    .prepare(
+      `SELECT * FROM games
+       WHERE closed_at IS NULL
+         AND ((player_a = ? AND player_b = ?) OR (player_a = ? AND player_b = ?))
+       ORDER BY updated_at DESC, created_at DESC
+       LIMIT 1`,
+    )
+    .get(playerA, playerB, playerB, playerA) as unknown as GameRow | undefined;
+}
+
+function openGameCount(): number {
+  const row = db
+    .prepare("SELECT COUNT(*) AS count FROM games WHERE closed_at IS NULL")
+    .get() as unknown as { count: number };
+  return row.count;
+}
+
+function pendingOneSidedCount(): number {
+  const row = db
+    .prepare(
+      "SELECT COUNT(*) AS count FROM games WHERE closed_at IS NULL AND both_moved = 0",
+    )
+    .get() as unknown as { count: number };
+  return row.count;
+}
+
+/** Mint a fresh pair token for any game; the game itself proves the pair. */
+function pairTokenFor(row: GameRow): string | null {
+  return mintPairToken(pairTokenSecret, row.player_a, row.player_b, PAIR_TOKEN_TTL);
+}
+
+function gameMeta(row: GameRow, reviewedAt: string | null = null) {
+  return publicGame(row, reviewedAt, pairTokenFor(row));
+}
+
+async function verifyInviteProof(
+  invite: { pk: string; exp: number; sig: string } | undefined,
+  peerPubkey: string,
+): Promise<boolean> {
+  if (!invite) {
+    return false;
+  }
+  if (invite.pk !== peerPubkey) {
+    return false;
+  }
+  if (!Number.isFinite(invite.exp) || invite.exp < Date.now()) {
+    return false;
+  }
+  const publicJwk = parsePubkey(invite.pk);
+  if (!publicJwk) {
+    return false;
+  }
+  if (!(await verifyText(publicJwk, canonicalJson({ pk: invite.pk, exp: invite.exp }), invite.sig))) {
+    return false;
+  }
+  return true;
+}
+
+function capacityReachedFor(decision: { chargeInvite: boolean; requiresPow: boolean }): boolean {
+  if (openGameCount() >= MAX_OPEN_GAMES) {
+    return true;
+  }
+  if (pendingOneSidedCount() >= MAX_PENDING_ONE_SIDED) {
+    // Preserve capacity for established pairs; reject new/charged creations first.
+    return decision.chargeInvite || decision.requiresPow;
+  }
+  return false;
+}
+
 function matchBlockedReply(
   reply: { code: (status: number) => { send: (body: unknown) => void } },
   restriction: MatchRestrictionRow,
@@ -171,6 +369,7 @@ function matchBlockedReply(
 }
 
 purgeClosedGames();
+purgeOneSidedGames();
 purgeExpiredRestrictions();
 pruneMoveHistory();
 
@@ -186,8 +385,15 @@ const cleanupTimer = setInterval(() => {
       rateBuckets.delete(key);
     }
   }
+  for (const [key, record] of pubkeyRateBuckets) {
+    if (record.reset < now) {
+      pubkeyRateBuckets.delete(key);
+    }
+  }
+  powChallenges.cleanup(now);
   db.prepare("DELETE FROM sessions WHERE expires <= ?").run(now);
   purgeClosedGames();
+  purgeOneSidedGames();
   purgeExpiredRestrictions();
   pruneMoveHistory();
 }, 60 * 60 * 1000);
@@ -357,6 +563,16 @@ app.setErrorHandler((error, _request, reply) => {
   if (error instanceof z.ZodError) {
     return reply.code(400).send({ error: "invalid request", details: error.issues });
   }
+  const code = (error as { code?: unknown }).code;
+  if (
+    code === "SQLITE_FULL" ||
+    (error instanceof Error && /database or disk is full/i.test(error.message))
+  ) {
+    app.log.error(error);
+    return reply.code(503).send({
+      error: "The game service is full right now. Try again later.",
+    });
+  }
   app.log.error(error);
   return reply.code(500).send({ error: "internal error" });
 });
@@ -401,11 +617,6 @@ app.post("/api/auth/session", async (request, reply) => {
 
   nonces.delete(body.nonce);
 
-  db.prepare("INSERT OR IGNORE INTO identities (pubkey, created_at) VALUES (?, ?)").run(
-    body.pubkey,
-    new Date().toISOString(),
-  );
-
   const token = randomBase64(32);
   db.prepare("INSERT INTO sessions (token, pubkey, expires) VALUES (?, ?, ?)").run(
     token,
@@ -445,7 +656,7 @@ app.post("/api/push/subscriptions", async (request, reply) => {
   if (!pubkey) {
     return;
   }
-  if (!rateLimit(request, "push", 60)) {
+  if (!rateLimitPubkey(pubkey, "push", 60)) {
     return reply.code(429).send({ error: "too many push subscription updates" });
   }
 
@@ -491,7 +702,12 @@ interface GameCreation {
   existing: boolean;
 }
 
-async function createOrReuseGame(playerA: string, playerB: string): Promise<GameCreation> {
+async function createOrReuseGame(
+  playerA: string,
+  playerB: string,
+  createdBy: string,
+  inviteCharged: boolean,
+): Promise<GameCreation> {
   const gameSalt = randomBase64(32);
   const gameId = randomUUID();
   const genesis = await genesisHash(gameId);
@@ -516,9 +732,24 @@ async function createOrReuseGame(playerA: string, playerB: string): Promise<Game
     const now = new Date().toISOString();
 
     db.prepare(
-      `INSERT INTO games (id, player_a, player_b, game_salt, genesis_hash, created_at, updated_at, last_seq, last_hash)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)`,
-    ).run(gameId, playerA, playerB, gameSalt, genesis, now, now, genesis);
+      `INSERT INTO games (
+         id, player_a, player_b, game_salt, genesis_hash,
+         created_at, updated_at, last_seq, last_hash,
+         last_actor, both_moved, created_by, invite_charged
+       )
+       VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, NULL, 0, ?, ?)`,
+    ).run(
+      gameId,
+      playerA,
+      playerB,
+      gameSalt,
+      genesis,
+      now,
+      now,
+      genesis,
+      createdBy,
+      inviteCharged ? 1 : 0,
+    );
 
     const row = db.prepare("SELECT * FROM games WHERE id = ?").get(gameId) as unknown as GameRow;
     db.exec("COMMIT");
@@ -529,21 +760,37 @@ async function createOrReuseGame(playerA: string, playerB: string): Promise<Game
   }
 }
 
+const inviteProofSchema = z.object({
+  pk: z.string().min(1).max(500),
+  exp: z.number(),
+  sig: z.string().min(1).max(500),
+});
+
+const powProofSchema = z.object({
+  challenge: z.string().min(1).max(200),
+  nonce: z.string().min(1).max(100),
+});
+
+const createGameSchema = z.object({
+  peerPubkey: z.string().min(1).max(500),
+  firstPlayer: z.string().min(1).max(500).optional(),
+  invite: inviteProofSchema.optional(),
+  pairToken: z.string().min(1).max(2000).optional(),
+  pow: powProofSchema.optional(),
+});
+
 app.post("/api/games", async (request, reply) => {
   const pubkey = requireAuth(request, reply);
   if (!pubkey) {
     return;
   }
-  if (!rateLimit(request, "create-game", 60)) {
-    return reply.code(429).send({ error: "too many games created" });
+  if (!rateLimitPubkey(pubkey, "create-game", 10, 60 * 60 * 1000)) {
+    return reply.code(429).send({
+      error: "You've reached the invite limit. Wait a little before inviting more players.",
+    });
   }
 
-  const body = z
-    .object({
-      peerPubkey: z.string().min(1).max(500),
-      firstPlayer: z.string().min(1).max(500).optional(),
-    })
-    .parse(request.body);
+  const body = createGameSchema.parse(request.body);
   if (body.peerPubkey === pubkey) {
     return reply.code(400).send({ error: "cannot play against yourself" });
   }
@@ -562,7 +809,87 @@ app.post("/api/games", async (request, reply) => {
 
   const playerA = body.firstPlayer ?? pubkey;
   const playerB = playerA === pubkey ? body.peerPubkey : pubkey;
-  const { row, existing } = await createOrReuseGame(playerA, playerB);
+
+  // Reusing the single open game for this pair writes no row, so it is free.
+  const openGame = openGameForPair(playerA, playerB);
+  if (openGame) {
+    return reply.code(200).send({ game: gameMeta(openGame), existing: true });
+  }
+
+  const pairToken = verifyPairToken(
+    pairTokenSecret,
+    body.pairToken,
+    pubkey,
+    body.peerPubkey,
+  );
+  const inviteValid = await verifyInviteProof(body.invite, body.peerPubkey);
+
+  const decision = classifyCreation(
+    {
+      blocked: false,
+      openGameExists: false,
+      pairTokenFresh: pairToken.valid && pairToken.fresh,
+      pairTokenStale: pairToken.valid && !pairToken.fresh,
+      retainedPair: retainedPair(playerA, playerB),
+      inviteValid,
+      actorEstablished: establishedPlayer(pubkey),
+      peerEstablished: establishedPlayer(body.peerPubkey),
+    },
+    POW_DIFFICULTIES,
+  );
+
+  if (!decision.allowed) {
+    return reply.code(403).send({
+      error: "You need an invite from this player to start a game.",
+    });
+  }
+
+  if (capacityReachedFor(decision)) {
+    return reply.code(503).send({
+      error: "The game service is busy right now. Try again later.",
+    });
+  }
+
+  if (decision.chargeInvite && outstandingInvites(pubkey) >= INVITE_SLOTS) {
+    return reply.code(429).send({
+      error:
+        "You've reached the invite limit. Wait for one of your games to get a move before accepting more invites.",
+    });
+  }
+
+  if (decision.requiresPow) {
+    const proof = body.pow;
+    const verified =
+      proof &&
+      powChallenges.consume(
+        proof.challenge,
+        pubkey,
+        body.peerPubkey,
+        decision.difficulty,
+        proof.nonce,
+      );
+
+    if (!verified) {
+      const challenge = powChallenges.mint(
+        pubkey,
+        body.peerPubkey,
+        decision.difficulty,
+      );
+      return reply.code(428).send({
+        error: "This game needs a little preparation. Retrying automatically.",
+        challenge: challenge.challenge,
+        difficulty: challenge.difficulty,
+        expiresAt: challenge.expiresAt,
+      });
+    }
+  }
+
+  const { row, existing } = await createOrReuseGame(
+    playerA,
+    playerB,
+    pubkey,
+    decision.chargeInvite,
+  );
 
   if (!existing) {
     const now = new Date().toISOString();
@@ -579,7 +906,73 @@ app.post("/api/games", async (request, reply) => {
     );
   }
 
-  return reply.code(existing ? 200 : 201).send({ game: publicGame(row), existing });
+  return reply.code(existing ? 200 : 201).send({ game: gameMeta(row), existing });
+});
+
+app.post("/api/pow/challenge", async (request, reply) => {
+  const pubkey = requireAuth(request, reply);
+  if (!pubkey) {
+    return;
+  }
+  if (!rateLimitPubkey(pubkey, "pow-challenge", 30, 60 * 60 * 1000)) {
+    return reply.code(429).send({
+      error: "You've reached the game preparation limit. Try again later.",
+    });
+  }
+
+  const body = z
+    .object({
+      peerPubkey: z.string().min(1).max(500),
+      pairToken: z.string().min(1).max(2000).optional(),
+      invite: inviteProofSchema.optional(),
+    })
+    .parse(request.body);
+  if (body.peerPubkey === pubkey) {
+    return reply.code(400).send({ error: "cannot play against yourself" });
+  }
+  if (!parsePubkey(body.peerPubkey)) {
+    return reply.code(400).send({ error: "invalid peer public key" });
+  }
+
+  const restriction = activeRestriction(body.peerPubkey, pubkey);
+  if (restriction) {
+    return matchBlockedReply(reply, restriction);
+  }
+
+  const openGame = openGameForPair(pubkey, body.peerPubkey);
+  const pairToken = verifyPairToken(
+    pairTokenSecret,
+    body.pairToken,
+    pubkey,
+    body.peerPubkey,
+  );
+  const inviteValid = await verifyInviteProof(body.invite, body.peerPubkey);
+  const decision = classifyCreation(
+    {
+      blocked: false,
+      openGameExists: Boolean(openGame),
+      pairTokenFresh: pairToken.valid && pairToken.fresh,
+      pairTokenStale: pairToken.valid && !pairToken.fresh,
+      retainedPair: retainedPair(pubkey, body.peerPubkey),
+      inviteValid,
+      actorEstablished: establishedPlayer(pubkey),
+      peerEstablished: establishedPlayer(body.peerPubkey),
+    },
+    POW_DIFFICULTIES,
+  );
+
+  if (!decision.allowed) {
+    return reply.code(403).send({
+      error: "You need an invite from this player to start a game.",
+    });
+  }
+
+  const challenge = powChallenges.mint(
+    pubkey,
+    body.peerPubkey,
+    decision.requiresPow ? decision.difficulty : 0,
+  );
+  return { challenge: challenge.challenge, difficulty: challenge.difficulty, expiresAt: challenge.expiresAt };
 });
 
 app.get("/api/games", async (request, reply) => {
@@ -599,7 +992,7 @@ app.get("/api/games", async (request, reply) => {
     )
     .all(pubkey, pubkey, pubkey) as unknown as Array<GameRow & { reviewed_at: string | null }>;
 
-  return { games: rows.map((row) => publicGame(row, row.reviewed_at ?? null)) };
+  return { games: rows.map((row) => gameMeta(row, row.reviewed_at ?? null)) };
 });
 
 app.get("/api/games/:id", async (request, reply) => {
@@ -631,7 +1024,7 @@ app.get("/api/games/:id", async (request, reply) => {
     .all(params.id) as unknown as ProfileRow[];
 
   return {
-    game: publicGame(row, reviewedAtFor(params.id, pubkey)),
+    game: gameMeta(row, reviewedAtFor(params.id, pubkey)),
     moves: moves.map(publicMove),
     profiles: profiles.map(publicProfile),
   };
@@ -660,7 +1053,7 @@ app.post("/api/games/:id/over", async (request, reply) => {
   if (!pubkey) {
     return;
   }
-  if (!rateLimit(request, "game-over", 60)) {
+  if (!rateLimitPubkey(pubkey, "game-over", 60)) {
     return reply.code(429).send({ error: "too many game-over updates" });
   }
 
@@ -683,7 +1076,7 @@ app.post("/api/games/:id/over", async (request, reply) => {
   ensureGameUnreviewed(params.id, game.player_a);
   ensureGameUnreviewed(params.id, game.player_b);
 
-  return { game: publicGame(game, reviewedAtFor(params.id, pubkey)) };
+  return { game: gameMeta(game, reviewedAtFor(params.id, pubkey)) };
 });
 
 app.post("/api/games/:id/close", async (request, reply) => {
@@ -709,7 +1102,7 @@ app.post("/api/games/:id/close", async (request, reply) => {
   const reviewedAt = markGameReviewed(params.id, pubkey);
   ensureGameUnreviewed(params.id, opposingPlayer(row, pubkey));
 
-  return { game: publicGame(row, reviewedAt) };
+  return { game: gameMeta(row, reviewedAt) };
 });
 
 app.get("/api/games/:id/offers", async (request, reply) => {
@@ -755,7 +1148,7 @@ app.post("/api/games/:id/rematch", async (request, reply) => {
   if (!pubkey) {
     return;
   }
-  if (!rateLimit(request, "rematch", 60)) {
+  if (!rateLimitPubkey(pubkey, "rematch", 30, 60 * 60 * 1000)) {
     return reply.code(429).send({ error: "too many rematch updates" });
   }
 
@@ -838,7 +1231,12 @@ app.post("/api/games/:id/rematch", async (request, reply) => {
     const now = new Date().toISOString();
     db.prepare("UPDATE games SET closed_at = COALESCE(closed_at, ?) WHERE id = ?").run(now, params.id);
     const secondPlayer = body.firstPlayer === game.player_a ? game.player_b : game.player_a;
-    const { row: created } = await createOrReuseGame(body.firstPlayer, secondPlayer);
+    const { row: created } = await createOrReuseGame(
+      body.firstPlayer,
+      secondPlayer,
+      pubkey,
+      false,
+    );
     const inserted = db.prepare(
       `INSERT INTO rematch_requests (game_id, requested_by, first_player, status, new_game_id, created_at, updated_at)
        VALUES (?, ?, ?, 'requested', ?, ?, ?)
@@ -881,7 +1279,12 @@ app.post("/api/games/:id/rematch", async (request, reply) => {
     // Compatibility with a request created before the game was started eagerly.
     db.prepare("UPDATE games SET closed_at = COALESCE(closed_at, ?) WHERE id = ?").run(now, params.id);
     const secondPlayer = rematch.first_player === game.player_a ? game.player_b : game.player_a;
-    const { row: created } = await createOrReuseGame(rematch.first_player, secondPlayer);
+    const { row: created } = await createOrReuseGame(
+      rematch.first_player,
+      secondPlayer,
+      pubkey,
+      false,
+    );
     newGameId = created.id;
   }
   db.prepare(
@@ -902,7 +1305,7 @@ app.post("/api/games/:id/match", async (request, reply) => {
   if (!pubkey) {
     return;
   }
-  if (!rateLimit(request, "match", 60)) {
+  if (!rateLimitPubkey(pubkey, "match", 60)) {
     return reply.code(429).send({ error: "too many match updates" });
   }
 
@@ -997,7 +1400,7 @@ app.post("/api/restrictions", async (request, reply) => {
   if (!pubkey) {
     return;
   }
-  if (!rateLimit(request, "restriction", 60)) {
+  if (!rateLimitPubkey(pubkey, "restriction", 60)) {
     return reply.code(429).send({ error: "too many restriction updates" });
   }
 
@@ -1037,7 +1440,7 @@ app.post("/api/games/:id/profile", async (request, reply) => {
   if (!pubkey) {
     return;
   }
-  if (!rateLimit(request, "profile", 120)) {
+  if (!rateLimitPubkey(pubkey, "profile", 120)) {
     return reply.code(429).send({ error: "too many profile updates" });
   }
 
@@ -1104,7 +1507,7 @@ app.post("/api/games/:id/moves", async (request, reply) => {
   if (!pubkey) {
     return;
   }
-  if (!rateLimit(request, "move", 300)) {
+  if (!rateLimitPubkey(pubkey, "move", 300)) {
     return reply.code(429).send({ error: "too many moves" });
   }
 
@@ -1126,14 +1529,14 @@ app.post("/api/games/:id/moves", async (request, reply) => {
     return reply.code(403).send({ error: "not a participant" });
   }
   if (game.closed_at) {
-    return reply.code(409).send({ error: "game is closed", game: publicGame(game) });
+    return reply.code(409).send({ error: "game is closed", game: gameMeta(game) });
   }
 
   if (envelope.seq !== game.last_seq + 1) {
-    return reply.code(409).send({ error: "stale sequence", game: publicGame(game) });
+    return reply.code(409).send({ error: "stale sequence", game: gameMeta(game) });
   }
   if (envelope.prevHash !== game.last_hash) {
-    return reply.code(409).send({ error: "stale hash", game: publicGame(game) });
+    return reply.code(409).send({ error: "stale hash", game: gameMeta(game) });
   }
 
   const actorJwk = parsePubkey(envelope.actorPubkey);
@@ -1143,6 +1546,7 @@ app.post("/api/games/:id/moves", async (request, reply) => {
 
   const hash = await hashEnvelope(envelope);
   const now = new Date().toISOString();
+  let bothMoved = game.both_moved === 1;
 
   db.exec("BEGIN IMMEDIATE");
   try {
@@ -1169,10 +1573,22 @@ app.post("/api/games/:id/moves", async (request, reply) => {
       now,
     );
 
-    db.prepare("UPDATE games SET last_seq = ?, last_hash = ?, updated_at = ? WHERE id = ?").run(
+    // The first move by the other side makes the game two-sided. That event
+    // frees one outstanding invite slot for the creator, with no counter stored.
+    bothMoved =
+      game.both_moved === 1 ||
+      (game.last_actor !== null && game.last_actor !== envelope.actorPubkey);
+
+    db.prepare(
+      `UPDATE games
+       SET last_seq = ?, last_hash = ?, updated_at = ?, last_actor = ?, both_moved = ?
+       WHERE id = ?`,
+    ).run(
       envelope.seq,
       hash,
       now,
+      envelope.actorPubkey,
+      bothMoved ? 1 : 0,
       params.id,
     );
 
@@ -1210,7 +1626,16 @@ app.post("/api/games/:id/moves", async (request, reply) => {
 
   void notifyOtherParticipant(game, pubkey);
 
-  return { lastSeq: envelope.seq, lastHash: hash };
+  return {
+    lastSeq: envelope.seq,
+    lastHash: hash,
+    pairToken: mintPairToken(
+      pairTokenSecret,
+      game.player_a,
+      game.player_b,
+      PAIR_TOKEN_TTL,
+    ),
+  };
 });
 
 const webDist = resolve(process.env.WEB_DIST ?? "../../apps/web/dist");

@@ -142,4 +142,19 @@ describe("identity backup", () => {
     expect(parsed.contacts).toHaveLength(1);
     expect(parsed.games.map((item) => item.meta.id)).toEqual(["archived"]);
   });
+
+  it("carries the pair token through contacts and game metadata", () => {
+    const archived = game("archived", "active", "2026-02-01T00:00:00Z");
+    archived.meta.pairToken = "pair-token-value";
+
+    const payload = createBackupPayload(
+      IDENTITY,
+      [{ pubkey: "peer", name: "Bob", fingerprint: "FP-2", pairToken: "pair-token-value" }],
+      [archived],
+    );
+    const parsed = parseBackup(JSON.stringify(payload));
+
+    expect(parsed.contacts?.[0]?.pairToken).toBe("pair-token-value");
+    expect(parsed.games[0]?.meta.pairToken).toBe("pair-token-value");
+  });
 });

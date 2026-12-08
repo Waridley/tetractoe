@@ -16,6 +16,7 @@ The repository directory is named `quarto`, but the product name is **Tetractoe*
 - Rules overview and a randomly generated, scripted tutorial reachable from the main menu.
 - Accessible top-down board and optional lazy-loaded WebGL 3D view.
 - Client-held P-256 identity; signed auth; signed invite links.
+- Game-creation admission: a new pair needs a signed invite, invite acceptances are limited per player and replenish when the opponent moves, and a stateless pair token lets established contacts rematch without a fresh invite. New-game creation is priced in client CPU rather than relay storage.
 - End-to-end encrypted game state; the relay cannot read the board.
 - Contact book stored locally for rematches.
 - Active, review, and archived game lists cached locally so they survive reloads and relay outages; closed games are removed from the relay after a configurable retention window.
@@ -67,7 +68,7 @@ npm run typecheck
 npm run build
 ```
 
-The Playwright suite starts an isolated relay on port `3100` with its own database (`apps/server/data/e2e.db`), plus a dedicated web dev server, then tests the invite flow, asynchronous sync, a full game to a winning line, keyboard play, narrow-screen scaling, rematches, and WCAG checks with axe-core. Tests never touch the production database.
+The Playwright suite starts an isolated relay on port `3100` with its own database (`apps/server/data/e2e.db`), plus a dedicated web dev server, then tests the invite flow, asynchronous sync, a full game to a winning line, keyboard play, narrow-screen scaling, rematches, and WCAG checks with axe-core. The relay runs with low proof-of-work difficulty in tests so flows stay fast. Tests never touch the production database.
 
 ### Manual performance stress test
 
@@ -119,6 +120,14 @@ npm run perf:soak -- --levels 10,100,1000 --phase 30 --game-interval 300 --moves
 - `WEB_DIST` — built PWA directory, default `../../apps/web/dist`
 - `COOKIE_SECURE` — default `true` in production
 - `CLOSED_GAME_RETENTION_MS` — how long closed games remain on the relay before cleanup; default 30 days
+- `PENDING_GAME_RETENTION_MS` — how long a one-sided open game may sit before it is purged; default 14 days
+- `PAIR_TOKEN_TTL` — lifetime of freshly minted pair tokens; default 90 days
+- `PAIR_TOKEN_SECRET` — optional relay signing key for pair tokens; if omitted, one is generated and stored in SQLite
+- `INVITE_SLOTS` — outstanding invite-acceptance limit per player; default `3`
+- `POW_HEX_NEW_PAIR_COLD` / `POW_HEX_NEW_PAIR_ESTABLISHED` / `POW_HEX_STALE_PAIR` — leading-zero difficulty for new-game creation; defaults `5`, `3`, `3`
+- `POW_CHALLENGE_TTL` — how long a proof-of-work challenge stays valid; default 5 minutes
+- `MAX_PENDING_ONE_SIDED` / `MAX_OPEN_GAMES` — global open-game caps; defaults `10,000` and `50,000`
+- `DB_MAX_PAGES` — hard SQLite page ceiling; default `100,000` pages (about 400 MB)
 - `NODE_ENV` — set to `production` for CSP and secure cookies
 - `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` — optional Web Push keys; if omitted, the relay generates and stores them in SQLite on first start
 - `VAPID_SUBJECT` — contact URI used in VAPID headers; defaults to `mailto:tetractoe@example.com`
@@ -180,11 +189,13 @@ For players outside the tailnet, use `tailscale funnel` or a public reverse prox
 ## Data and privacy
 
 - SQLite database: `apps/server/data/tetractoe.db`
-- Stored game data: encrypted move envelopes, game salt, hashes, participant public keys, sequence numbers, timestamps, and a closed-at marker.
+- Stored game data: encrypted move envelopes, game salt, hashes, participant public keys, sequence numbers, timestamps, a closed-at marker, and admission metadata (who created a game, whether both sides have moved, and whether an invite slot was charged).
+- No identity registry is stored. Established status and outstanding invite counts are derived from game metadata.
 - No plaintext board, pieces, turn, winner, or forfeiting player is stored.
 - Push subscriptions are stored as a browser endpoint, its encryption keys, and the owning participant public key.
 - Notification payloads contain only a generic title/body and a game ID; board state and names are never sent. Each device substitutes the opponent display name it has already decrypted and cached locally.
 - Sessions are stored in SQLite so they survive relay restarts.
+- The relay stores its VAPID keys and one pair-token signing secret as configuration, not player data. Rotating the pair-token secret invalidates existing tokens; clients then fall back to retained game history or a fresh invite.
 - Transport is HTTPS via Tailscale Serve in production.
 - An attacker with the database sees ciphertext and metadata only.
 - A downloaded identity backup file contains the private key, contacts, and any archived games cached only on that device. Treat it as a secret recovery file.

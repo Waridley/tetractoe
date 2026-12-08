@@ -18,7 +18,7 @@ export default defineConfig({
   },
   webServer: [
     {
-      command: `PORT=${relayPort} DB_PATH="${databasePath}" npm --workspace apps/server run dev`,
+      command: `PORT=${relayPort} DB_PATH="${databasePath}" POW_HEX_NEW_PAIR_COLD=1 POW_HEX_NEW_PAIR_ESTABLISHED=1 POW_HEX_STALE_PAIR=1 npm --workspace apps/server run dev`,
       url: `${relayUrl}/api/health`,
       reuseExistingServer: false,
       timeout: 120_000,

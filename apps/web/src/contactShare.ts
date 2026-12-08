@@ -44,6 +44,8 @@ export interface ContactSharePayload {
   contact: ContactShareSummary;
   games: CachedGame[];
   stats: GameStatsRecord[];
+  /** Proof of the pair relationship, so a restored device can play without a new invite. */
+  pairToken?: string;
 }
 
 export interface ReadContactShare {
@@ -316,6 +318,7 @@ async function parseContactSharePayload(value: unknown): Promise<ContactSharePay
     contact,
     games,
     stats,
+    ...(isNonEmptyString(value.pairToken) ? { pairToken: value.pairToken } : {}),
   };
 }
 
@@ -391,6 +394,7 @@ export async function buildContactSharePayload(
     },
     games: exportedGames,
     stats: exportedStats,
+    ...(contact.pairToken ? { pairToken: contact.pairToken } : {}),
   };
 }
 
@@ -584,6 +588,7 @@ export async function applyContactShare(
               ...item,
               name: payload.sender.displayName,
               fingerprint: payload.sender.fingerprint,
+              pairToken: payload.pairToken ?? item.pairToken ?? null,
             }
           : item,
       )
@@ -593,6 +598,7 @@ export async function applyContactShare(
           pubkey: payload.sender.publicKeyId,
           name: payload.sender.displayName,
           fingerprint: payload.sender.fingerprint,
+          ...(payload.pairToken ? { pairToken: payload.pairToken } : {}),
         },
       ];
   await saveContacts(nextContacts);

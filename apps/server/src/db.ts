@@ -11,11 +11,6 @@ db.exec(`
   PRAGMA journal_mode = WAL;
   PRAGMA foreign_keys = ON;
 
-  CREATE TABLE IF NOT EXISTS identities (
-    pubkey TEXT PRIMARY KEY,
-    created_at TEXT NOT NULL
-  );
-
   CREATE TABLE IF NOT EXISTS sessions (
     token TEXT PRIMARY KEY,
     pubkey TEXT NOT NULL,
@@ -104,6 +99,11 @@ db.exec(`
     private_key TEXT NOT NULL
   );
 
+  CREATE TABLE IF NOT EXISTS relay_secrets (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    pair_token_secret TEXT NOT NULL
+  );
+
   CREATE TABLE IF NOT EXISTS push_subscriptions (
     endpoint TEXT PRIMARY KEY,
     pubkey TEXT NOT NULL,
@@ -120,6 +120,14 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS match_restrictions_blocked_idx ON match_restrictions(blocked);
 `);
 
+// A hard physical ceiling keeps a compromised or unusually busy relay from
+// filling the host disk. SQLite fails the write instead of growing forever.
+const configuredMaxPages = Number(process.env.DB_MAX_PAGES);
+const maxPages = Number.isFinite(configuredMaxPages) && configuredMaxPages > 0
+  ? Math.floor(configuredMaxPages)
+  : 100_000;
+db.exec(`PRAGMA max_page_count = ${maxPages}`);
+
 export interface GameRow {
   id: string;
   player_a: string;
@@ -131,6 +139,10 @@ export interface GameRow {
   last_seq: number;
   last_hash: string;
   closed_at: string | null;
+  last_actor: string | null;
+  both_moved: number;
+  created_by: string | null;
+  invite_charged: number;
 }
 
 export interface MoveRow {
@@ -197,9 +209,59 @@ export interface PushSubscriptionRow {
 }
 
 const gameColumns = db.prepare("PRAGMA table_info(games)").all() as unknown as Array<{ name: string }>;
-if (!gameColumns.some((column) => column.name === "closed_at")) {
+const hasColumn = (name: string) => gameColumns.some((column) => column.name === name);
+
+if (!hasColumn("closed_at")) {
   db.exec("ALTER TABLE games ADD COLUMN closed_at TEXT");
 }
+if (!hasColumn("last_actor")) {
+  db.exec("ALTER TABLE games ADD COLUMN last_actor TEXT");
+}
+if (!hasColumn("both_moved")) {
+  db.exec("ALTER TABLE games ADD COLUMN both_moved INTEGER NOT NULL DEFAULT 0");
+}
+if (!hasColumn("created_by")) {
+  db.exec("ALTER TABLE games ADD COLUMN created_by TEXT");
+}
+if (!hasColumn("invite_charged")) {
+  db.exec("ALTER TABLE games ADD COLUMN invite_charged INTEGER NOT NULL DEFAULT 0");
+}
+
+// The permanent identity registry is gone. Everything the relay needs about a
+// player (established status, outstanding invites) is derived from games.
+db.exec("DROP TABLE IF EXISTS identities");
+
+// Backfill derived game metadata from the retained move snapshots. Moves older
+// than the newest two per game are already pruned, so this is reliable for
+// normal alternating play and can only miss pathological same-actor histories.
+db.exec(`
+  UPDATE games SET both_moved = 1
+  WHERE id IN (
+    SELECT game_id FROM moves GROUP BY game_id HAVING COUNT(DISTINCT actor_pubkey) >= 2
+  );
+
+  UPDATE games SET last_actor = (
+    SELECT actor_pubkey FROM moves m
+    WHERE m.game_id = games.id
+    ORDER BY seq DESC
+    LIMIT 1
+  ) WHERE last_actor IS NULL;
+
+  UPDATE games SET created_by = (
+    SELECT requested_by FROM match_requests mr WHERE mr.game_id = games.id
+  ) WHERE created_by IS NULL;
+
+  UPDATE games SET created_by = (
+    SELECT requested_by FROM rematch_requests rr WHERE rr.new_game_id = games.id
+  ) WHERE created_by IS NULL;
+
+  CREATE INDEX IF NOT EXISTS games_created_pending_idx ON games(created_by)
+    WHERE invite_charged = 1 AND both_moved = 0 AND closed_at IS NULL;
+  CREATE INDEX IF NOT EXISTS games_established_a_idx ON games(player_a)
+    WHERE both_moved = 1;
+  CREATE INDEX IF NOT EXISTS games_established_b_idx ON games(player_b)
+    WHERE both_moved = 1;
+`);
 
 // Older data may contain duplicate open games for the same pair. Keep the most
 // recently updated one open and archive the rest.
@@ -229,7 +291,11 @@ db.exec(`
   SELECT id, player_b, closed_at FROM games WHERE closed_at IS NOT NULL;
 `);
 
-export function publicGame(row: GameRow, reviewedAt: string | null = null) {
+export function publicGame(
+  row: GameRow,
+  reviewedAt: string | null = null,
+  pairToken: string | null = null,
+) {
   return {
     id: row.id,
     playerA: row.player_a,
@@ -242,6 +308,7 @@ export function publicGame(row: GameRow, reviewedAt: string | null = null) {
     lastHash: row.last_hash,
     closedAt: row.closed_at ?? null,
     reviewedAt,
+    pairToken,
   };
 }
 

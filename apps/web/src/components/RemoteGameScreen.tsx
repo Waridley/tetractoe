@@ -471,7 +471,13 @@ export function RemoteGameScreen({
       const next = applyMove(state, { place, handoff });
       const previousHash = latestEnvelope ? await hashEnvelope(latestEnvelope) : game.genesisHash;
       const envelope = await createMoveEnvelope(game, next, identity, peerPubkey, previousHash);
-      await postMove(game.id, envelope);
+      const result = await postMove(game.id, envelope);
+      const updatedGame: GameMeta = result.pairToken
+        ? { ...game, pairToken: result.pairToken }
+        : game;
+      if (updatedGame !== game) {
+        setGame(updatedGame);
+      }
 
       const notice =
         next.status === "active"
@@ -497,7 +503,7 @@ export function RemoteGameScreen({
         historyRef.current = null;
       }
       await persistGame(
-        game,
+        updatedGame,
         next,
         peerPubkey,
         peerDisplayName,
@@ -508,12 +514,12 @@ export function RemoteGameScreen({
       try {
         await recordGames(identity.publicKeyId, [
           {
-            gameId: game.id,
+            gameId: updatedGame.id,
             peer: peerPubkey,
-            myIndex: playerIndexFor(game, identity.publicKeyId),
+            myIndex: playerIndexFor(updatedGame, identity.publicKeyId),
             state: next,
             history: historyRef.current ?? undefined,
-            savedAt: game.updatedAt,
+            savedAt: updatedGame.updatedAt,
           },
         ]);
       } catch {
@@ -556,7 +562,13 @@ export function RemoteGameScreen({
       const next = applyMove(state, { place: null, handoff: null, forfeitBy: myIndex });
       const previousHash = latestEnvelope ? await hashEnvelope(latestEnvelope) : game.genesisHash;
       const envelope = await createMoveEnvelope(game, next, identity, peerPubkey, previousHash);
-      await postMove(game.id, envelope);
+      const result = await postMove(game.id, envelope);
+      const updatedGame: GameMeta = result.pairToken
+        ? { ...game, pairToken: result.pairToken }
+        : game;
+      if (updatedGame !== game) {
+        setGame(updatedGame);
+      }
 
       const notice = "You forfeited. Press Done to confirm the result or Rematch to start a new game.";
 
@@ -575,7 +587,7 @@ export function RemoteGameScreen({
         historyRef.current = null;
       }
       await persistGame(
-        game,
+        updatedGame,
         next,
         peerPubkey,
         peerDisplayName,
@@ -586,19 +598,19 @@ export function RemoteGameScreen({
       try {
         await recordGames(identity.publicKeyId, [
           {
-            gameId: game.id,
+            gameId: updatedGame.id,
             peer: peerPubkey,
-            myIndex: playerIndexFor(game, identity.publicKeyId),
+            myIndex: playerIndexFor(updatedGame, identity.publicKeyId),
             state: next,
             history: historyRef.current ?? undefined,
-            savedAt: game.updatedAt,
+            savedAt: updatedGame.updatedAt,
           },
         ]);
       } catch {
         // Statistics are a local convenience; the forfeit remains committed.
       }
 
-      void publishProfile(game, identity, peerPubkey).catch(() => {});
+      void publishProfile(updatedGame, identity, peerPubkey).catch(() => {});
     } catch (caught) {
       if (caught instanceof ApiError && caught.status === 409) {
         setMessage("Another move arrived first. Refreshing the game.");

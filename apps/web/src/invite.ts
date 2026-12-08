@@ -24,13 +24,18 @@ const INVITE_TTL = 1000 * 60 * 60 * 24 * 7;
 
 export async function createInvite(identity: StoredIdentity): Promise<Invite> {
   const exp = Date.now() + INVITE_TTL;
-  const payload = {
+  // The signature covers only the public key and expiry. The display name rides
+  // unsigned in the link for presentation; the relay never receives it.
+  const sig = await signText(
+    identity.privateJwk,
+    canonicalJson({ pk: identity.publicKeyId, exp }),
+  );
+  return {
     pk: identity.publicKeyId,
     name: identity.displayName,
     exp,
+    sig,
   };
-  const sig = await signText(identity.privateJwk, canonicalJson(payload));
-  return { ...payload, sig };
 }
 
 export async function verifyInvite(invite: Invite): Promise<VerifiedInvite> {
@@ -38,19 +43,23 @@ export async function verifyInvite(invite: Invite): Promise<VerifiedInvite> {
     throw new Error("This invite link has expired.");
   }
 
-  const payload = {
-    pk: invite.pk,
-    name: invite.name,
-    exp: invite.exp,
-  };
-
-  const publicJwk = JSON.parse(invite.pk) as JsonWebKey;
-  if (!(await verifyText(publicJwk, canonicalJson(payload), invite.sig))) {
+  let publicJwk: JsonWebKey;
+  try {
+    publicJwk = JSON.parse(invite.pk) as JsonWebKey;
+  } catch {
+    throw new Error("This invite link is not valid.");
+  }
+  if (!(await verifyText(publicJwk, canonicalJson({ pk: invite.pk, exp: invite.exp }), invite.sig))) {
     throw new Error("This invite link has an invalid signature.");
   }
 
   const fingerprint = await fingerprintFromJwk(publicJwk);
   return { pk: invite.pk, name: invite.name, exp: invite.exp, fingerprint };
+}
+
+/** The signed part of an invite, forwarded to the relay for acceptance. */
+export function inviteProof(invite: Invite): { pk: string; exp: number; sig: string } {
+  return { pk: invite.pk, exp: invite.exp, sig: invite.sig };
 }
 
 export function inviteUrl(invite: Invite): string {

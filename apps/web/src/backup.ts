@@ -216,6 +216,7 @@ export function parseGameMeta(value: unknown): GameMeta | null {
     lastSeq: value.lastSeq,
     lastHash: value.lastHash,
     closedAt: value.closedAt ?? null,
+    pairToken: isNonEmptyString(value.pairToken) ? value.pairToken : null,
   };
 }
 
@@ -231,6 +232,7 @@ function parseContact(value: unknown): Contact | null {
     pubkey: value.pubkey,
     name: value.name.trim(),
     fingerprint: isNonEmptyString(value.fingerprint) ? value.fingerprint : "",
+    ...(isNonEmptyString(value.pairToken) ? { pairToken: value.pairToken } : {}),
   };
 }
 

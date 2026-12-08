@@ -193,4 +193,34 @@ describe("contact sharing", () => {
     expect(read.payload.stats).toHaveLength(1);
     expect(read.payload.stats[0]?.savedAt).toBe("2026-05-06T12:00:00.000Z");
   });
+
+  it("carries the pair token inside the encrypted history", async () => {
+    const { alice, bob, aliceIdentity, bobIdentity, bobContact } = await identities();
+    const contactWithToken: Contact = { ...bobContact, pairToken: "pair-token-value" };
+    const meta = gameMeta("game-1", alice.publicKeyId, bob.publicKeyId);
+    const cachedGame: CachedGame = {
+      meta,
+      state: createInitialState(0),
+      myIndex: 0,
+      peer: bob.publicKeyId,
+      peerName: "Bob",
+      fingerprint: bob.fingerprint,
+      resultAcknowledgedAt: null,
+    };
+
+    const payload = await buildContactSharePayload(
+      aliceIdentity,
+      contactWithToken,
+      [cachedGame],
+      { owner: alice.publicKeyId, games: {}, savedAt: "2026-01-01T00:00:00Z" },
+    );
+    expect(payload.pairToken).toBe("pair-token-value");
+
+    const envelope = await createContactShareEnvelope(aliceIdentity, contactWithToken, payload);
+    expect(JSON.stringify(envelope)).not.toContain("pair-token-value");
+
+    const read = await readContactShareFile(JSON.stringify(envelope), bobIdentity);
+    expect(read.encrypted).toBe(true);
+    expect(read.payload.pairToken).toBe("pair-token-value");
+  });
 });

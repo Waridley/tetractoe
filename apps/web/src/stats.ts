@@ -411,6 +411,12 @@ export function applyStatsInputs(store: StatsStore, inputs: GameStatsInput[]): b
           players: statsFromHistory(input.history as GameState[]),
         };
         changed = true;
+      } else if (savedAt > existing.savedAt) {
+        // Keep the network-validated write time current without recomputing an
+        // exact record. This lets later history imports compare freshness
+        // correctly even when the local record predates the latest activity.
+        store.games[input.gameId] = { ...existing, savedAt };
+        changed = true;
       }
       continue;
     }

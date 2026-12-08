@@ -10,7 +10,13 @@ import {
   matchBlockedMessage,
   type GameMeta,
 } from "./api";
-import { parseInviteFromLocation, verifyInvite, type Invite, type VerifiedInvite } from "./invite";
+import {
+  inviteProof,
+  parseInviteFromLocation,
+  verifyInvite,
+  type Invite,
+  type VerifiedInvite,
+} from "./invite";
 import {
   clearLegacyDeletedGames,
   loadCachedGame,
@@ -761,7 +767,16 @@ export default function App() {
       setBusy(true);
       setActionError(null);
       try {
-        const game = await createGame(contact.pubkey);
+        let pairToken = contact.pairToken ?? null;
+        if (!pairToken) {
+          const cached = await loadCachedGames(identity.publicKeyId);
+          pairToken =
+            cached
+              .filter((game) => game.peer === contact.pubkey && game.meta.pairToken)
+              .sort((a, b) => b.meta.updatedAt.localeCompare(a.meta.updatedAt))[0]
+              ?.meta.pairToken ?? null;
+        }
+        const game = await createGame(contact.pubkey, { pairToken });
         try {
           await publishGameProfile(game, identity, contact.pubkey);
         } catch {
@@ -1003,7 +1018,9 @@ export default function App() {
     setBusy(true);
     setJoinError(null);
     try {
-      const game = await createGame(screen.invite.pk);
+      const game = await createGame(screen.invite.pk, {
+        inviteProof: inviteProof(screen.raw),
+      });
       try {
         await publishGameProfile(game, identity, screen.invite.pk);
       } catch {
@@ -1013,6 +1030,7 @@ export default function App() {
         pubkey: screen.invite.pk,
         name: screen.invite.name,
         fingerprint: screen.invite.fingerprint,
+        ...(game.pairToken ? { pairToken: game.pairToken } : {}),
       };
       await updateContacts([...contacts.filter((item) => item.pubkey !== contact.pubkey), contact]);
       try {

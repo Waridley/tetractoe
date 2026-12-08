@@ -223,6 +223,22 @@ export function HomeScreen({
         .map((meta) => meta.id);
       const attemptedIds = new Set(loadableMetas.map((meta) => meta.id));
       const serverIds = new Set(metas.map((game) => game.id));
+
+      // A closed cached game is not reloaded, but its offers can still change.
+      // Refresh them so rematch requests and declines stay visible in the log.
+      const cachedOfferIds = metas
+        .filter((meta) => meta.closedAt !== null && !summaryIds.has(meta.id))
+        .map((meta) => meta.id);
+      const cachedOfferResults = await Promise.all(
+        cachedOfferIds.map(async (id) => {
+          try {
+            return { id, offers: await getGameOffers(id) };
+          } catch {
+            return null;
+          }
+        }),
+      );
+
       const merged: LoadedGame[] = [...summaries];
       for (const cached of gamesRef.current) {
         if (summaryIds.has(cached.meta.id)) {
@@ -284,6 +300,11 @@ export function HomeScreen({
           nextOffers[game.meta.id] = game.offers;
         }
       }
+      for (const entry of cachedOfferResults) {
+        if (entry) {
+          nextOffers[entry.id] = entry.offers;
+        }
+      }
       setOffers(nextOffers);
       setLoading(false);
 
@@ -334,16 +355,33 @@ export function HomeScreen({
         if (removedContactPubkeysRef.current.has(peer)) {
           continue;
         }
+
+        // The newest game metadata carries the pair's current server-signed
+        // token. Store it so contact play does not need a fresh invite.
+        const peerToken =
+          merged
+            .filter((game) => game.peer === peer && game.meta.pairToken)
+            .sort((a, b) => b.meta.updatedAt.localeCompare(a.meta.updatedAt))[0]
+            ?.meta.pairToken ?? null;
+
         const index = updatedContacts.findIndex((contact) => contact.pubkey === peer);
         if (index === -1) {
           updatedContacts.push({
             pubkey: peer,
             name,
             fingerprint: peerFingerprints.get(peer) ?? "",
+            ...(peerToken ? { pairToken: peerToken } : {}),
           });
           contactsChanged = true;
-        } else if (updatedContacts[index].name !== name) {
-          updatedContacts[index] = { ...updatedContacts[index], name };
+        } else if (
+          updatedContacts[index].name !== name ||
+          (peerToken && updatedContacts[index].pairToken !== peerToken)
+        ) {
+          updatedContacts[index] = {
+            ...updatedContacts[index],
+            name,
+            ...(peerToken ? { pairToken: peerToken } : {}),
+          };
           contactsChanged = true;
         }
       }

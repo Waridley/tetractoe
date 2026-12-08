@@ -1,4 +1,5 @@
 import { signText, type MoveEnvelope } from "@tetractoe/crypto";
+import { solvePow } from "./pow";
 
 export interface GameMeta {
   id: string;
@@ -12,6 +13,21 @@ export interface GameMeta {
   lastHash: string;
   closedAt: string | null;
   reviewedAt?: string | null;
+  /** Server-signed proof of this pair; valid forever, refreshed on every sync. */
+  pairToken?: string | null;
+}
+
+export interface InviteProof {
+  pk: string;
+  exp: number;
+  sig: string;
+}
+
+export interface CreateGameOptions {
+  firstPlayer?: string;
+  pairToken?: string | null;
+  inviteProof?: InviteProof;
+  signal?: AbortSignal;
 }
 
 export interface ProfileEnvelope {
@@ -170,12 +186,52 @@ export async function markGameReviewed(id: string): Promise<string> {
   return data.reviewedAt;
 }
 
-export async function createGame(peerPubkey: string, firstPlayer?: string): Promise<GameMeta> {
-  const data = await request<{ game: GameMeta }>("/api/games", {
-    method: "POST",
-    body: JSON.stringify(firstPlayer ? { peerPubkey, firstPlayer } : { peerPubkey }),
-  });
-  return data.game;
+export async function createGame(
+  peerPubkey: string,
+  options: CreateGameOptions = {},
+): Promise<GameMeta> {
+  const payload: Record<string, unknown> = { peerPubkey };
+  if (options.firstPlayer) {
+    payload.firstPlayer = options.firstPlayer;
+  }
+  if (options.pairToken) {
+    payload.pairToken = options.pairToken;
+  }
+  if (options.inviteProof) {
+    payload.invite = options.inviteProof;
+  }
+
+  try {
+    const data = await request<{ game: GameMeta }>("/api/games", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      signal: options.signal,
+    });
+    return data.game;
+  } catch (caught) {
+    // The relay answers 428 when the game needs preparation, and hands back the
+    // challenge parameters. Solve them in a worker and retry once.
+    if (caught instanceof ApiError && caught.status === 428) {
+      const body = caught.body as { challenge?: unknown; difficulty?: unknown } | null;
+      if (
+        body &&
+        typeof body.challenge === "string" &&
+        typeof body.difficulty === "number"
+      ) {
+        const nonce = await solvePow(body.challenge, body.difficulty, {
+          signal: options.signal,
+        });
+        payload.pow = { challenge: body.challenge, nonce };
+        const data = await request<{ game: GameMeta }>("/api/games", {
+          method: "POST",
+          body: JSON.stringify(payload),
+          signal: options.signal,
+        });
+        return data.game;
+      }
+    }
+    throw caught;
+  }
 }
 
 export async function getGameOffers(gameId: string): Promise<GameOffers> {
@@ -265,11 +321,17 @@ export async function closeGame(id: string): Promise<GameMeta> {
   return data.game;
 }
 
-export async function postMove(gameId: string, envelope: MoveEnvelope): Promise<{ lastSeq: number; lastHash: string }> {
-  return request<{ lastSeq: number; lastHash: string }>(`/api/games/${encodeURIComponent(gameId)}/moves`, {
-    method: "POST",
-    body: JSON.stringify(envelope),
-  });
+export async function postMove(
+  gameId: string,
+  envelope: MoveEnvelope,
+): Promise<{ lastSeq: number; lastHash: string; pairToken?: string | null }> {
+  return request<{ lastSeq: number; lastHash: string; pairToken?: string | null }>(
+    `/api/games/${encodeURIComponent(gameId)}/moves`,
+    {
+      method: "POST",
+      body: JSON.stringify(envelope),
+    },
+  );
 }
 
 export async function postProfile(gameId: string, profile: ProfileEnvelope): Promise<ProfileEnvelope> {
