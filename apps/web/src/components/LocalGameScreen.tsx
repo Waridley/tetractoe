@@ -14,6 +14,7 @@ import type { Theme, ViewMode } from "../types";
 
 interface LocalGameScreenProps {
   viewMode: ViewMode;
+  onViewModeChange: (viewMode: ViewMode) => void;
   theme: Theme;
   showLabels: boolean;
   onBack: () => void;
@@ -51,7 +52,13 @@ function localStatus(state: GameState, pendingPlacement: number | null, selected
   return `Player ${player}'s turn. Piece placed at ${squareName(pendingPlacement)}; you can move it to another empty square. Select a piece, then press the ↑Send button to send it to Player ${opponent}.`;
 }
 
-export function LocalGameScreen({ viewMode, theme, showLabels, onBack }: LocalGameScreenProps) {
+export function LocalGameScreen({
+  viewMode,
+  onViewModeChange,
+  theme,
+  showLabels,
+  onBack,
+}: LocalGameScreenProps) {
   const [state, setState] = useState<GameState>(() => createInitialState());
   const [pendingPlacement, setPendingPlacement] = useState<number | null>(null);
   const [selectedPiece, setSelectedPiece] = useState<number | null>(null);
@@ -141,6 +148,7 @@ export function LocalGameScreen({ viewMode, theme, showLabels, onBack }: LocalGa
         title="Offline Game"
         state={state}
         viewMode={viewMode}
+        onViewModeChange={onViewModeChange}
         theme={theme}
         showLabels={showLabels}
         statusText={localStatus(state, pendingPlacement, selectedPiece)}

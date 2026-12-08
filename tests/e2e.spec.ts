@@ -175,7 +175,7 @@ test("home loads and scaling works", async ({ page }) => {
 
   await expect(page.locator("html")).toHaveAttribute("data-theme", "sanctuary");
 
-  await page.locator("summary").filter({ hasText: "Settings" }).click();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
   await expect(page.locator("#theme")).toHaveValue("sanctuary");
   expect(await page.locator("#theme option").allTextContents()).toEqual([
     "Sanctuary",
@@ -216,7 +216,7 @@ test("legacy contrast setting migrates to the dark high-contrast theme", async (
   await openPage(page, "/");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "contrast-dark");
 
-  await page.locator("summary").filter({ hasText: "Settings" }).click();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
   await expect(page.locator("#theme")).toHaveValue("contrast-dark");
 });
 
@@ -544,26 +544,30 @@ test("tutorial action ring uses a bright color for each theme", async ({ page })
   expect(animation.duration).toContain("1.5s");
   expect(animation.iterations).toContain("infinite");
 
-  await page.locator("summary").filter({ hasText: "Settings" }).click();
-  await page.locator("#theme").selectOption("dark");
-  await expect.poll(ringColor).toBe("rgb(0, 255, 0)");
-  await expect.poll(tooltipColor).toBe("rgb(0, 255, 0)");
-  await expect.poll(pieceTooltipColor).toBe("rgb(0, 255, 0)");
+  const tutorialThemes = [
+    ["dark", "rgb(0, 255, 0)"],
+    ["sanctuary", "rgb(255, 235, 59)"],
+    ["contrast-dark", "rgb(255, 0, 255)"],
+    ["contrast-light", "rgb(179, 0, 179)"],
+  ] as const;
 
-  await page.locator("#theme").selectOption("sanctuary");
-  await expect.poll(ringColor).toBe("rgb(255, 235, 59)");
-  await expect.poll(tooltipColor).toBe("rgb(255, 235, 59)");
-  await expect.poll(pieceTooltipColor).toBe("rgb(255, 235, 59)");
+  for (const [theme, color] of tutorialThemes) {
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await page.locator("#theme").selectOption(theme);
+    await page.getByRole("button", { name: "Back", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Scripted Tutorial" })).toBeVisible();
+    await page.getByRole("button", { name: "Start", exact: true }).click();
 
-  await page.locator("#theme").selectOption("contrast-dark");
-  await expect.poll(ringColor).toBe("rgb(255, 0, 255)");
-  await expect.poll(tooltipColor).toBe("rgb(255, 0, 255)");
-  await expect.poll(pieceTooltipColor).toBe("rgb(255, 0, 255)");
-
-  await page.locator("#theme").selectOption("contrast-light");
-  await expect.poll(ringColor).toBe("rgb(179, 0, 179)");
-  await expect.poll(tooltipColor).toBe("rgb(179, 0, 179)");
-  await expect.poll(pieceTooltipColor).toBe("rgb(179, 0, 179)");
+    const themeTarget = page.locator(".cell.tutorial-target").first();
+    await expect(themeTarget).toBeVisible();
+    await expect
+      .poll(() =>
+        themeTarget.evaluate((element) => getComputedStyle(element, "::after").borderTopColor),
+      )
+      .toBe(color);
+    await expect.poll(tooltipColor).toBe(color);
+    await expect.poll(pieceTooltipColor).toBe(color);
+  }
 });
 
 test("active game cards stand out from the status box in every theme", async ({
@@ -604,8 +608,6 @@ test("active game cards stand out from the status box in every theme", async ({
   await expect(pageA.getByRole("heading", { name: "Game Log" })).toBeVisible();
   await expect(pageA.locator(".game-log summary")).toContainText("0 completed games");
 
-  await pageA.locator("summary").filter({ hasText: "Settings" }).click();
-
   const readColors = async () => {
     const card = await activeCard.evaluate((element) => {
       const style = getComputedStyle(element);
@@ -629,8 +631,13 @@ test("active game cards stand out from the status box in every theme", async ({
   const seenFills = new Set<string>();
 
   for (const theme of themes) {
+    await pageA.getByRole("button", { name: "Settings", exact: true }).click();
     await pageA.locator("#theme").selectOption(theme);
     await expect(pageA.locator("html")).toHaveAttribute("data-theme", theme);
+    await pageA.getByRole("button", { name: "Back", exact: true }).click();
+    await expect(pageA.getByRole("heading", { name: "Active Games" })).toBeVisible();
+    await expect(activeCard).toBeVisible();
+    await expect(statusBox).toBeVisible();
 
     const { card, status } = await readColors();
     expect(card.border).not.toBe(status.border);
@@ -647,7 +654,7 @@ test("active game cards stand out from the status box in every theme", async ({
 
 test("interface scale dialog stays fixed while the page rescales", async ({ page }) => {
   await openPage(page, "/");
-  await page.locator("summary").filter({ hasText: "Settings" }).click();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
   const dialog = await openScaleDialog(page);
 
   const slider = page.locator("#ui-scale");
@@ -681,7 +688,7 @@ test("interface scale dialog stays fixed while the page rescales", async ({ page
 
 test("interface scale accepts a typed percentage", async ({ page }) => {
   await openPage(page, "/");
-  await page.locator("summary").filter({ hasText: "Settings" }).click();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
   await openScaleDialog(page);
 
   const valueInput = page.locator("#ui-scale-value");
@@ -710,7 +717,7 @@ test("interface scale accepts a typed percentage", async ({ page }) => {
 
 test("interface scale dialog marks the 100% anchor", async ({ page }) => {
   await openPage(page, "/");
-  await page.locator("summary").filter({ hasText: "Settings" }).click();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
   await openScaleDialog(page);
 
   const slider = page.locator("#ui-scale");
@@ -742,7 +749,7 @@ test("stored interface scale is clamped to the supported range", async ({ browse
 
   const page = await context.newPage();
   await openPage(page, "/");
-  await page.locator("summary").filter({ hasText: "Settings" }).click();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
   await expect(page.locator(".setting-row > span").filter({ hasText: "Interface scale: 25%" })).toBeVisible();
   await openScaleDialog(page);
   await expect(page.locator("#ui-scale")).toHaveValue("0.25");
@@ -821,7 +828,6 @@ test("3D renderer loads only after switching to 3D view", async ({ page }) => {
     await route.continue();
   });
 
-  await page.locator("summary").filter({ hasText: "Settings" }).click();
   await page.getByLabel("3D view").check();
   await expect(page.locator(".board-skeleton")).toBeVisible();
   expect((await boardWrap.boundingBox())?.height).toBe(boardWrapBefore?.height);
@@ -842,7 +848,6 @@ test("3D board renders solid and hollow tetrahedra and spheres without errors", 
   await openPage(page, "/");
   await page.getByRole("button", { name: "Play", exact: true }).click();
 
-  await page.locator("summary").filter({ hasText: "Settings" }).click();
   await page.getByLabel("3D view").check();
   await expect(page.locator(".board-3d canvas")).toBeVisible();
 
@@ -883,7 +888,6 @@ test("3D board rotates, pans and zooms without placing on drag", async ({ page }
   await page.getByRole("button", { name: "Play", exact: true }).click();
   await selectAndHand(page, "Light Big Round Hollow");
 
-  await page.locator("summary").filter({ hasText: "Settings" }).click();
   await page.getByLabel("3D view").check();
   await expect(page.locator(".board-3d canvas")).toBeVisible();
 
@@ -965,7 +969,6 @@ test("3D board rotates, pans and zooms without placing on drag", async ({ page }
 test("3D board supports touch rotate, two-finger pan and pinch zoom", async ({ page }) => {
   await openPage(page, "/");
   await page.getByRole("button", { name: "Play", exact: true }).click();
-  await page.locator("summary").filter({ hasText: "Settings" }).click();
   await page.getByLabel("3D view").check();
   await expect(page.locator(".board-3d canvas")).toBeVisible();
 
@@ -1095,16 +1098,16 @@ test("3D camera reset stays inside the viewport at high interface scale", async 
   await page.setViewportSize({ width: 390, height: 844 });
   await openPage(page, "/");
 
-  await page.locator("summary").filter({ hasText: "Settings" }).click();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
   await openScaleDialog(page);
   await page.locator("#ui-scale").fill("3");
   await page.getByRole("button", { name: "Done" }).click();
-  await page.locator("summary").filter({ hasText: "Settings" }).click();
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Active Games" })).toBeVisible();
 
   await page.getByRole("button", { name: "Play", exact: true }).click();
   await selectAndHand(page, "Light Big Round Hollow");
 
-  await page.locator("summary").filter({ hasText: "Settings" }).click();
   await page.getByLabel("3D view").check();
   await expect(page.locator(".board-3d canvas")).toBeVisible();
 
@@ -1479,7 +1482,6 @@ test("onboarding accessibility options apply live and persist", async ({ browser
   await page.getByRole("button", { name: "Done" }).click();
   await page.locator("#theme").selectOption("contrast-dark");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "contrast-dark");
-  await page.getByLabel("3D view").check();
   await page.getByLabel("Show piece attribute text on the board").check();
 
   expect(await runAxe(page)).toEqual([]);
@@ -1499,10 +1501,9 @@ test("onboarding accessibility options apply live and persist", async ({ browser
   await expect(page.getByRole("heading", { name: "Active Games" })).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "contrast-dark");
 
-  await page.locator("summary").filter({ hasText: "Settings" }).click();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
   await expect(page.locator(".setting-row > span").filter({ hasText: "Interface scale: 300%" })).toBeVisible();
   await expect(page.locator("#theme")).toHaveValue("contrast-dark");
-  await expect(page.locator("#view-mode")).toBeChecked();
   await expect(page.getByLabel("Show piece attribute text on the board")).toBeChecked();
 
   await context.close();
@@ -1516,7 +1517,7 @@ test("onboarding imports an existing identity", async ({ browser, page: pageA })
   await pageA.locator("#display-name").press("Enter");
   await expect(pageA.locator(".identity-name strong")).toHaveText("Alice");
 
-  await pageA.locator("summary").filter({ hasText: "Settings" }).click();
+  await pageA.getByRole("button", { name: "Settings", exact: true }).click();
   const backup = await downloadPlayerBackup(pageA);
   expect(backup.name).toMatch(/^tetractoe-backup-Alice-\d{4}-\d{2}-\d{2}\.json$/);
 
@@ -1606,7 +1607,7 @@ test("display name changes propagate to an active game peer", async ({ browser, 
   await pageB.getByRole("button", { name: "Refresh" }).click();
   await expect(pageB.getByRole("heading", { name: "Game with Alice" })).toBeVisible();
 
-  await pageB.getByRole("button", { name: "Back" }).click();
+  await pageB.getByRole("button", { name: "Back", exact: true }).click();
   await expect(pageB.getByRole("heading", { name: "Active Games" })).toBeVisible();
   await expect(
     pageB.locator('section[aria-labelledby="games-heading"] .card'),
@@ -1649,10 +1650,10 @@ test("identity backup restores the same player on another device", async ({ brow
   // exist when the identity is transferred.
   await pageA.locator(".contact-card").first().getByRole("button", { name: "Play", exact: true }).click();
   await expect(pageA.getByRole("heading", { name: /^Game with / })).toBeVisible();
-  await pageA.getByRole("button", { name: "Back" }).click();
+  await pageA.getByRole("button", { name: "Back", exact: true }).click();
   await expect(pageA.getByRole("heading", { name: "Active Games" })).toBeVisible();
 
-  await pageA.locator("summary").filter({ hasText: "Settings" }).click();
+  await pageA.getByRole("button", { name: "Settings", exact: true }).click();
   const backup = await downloadPlayerBackup(pageA);
   expect(backup.text).toContain('"version": 2');
   expect(backup.text).toContain('"games"');
@@ -1663,7 +1664,7 @@ test("identity backup restores the same player on another device", async ({ brow
   await openPage(pageC, "/");
   await expect(pageC.getByRole("heading", { name: "Active Games" })).toBeVisible();
 
-  await pageC.locator("summary").filter({ hasText: "Settings" }).click();
+  await pageC.getByRole("button", { name: "Settings", exact: true }).click();
   const restoreDialog = pageC.waitForEvent("dialog");
   await pageC.locator("#backup-file").setInputFiles({
     name: backup.name,
@@ -1676,8 +1677,11 @@ test("identity backup restores the same player on another device", async ({ brow
   await dialog.accept();
   await expect(pageC.locator(".identity-name strong")).toHaveText("Alice");
   await expect(
-    pageC.locator(".settings p").filter({ hasText: "Backup restored" }),
+    pageC.locator(".settings-screen p").filter({ hasText: "Backup restored" }),
   ).toContainText("Imported 1 saved game");
+
+  await pageC.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(pageC.getByRole("heading", { name: "Active Games" })).toBeVisible();
 
   await expect(pageC.locator('section[aria-labelledby="games-heading"] .card')).toHaveCount(1);
   await expect(pageC.locator(".game-log summary")).toContainText("1 completed game");
@@ -1713,7 +1717,7 @@ test("cached game list and archived logs survive an unreachable relay", async ({
   await forfeitGame(pageA);
   await expect(pageA.locator(".status")).toContainText("You forfeited");
   await expect(pageA.getByRole("button", { name: "Done" })).toBeVisible();
-  await pageA.getByRole("button", { name: "Back" }).click();
+  await pageA.getByRole("button", { name: "Back", exact: true }).click();
   await expect(pageA.getByRole("heading", { name: "Active Games" })).toBeVisible();
 
   const reviewCards = pageA.locator('section[aria-labelledby="review-heading"] .card');
@@ -2098,7 +2102,7 @@ test("a completed refresh does not immediately start another", async ({
 test("interface scale dialog fits and stays usable on mobile", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openPage(page, "/");
-  await page.locator("summary").filter({ hasText: "Settings" }).click();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
   await openScaleDialog(page);
 
   const slider = page.locator("#ui-scale");
@@ -2187,7 +2191,7 @@ test("practice against the Automa is a separate mode and it replies automaticall
   await expect(page.getByRole("heading", { name: "Practice vs. Automa" })).toBeVisible();
   expect(await page.evaluate(() => window.location.search)).toBe("?screen=automa");
 
-  await page.getByRole("button", { name: "Back" }).click();
+  await page.getByRole("button", { name: "Back", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Active Games" })).toBeVisible();
 
   expect(errors).toEqual([]);
@@ -2218,6 +2222,28 @@ test("reloading a sub-screen keeps it open and Back returns to the menu", async 
 
   await page.goBack();
   await expect(page.getByRole("heading", { name: "Active Games" })).toBeVisible();
+});
+
+test("settings open above the current screen and Back returns to it", async ({ page }) => {
+  await openPage(page, "/");
+  await expect(page.getByRole("heading", { name: "Active Games" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
+  expect(await page.evaluate(() => window.location.search)).toBe("?screen=settings");
+
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Active Games" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Offline Game" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Offline Game" })).toBeVisible();
+  expect(await page.evaluate(() => window.location.search)).toBe("?screen=practice");
 });
 
 test("back from join and accepted-invite screens returns to the main menu", async ({
@@ -2506,7 +2532,7 @@ test("first remote move offers move notifications and enables them", async ({
     await pageB.evaluate(() => localStorage.getItem("tetractoe-notification-prompt-handled")),
   ).toBe("1");
 
-  await pageB.locator("summary").filter({ hasText: "Settings" }).click();
+  await pageB.getByRole("button", { name: "Settings", exact: true }).click();
   await expect(pageB.getByRole("button", { name: "Disable move notifications" })).toBeVisible();
 
   await contextB.close();
@@ -2538,7 +2564,7 @@ test("declining move notifications leaves the setting off", async ({ browser, pa
   );
   expect(requests).toBe(0);
 
-  await pageB.locator("summary").filter({ hasText: "Settings" }).click();
+  await pageB.getByRole("button", { name: "Settings", exact: true }).click();
   await expect(pageB.getByRole("button", { name: "Enable move notifications" })).toBeVisible();
   expect(
     await pageB.evaluate(() => localStorage.getItem("tetractoe-notification-prompt-handled")),
@@ -2587,7 +2613,7 @@ test("no document-level horizontal overflow at 320px and extreme scales", async 
   await openPage(page, "/");
   await expect(page.getByRole("heading", { name: "Active Games" })).toBeVisible();
 
-  await page.locator("summary").filter({ hasText: "Settings" }).click();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
 
   async function assertNoOverflow() {
     const metrics = await page.evaluate(() => ({
@@ -2608,6 +2634,9 @@ test("no document-level horizontal overflow at 320px and extreme scales", async 
   await expect(page.locator('label[for="ui-scale"]')).toContainText("300%");
   await assertNoOverflow();
   await page.getByRole("button", { name: "Done" }).click();
+  await assertNoOverflow();
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Active Games" })).toBeVisible();
   await assertNoOverflow();
   await page.getByRole("button", { name: "Play", exact: true }).click();
   await assertNoOverflow();
@@ -2691,7 +2720,7 @@ test("creating a game with an existing peer reuses the open game", async ({ brow
 
   await pageA.locator(".contact-card").first().getByRole("button", { name: "Play", exact: true }).click();
   await expect(pageA.getByRole("heading", { name: /^Game with / })).toBeVisible();
-  await pageA.getByRole("button", { name: "Back" }).click();
+  await pageA.getByRole("button", { name: "Back", exact: true }).click();
   await expect(pageA.getByRole("heading", { name: "Active Games" })).toBeVisible();
   await expect(activeCards).toHaveCount(1);
 
@@ -2717,7 +2746,7 @@ test("players can export and share contact game history", async ({ browser, page
   await openPage(pageB, inviteLink);
   await pageB.getByRole("button", { name: "Accept invite and start game" }).click();
   await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
-  await pageB.getByRole("button", { name: "Back" }).click();
+  await pageB.getByRole("button", { name: "Back", exact: true }).click();
   await expect(pageB.getByRole("heading", { name: "Active Games" })).toBeVisible();
   await pageB.getByRole("button", { name: "Edit display name" }).click();
   await pageB.locator("#display-name").fill("Bob");
@@ -2762,7 +2791,7 @@ test("players can export and share contact game history", async ({ browser, page
   expect(sharedText).toContain('"games"');
   expect(sharedText).toContain('"stats"');
 
-  await pageB.locator("summary").filter({ hasText: "Settings" }).click();
+  await pageB.getByRole("button", { name: "Settings", exact: true }).click();
   await pageB.locator("#contact-share-file").setInputFiles({
     name: encryptedName,
     mimeType: "application/json",
@@ -2773,6 +2802,9 @@ test("players can export and share contact game history", async ({ browser, page
   await expect(
     pageB.getByText("Updated statistics for 1 game. From Alice."),
   ).toBeVisible();
+
+  await pageB.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(pageB.getByRole("heading", { name: "Active Games" })).toBeVisible();
 
   await expect(pageB.locator(".contact-card").first()).toBeVisible({ timeout: 15_000 });
   await expect(pageB.locator(".contact-card").first()).toContainText("Alice");
@@ -2801,7 +2833,7 @@ test("contact details show the active game and log, and blocking moves the conta
   await expect(activeCards).toHaveCount(1, { timeout: 15_000 });
   await activeCards.first().click();
   await forfeitGame(pageA);
-  await pageA.getByRole("button", { name: "Back" }).click();
+  await pageA.getByRole("button", { name: "Back", exact: true }).click();
   await expect(pageA.getByRole("heading", { name: "Active Games" })).toBeVisible();
 
   // An unreviewed finished game belongs in the review list, not either log.
@@ -2815,7 +2847,7 @@ test("contact details show the active game and log, and blocking moves the conta
     pageA.locator('section[aria-labelledby="contact-log-heading"] .card'),
   ).toHaveCount(0);
   await expect(pageA.getByText(/waiting for review on the main screen/)).toBeVisible();
-  await pageA.getByRole("button", { name: "Back" }).click();
+  await pageA.getByRole("button", { name: "Back", exact: true }).click();
   await expect(pageA.getByRole("heading", { name: "Active Games" })).toBeVisible();
 
   await pageA.locator('section[aria-labelledby="review-heading"] .card').first().click();
@@ -2829,7 +2861,7 @@ test("contact details show the active game and log, and blocking moves the conta
   await expect(pageA.locator(".game-last-action")).toHaveText(
     /^(Game started|You moved|Opponent moved|Ended) /,
   );
-  await pageA.getByRole("button", { name: "Back" }).click();
+  await pageA.getByRole("button", { name: "Back", exact: true }).click();
   await expect(pageA.getByRole("heading", { name: "Active Games" })).toBeVisible();
 
   await pageA.locator(".contact-card .contact-open").first().click();
@@ -2853,7 +2885,7 @@ test("contact details show the active game and log, and blocking moves the conta
   await expect(
     pageA.locator('section[aria-labelledby="contacts-heading"] .contact-card'),
   ).toHaveCount(0);
-  await pageA.locator("summary").filter({ hasText: "Settings" }).click();
+  await pageA.getByRole("button", { name: "Settings", exact: true }).click();
   await pageA.getByRole("button", { name: "Blocked players" }).click();
   await expect(pageA.getByRole("heading", { name: "Blocked Players" })).toBeVisible({
     timeout: 15_000,
@@ -2951,11 +2983,11 @@ test("an archived game opened from contact details stacks above the contact scre
   await expect(pageA.getByRole("heading", { name: /^Game with / })).toBeVisible();
 
   // Back walks from the game to the contact detail, then from there to the menu.
-  await pageA.getByRole("button", { name: "Back" }).click();
+  await pageA.getByRole("button", { name: "Back", exact: true }).click();
   await expect(pageA.getByRole("heading", { name: /^Contact: / })).toBeVisible();
   expect(await pageA.evaluate(() => window.location.search)).toContain("screen=contact");
 
-  await pageA.getByRole("button", { name: "Back" }).click();
+  await pageA.getByRole("button", { name: "Back", exact: true }).click();
   await expect(pageA.getByRole("heading", { name: "Active Games" })).toBeVisible();
 
   await contextB.close();
@@ -3043,7 +3075,7 @@ test("notification navigation from contact details replaces the stack", async ({
   await expect(pageA.getByRole("heading", { name: /^Contact: / })).toHaveCount(0);
   expect(await pageA.evaluate(() => window.location.search)).toContain("game=");
 
-  await pageA.getByRole("button", { name: "Back" }).click();
+  await pageA.getByRole("button", { name: "Back", exact: true }).click();
   await expect(pageA.getByRole("heading", { name: "Active Games" })).toBeVisible();
   await expect(pageA.getByRole("heading", { name: /^Contact: / })).toHaveCount(0);
 
@@ -3207,7 +3239,7 @@ test("game log entries can be deleted from the game screen after confirmation", 
   await pageA.getByRole("button", { name: "Stats", exact: true }).click();
   await expect(pageA.getByRole("heading", { name: "Your Statistics" })).toBeVisible();
   await expect(pageA.locator(".stats-grid dd").first()).toHaveText("1");
-  await pageA.getByRole("button", { name: "Back" }).click();
+  await pageA.getByRole("button", { name: "Back", exact: true }).click();
   await expect(pageA.getByRole("heading", { name: "Active Games" })).toBeVisible();
 
   // Drop the cached copy too, so restoring must bring it back from the relay.
@@ -3226,11 +3258,14 @@ test("game log entries can be deleted from the game screen after confirmation", 
     database.close();
   });
 
-  await pageA.locator("summary").filter({ hasText: "Settings" }).click();
+  await pageA.getByRole("button", { name: "Settings", exact: true }).click();
   await pageA.getByRole("button", { name: "Restore deleted games" }).click();
   await expect(
     pageA.locator("p").filter({ hasText: "Restored 1 closed game" }),
   ).toBeVisible();
+
+  await pageA.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(pageA.getByRole("heading", { name: "Active Games" })).toBeVisible();
 
   await pageA.locator(".game-log summary").click();
   await expect(pageA.locator(".game-log .card")).toHaveCount(1);
@@ -3311,6 +3346,9 @@ test("a reviewed finished game stays gone after local deletion", async ({
   await expect(pageA.getByRole("heading", { name: "Active Games" })).toBeVisible();
   await expect(pageA.locator(".game-log .card")).toHaveCount(0);
   await expect(reviewCards).toHaveCount(0);
+
+  await pageB.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(pageB.getByRole("heading", { name: "Active Games" })).toBeVisible();
 
   await pageB.reload();
   await expect(pageB.getByRole("heading", { name: "Active Games" })).toBeVisible();
@@ -3452,7 +3490,7 @@ test("a move in a rematch game accepts it and the loser opens", async ({ browser
   ).toBeVisible();
 
   // The loser accepts simply by making the opening handoff.
-  await pageB.getByRole("button", { name: "Back" }).click();
+  await pageB.getByRole("button", { name: "Back", exact: true }).click();
   await expect(pageB.getByRole("heading", { name: "Active Games" })).toBeVisible();
   const activeCardsB = pageB.locator(
     'section[aria-labelledby="games-heading"] .card-list .card',
@@ -3471,7 +3509,7 @@ test("a move in a rematch game accepts it and the loser opens", async ({ browser
   await expect(pageA.locator(".status")).toContainText("Your turn");
   await expect(pageA.getByText(/Rematch requested/)).toHaveCount(0);
 
-  await pageA.getByRole("button", { name: "Back" }).click();
+  await pageA.getByRole("button", { name: "Back", exact: true }).click();
   await expect(pageA.getByRole("heading", { name: "Active Games" })).toBeVisible();
   await expect(activeCards).toHaveCount(1);
   await expect(reviewCards).toHaveCount(0);
@@ -3514,7 +3552,7 @@ test("a finished rematch game offers another rematch", async ({ browser, page: p
   await expect(pageA.locator(".status")).toContainText("Waiting for", { timeout: 15_000 });
 
   // The loser accepts by opening the pending game and making a move.
-  await pageB.getByRole("button", { name: "Back" }).click();
+  await pageB.getByRole("button", { name: "Back", exact: true }).click();
   const activeCardsB = pageB.locator('section[aria-labelledby="games-heading"] .card-list .card');
   await expect(activeCardsB).toHaveCount(1, { timeout: 15_000 });
   await expect(activeCardsB).toContainText("make a move to accept", { timeout: 15_000 });
@@ -3601,7 +3639,7 @@ test("Done does not answer a rematch request and a decline blocks another reques
   await expect(pageB.getByRole("button", { name: /Rematch/ })).toHaveCount(0);
   await expect(pageB.getByRole("button", { name: "Decline" })).toHaveCount(0);
 
-  await pageB.getByRole("button", { name: "Back" }).click();
+  await pageB.getByRole("button", { name: "Back", exact: true }).click();
   await expect(pageB.getByRole("heading", { name: "Active Games" })).toBeVisible();
   await expect(
     pageB.locator('section[aria-labelledby="games-heading"] .card-list .card'),
@@ -3686,13 +3724,13 @@ test("fresh matches can be declined and pause new matches", async ({ browser, pa
   ).toBeVisible({ timeout: 15_000 });
 
   // The inviter sees the pause but can still invite; the creator is barred.
-  await pageA.getByRole("button", { name: "Back" }).click();
+  await pageA.getByRole("button", { name: "Back", exact: true }).click();
   await expect(pageA.getByRole("heading", { name: "Active Games" })).toBeVisible();
   const pausedCard = pageA.locator(".contact-card").filter({ hasText: "Matches paused until" });
   await expect(pausedCard).toBeVisible();
   await expect(pausedCard.getByRole("button", { name: "Play", exact: true })).toBeEnabled();
 
-  await pageB.getByRole("button", { name: "Back" }).click();
+  await pageB.getByRole("button", { name: "Back", exact: true }).click();
   await expect(pageB.getByRole("heading", { name: "Active Games" })).toBeVisible();
   const barredCard = pageB.locator(".contact-card").filter({ hasText: "Blocked you until" });
   await expect(barredCard).toBeVisible();
@@ -3742,7 +3780,7 @@ test("a zero-time decline applies no pause", async ({ browser, page: pageA }) =>
   await expect(
     pageB.getByText(/This match was declined and the game was closed/),
   ).toBeVisible({ timeout: 15_000 });
-  await pageB.getByRole("button", { name: "Back" }).click();
+  await pageB.getByRole("button", { name: "Back", exact: true }).click();
   await expect(pageB.getByRole("heading", { name: "Active Games" })).toBeVisible();
   const contactB = pageB.locator('section[aria-labelledby="contacts-heading"] .contact-card');
   await expect(contactB).toHaveCount(1);
@@ -3801,7 +3839,7 @@ test("custom decline durations are applied", async ({ browser, page: pageA }) =>
   await expect(
     pageB.getByText(/This match was declined and the game was closed/),
   ).toBeVisible({ timeout: 15_000 });
-  await pageB.getByRole("button", { name: "Back" }).click();
+  await pageB.getByRole("button", { name: "Back", exact: true }).click();
   await expect(pageB.getByRole("heading", { name: "Active Games" })).toBeVisible();
   const barredCard = pageB.locator(".contact-card").filter({ hasText: "Blocked you until" });
   await expect(barredCard).toBeVisible();
@@ -3850,18 +3888,18 @@ test("an indefinite decline blocks a player until unblocked", async ({ browser, 
     pageA.getByText(/This match was declined and the game was closed/),
   ).toBeVisible();
 
-  await pageA.getByRole("button", { name: "Back" }).click();
+  await pageA.getByRole("button", { name: "Back", exact: true }).click();
   await expect(pageA.getByRole("heading", { name: "Active Games" })).toBeVisible();
   await expect(
     pageA.locator('section[aria-labelledby="contacts-heading"] .contact-card'),
   ).toHaveCount(0);
-  await pageA.locator("summary").filter({ hasText: "Settings" }).click();
+  await pageA.getByRole("button", { name: "Settings", exact: true }).click();
   await pageA.getByRole("button", { name: "Blocked players" }).click();
   await expect(pageA.getByRole("heading", { name: "Blocked Players" })).toBeVisible();
   const blockedSection = pageA.locator('section[aria-labelledby="blocked-heading"]');
   await expect(blockedSection.locator(".contact-card")).toHaveCount(1);
 
-  await pageB.getByRole("button", { name: "Back" }).click();
+  await pageB.getByRole("button", { name: "Back", exact: true }).click();
   await expect(pageB.getByRole("heading", { name: "Active Games" })).toBeVisible();
   const blockedByPeer = pageB
     .locator(".contact-card")
@@ -3918,7 +3956,7 @@ test("settings, join, and game screens have no WCAG violations", async ({ browse
   await openPage(page, "/");
   await expect(page.getByRole("heading", { name: "Active Games" })).toBeVisible();
 
-  await page.locator("summary").filter({ hasText: "Settings" }).click();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
   expect(await runAxe(page)).toEqual([]);
 
   await page.locator("#theme").selectOption("dark");
@@ -3929,6 +3967,9 @@ test("settings, join, and game screens have no WCAG violations", async ({ browse
   expect(await runAxe(page)).toEqual([]);
   await page.locator("#theme").selectOption("contrast-light");
   expect(await runAxe(page)).toEqual([]);
+
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Active Games" })).toBeVisible();
 
   await page.getByRole("button", { name: "Create invite link" }).click();
   const inviteLink = await page.locator("#invite-link").inputValue();

@@ -1,6 +1,7 @@
 import { pieceDescription, squareName } from "@tetractoe/rules";
 import type { GameState } from "@tetractoe/rules";
 import { Board } from "./Board";
+import { BoardViewToggle } from "./BoardViewToggle";
 import { Tray } from "./Tray";
 import { PieceIcon } from "./PieceIcon";
 import { PieceAttributes } from "./PieceAttributes";
@@ -14,6 +15,7 @@ interface GameViewProps {
   lastActionLabel?: string | null;
   state: GameState;
   viewMode: ViewMode;
+  onViewModeChange: (viewMode: ViewMode) => void;
   theme: Theme;
   showLabels: boolean;
   statusText: string;
@@ -36,6 +38,7 @@ export function GameView({
   lastActionLabel = null,
   state,
   viewMode,
+  onViewModeChange,
   theme,
   showLabels,
   statusText,
@@ -106,6 +109,8 @@ export function GameView({
               </p>
             )}
           </div>
+
+          <BoardViewToggle viewMode={viewMode} onChange={onViewModeChange} />
 
           <div className="board-wrap">
             <Board

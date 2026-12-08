@@ -51,10 +51,9 @@ import { OnboardingScreen } from "./components/OnboardingScreen";
 import { RulesOverviewScreen } from "./components/RulesOverviewScreen";
 import { StatsScreen } from "./components/StatsScreen";
 import { TutorialScreen } from "./components/TutorialScreen";
-import { DisplaySettingsControls } from "./components/DisplaySettingsControls";
-import { NotificationSettings } from "./components/NotificationSettings";
+import { SettingsScreen } from "./components/SettingsScreen";
 import { ScreenStatus } from "./components/ScreenStatus";
-import type { DisplaySettings, Theme } from "./types";
+import type { DisplaySettings, Theme, ViewMode } from "./types";
 
 type Screen =
   | { type: "home" }
@@ -64,6 +63,7 @@ type Screen =
   | { type: "stats" }
   | { type: "blocked" }
   | { type: "tutorial" }
+  | { type: "settings" }
   | { type: "contact"; contact: Contact }
   | { type: "game"; gameId: string; peerName: string }
   | { type: "join"; invite: VerifiedInvite; raw: Invite };
@@ -74,7 +74,7 @@ interface OverlayHistoryState {
 }
 
 const HISTORY_HOME = { tetractoeScreen: "home" } as const;
-const MAX_OVERLAY_DEPTH = 2;
+const MAX_OVERLAY_DEPTH = 3;
 
 function isOverlayHistory(state: unknown): boolean {
   return Boolean(
@@ -167,6 +167,7 @@ interface LocationRoute {
     | "stats"
     | "blocked"
     | "tutorial"
+    | "settings"
     | "contact"
     | null;
   contactPeer: string | null;
@@ -182,6 +183,7 @@ function readLocationRoute(): LocationRoute {
     screenValue === "stats" ||
     screenValue === "blocked" ||
     screenValue === "tutorial" ||
+    screenValue === "settings" ||
     screenValue === "contact"
       ? screenValue
       : null;
@@ -208,6 +210,7 @@ function urlForScreen(screen: Screen): string {
     case "stats":
     case "blocked":
     case "tutorial":
+    case "settings":
       url.searchParams.set("screen", screen.type);
       break;
     case "game":
@@ -338,12 +341,17 @@ export default function App() {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
   }, [settings]);
 
+  const setViewMode = useCallback((viewMode: ViewMode) => {
+    setSettings((current) => ({ ...current, viewMode }));
+  }, []);
+
   const navigate = useCallback(
     (next: Screen, options: { stack?: boolean; replaceStack?: boolean } = {}) => {
       // The normal sub-screen slot sits directly above the main menu. Moving
       // between sibling screens replaces that slot so Back never has to walk
-      // through them. Contact details are the one allowed parent: opening a
-      // game from them may stack the game above the contact screen.
+      // through them. Contact details are an allowed parent for games, and
+      // Settings can stack above whatever screen it was opened from. Back then
+      // returns to that exact screen.
       const url = urlForScreen(next);
       if (isOverlayHistory(window.history.state)) {
         const depth = overlayDepth(window.history.state);
@@ -1107,7 +1115,18 @@ export default function App() {
         Skip to main content
       </a>
       <header className="app-header">
-        <h1>Tetractoe</h1>
+        <div className="header-top">
+          <h1>Tetractoe</h1>
+          {screen.type !== "settings" && (
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => navigate({ type: "settings" }, { stack: true })}
+            >
+              Settings
+            </button>
+          )}
+        </div>
         <div className="identity">
           <span>You:</span>
           {editingName ? (
@@ -1229,6 +1248,7 @@ export default function App() {
       {screen.type === "practice" && (
         <LocalGameScreen
           viewMode={settings.viewMode}
+          onViewModeChange={setViewMode}
           theme={settings.theme}
           showLabels={settings.showLabels}
           onBack={goBack}
@@ -1238,6 +1258,7 @@ export default function App() {
       {screen.type === "automa" && (
         <AutomaGameScreen
           viewMode={settings.viewMode}
+          onViewModeChange={setViewMode}
           theme={settings.theme}
           showLabels={settings.showLabels}
           onBack={goBack}
@@ -1275,6 +1296,7 @@ export default function App() {
       {screen.type === "tutorial" && (
         <TutorialScreen
           viewMode={settings.viewMode}
+          onViewModeChange={setViewMode}
           theme={settings.theme}
           showLabels={settings.showLabels}
           onBack={goBack}
@@ -1291,6 +1313,7 @@ export default function App() {
           offline={offline}
           relayReady={sessionReady && !offline}
           viewMode={settings.viewMode}
+          onViewModeChange={setViewMode}
           theme={settings.theme}
           showLabels={settings.showLabels}
           onBack={goBack}
@@ -1313,87 +1336,26 @@ export default function App() {
           onCancel={goBack}
         />
       )}
-      </main>
-
-      <details className="settings">
-        <summary>Settings</summary>
-        <DisplaySettingsControls settings={settings} onChange={setSettings} />
-
-        <NotificationSettings relayReady={sessionReady && !offline} />
-
-        <div className="invite-box">
-          <label htmlFor="backup-file">Player backup file</label>
-          <button type="button" onClick={() => void exportBackup()}>
-            Download player backup
-          </button>
-          <p className="hint">
-            The downloaded file contains your private key. Anyone with it can play as you.
-          </p>
-          <input
-            key={backupFileInputKey}
-            id="backup-file"
-            type="file"
-            accept="application/json,.json"
-            onChange={(event) => void selectBackupFile(event.currentTarget.files?.[0])}
+        {screen.type === "settings" && (
+          <SettingsScreen
+            settings={settings}
+            onSettingsChange={setSettings}
+            relayReady={sessionReady && !offline}
+            onBack={goBack}
+            onExportBackup={() => void exportBackup()}
+            backupStatus={backupStatus}
+            backupFileInputKey={backupFileInputKey}
+            onSelectBackupFile={(file) => void selectBackupFile(file)}
+            contactShareFileInputKey={contactShareFileInputKey}
+            contactShareStatus={contactShareStatus}
+            onSelectContactShareFile={(file) => void selectContactShareFile(file)}
+            onOpenBlockedPlayers={() => navigate({ type: "blocked" })}
+            restoringGames={restoringGames}
+            restoreGamesStatus={restoreGamesStatus}
+            onRestoreDeletedGames={() => void restoreDeletedGames()}
           />
-          <p className="muted">
-            Choose a backup file to restore this player. You will be asked to confirm before your
-            current player is replaced.
-          </p>
-        </div>
-
-        {backupStatus && (
-          <p role="status" aria-live="polite">
-            {backupStatus}
-          </p>
         )}
-
-        <div className="invite-box">
-          <label htmlFor="contact-share-file">Game history from another player</label>
-          <input
-            key={contactShareFileInputKey}
-            id="contact-share-file"
-            type="file"
-            accept="application/json,.json"
-            onChange={(event) => void selectContactShareFile(event.currentTarget.files?.[0])}
-          />
-          <p className="muted">
-            Choose a game history file sent by another player. Their games and statistics are
-            added to yours.
-          </p>
-          {contactShareStatus && (
-            <p role="status" aria-live="polite">
-              {contactShareStatus}
-            </p>
-          )}
-        </div>
-
-        <div className="setting-row">
-          <button type="button" onClick={() => navigate({ type: "blocked" })}>
-            Blocked players
-          </button>
-        </div>
-
-        <div className="setting-row">
-          <button
-            type="button"
-            onClick={() => void restoreDeletedGames()}
-            disabled={restoringGames}
-          >
-            Restore deleted games
-          </button>
-          {restoringGames && (
-            <p className="muted" role="status" aria-live="polite">
-              Restoring closed games…
-            </p>
-          )}
-          {restoreGamesStatus && (
-            <p role="status" aria-live="polite">
-              {restoreGamesStatus}
-            </p>
-          )}
-        </div>
-      </details>
+      </main>
     </div>
   );
 }

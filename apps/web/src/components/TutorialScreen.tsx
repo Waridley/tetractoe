@@ -16,6 +16,7 @@ import {
   type ScrollDirection,
 } from "../tutorialHints";
 import { Board } from "./Board";
+import { BoardViewToggle } from "./BoardViewToggle";
 import { Tray } from "./Tray";
 import { PieceIcon } from "./PieceIcon";
 import { PieceAttributes } from "./PieceAttributes";
@@ -24,6 +25,7 @@ import type { Theme, ViewMode } from "../types";
 
 interface TutorialScreenProps {
   viewMode: ViewMode;
+  onViewModeChange: (viewMode: ViewMode) => void;
   theme: Theme;
   showLabels: boolean;
   onBack: () => void;
@@ -77,7 +79,13 @@ function tutorialStatus(
     : instruction;
 }
 
-export function TutorialScreen({ viewMode, theme, showLabels, onBack }: TutorialScreenProps) {
+export function TutorialScreen({
+  viewMode,
+  onViewModeChange,
+  theme,
+  showLabels,
+  onBack,
+}: TutorialScreenProps) {
   const [game, setGame] = useState<TutorialGame>(() => generateTutorialGame());
   const [state, setState] = useState<GameState>(() =>
     applyMove(createInitialState(), game.opening),
@@ -835,6 +843,8 @@ export function TutorialScreen({ viewMode, theme, showLabels, onBack }: Tutorial
               <p>No piece on the table yet.</p>
             )}
           </div>
+
+          <BoardViewToggle viewMode={viewMode} onChange={onViewModeChange} />
 
           <div className="board-wrap">
             <Board

@@ -66,6 +66,7 @@ interface RemoteGameScreenProps {
   offline: boolean;
   relayReady: boolean;
   viewMode: ViewMode;
+  onViewModeChange: (viewMode: ViewMode) => void;
   theme: Theme;
   showLabels: boolean;
   onBack: () => void;
@@ -82,6 +83,7 @@ export function RemoteGameScreen({
   offline,
   relayReady,
   viewMode,
+  onViewModeChange,
   theme,
   showLabels,
   onBack,
@@ -1240,6 +1242,7 @@ export function RemoteGameScreen({
         lastActionLabel={lastActionLabel}
         state={state}
         viewMode={viewMode}
+        onViewModeChange={onViewModeChange}
         theme={theme}
         showLabels={showLabels}
         statusText={visibleStatus}

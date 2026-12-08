@@ -18,6 +18,7 @@ const HUMAN_PLAYER = 0 as const;
 
 interface AutomaGameScreenProps {
   viewMode: ViewMode;
+  onViewModeChange: (viewMode: ViewMode) => void;
   theme: Theme;
   showLabels: boolean;
   onBack: () => void;
@@ -69,6 +70,7 @@ function automaStatus(
 
 export function AutomaGameScreen({
   viewMode,
+  onViewModeChange,
   theme,
   showLabels,
   onBack,
@@ -232,6 +234,7 @@ export function AutomaGameScreen({
         title="Practice vs. Automa"
         state={state}
         viewMode={viewMode}
+        onViewModeChange={onViewModeChange}
         theme={theme}
         showLabels={showLabels}
         statusText={automaStatus(state, pendingPlacement, selectedPiece, automaThinking)}
