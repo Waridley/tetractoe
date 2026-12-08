@@ -110,8 +110,6 @@ export function GameView({
             )}
           </div>
 
-          <BoardViewToggle viewMode={viewMode} onChange={onViewModeChange} />
-
           <div className="board-wrap">
             <Board
               state={state}
@@ -123,6 +121,8 @@ export function GameView({
               showLabels={showLabels}
             />
           </div>
+
+          <BoardViewToggle viewMode={viewMode} onChange={onViewModeChange} />
         </div>
 
         <div className="side-panel">

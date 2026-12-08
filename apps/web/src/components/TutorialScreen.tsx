@@ -844,8 +844,6 @@ export function TutorialScreen({
             )}
           </div>
 
-          <BoardViewToggle viewMode={viewMode} onChange={onViewModeChange} />
-
           <div className="board-wrap">
             <Board
               state={state}
@@ -858,6 +856,8 @@ export function TutorialScreen({
               highlightIndex={highlightIndex}
             />
           </div>
+
+          <BoardViewToggle viewMode={viewMode} onChange={onViewModeChange} />
         </div>
 
         <div className="side-panel">

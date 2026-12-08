@@ -381,7 +381,7 @@ The `moves` table is a sync buffer, not the game log. The relay keeps the two ne
 - Invite acceptance.
 - Recovery/export/device linking.
 - Rules/help.
-- Settings: theme, UI scale, notifications, backups, blocked players, deleted-game recovery. The Settings screen is reachable from every screen and stacks above the screen it was opened from, so Back returns there. The 3D view toggle sits beside the board.
+- Settings: theme, UI scale, notifications, backups, blocked players, deleted-game recovery. The Settings screen is reachable from every screen and stacks above the screen it was opened from, so Back returns there. The 3D view toggle sits below the board as a compact control.
 
 ### State management
 

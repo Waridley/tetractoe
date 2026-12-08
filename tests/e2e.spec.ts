@@ -822,6 +822,13 @@ test("3D renderer loads only after switching to 3D view", async ({ page }) => {
 
   const boardWrap = page.locator(".board-wrap");
   const boardWrapBefore = await boardWrap.boundingBox();
+  const viewToggle = page.locator(".board-view-toggle");
+  const viewToggleBox = await viewToggle.boundingBox();
+  expect(boardWrapBefore).not.toBeNull();
+  expect(viewToggleBox).not.toBeNull();
+  expect(viewToggleBox!.y).toBeGreaterThan(
+    boardWrapBefore!.y + boardWrapBefore!.height,
+  );
 
   await page.route("**/Board3D-*.js", async (route) => {
     await new Promise((resolve) => setTimeout(resolve, 800));
