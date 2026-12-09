@@ -120,6 +120,13 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS match_restrictions_blocked_idx ON match_restrictions(blocked);
 `);
 
+// Removed scheduled-reminder tables from an earlier build. The current relay
+// keeps no reminder schedule or notification preference.
+db.exec(`
+  DROP TABLE IF EXISTS turn_reminders;
+  DROP TABLE IF EXISTS notification_preferences;
+`);
+
 // A hard physical ceiling keeps a compromised or unusually busy relay from
 // filling the host disk. SQLite fails the write instead of growing forever.
 const configuredMaxPages = Number(process.env.DB_MAX_PAGES);
