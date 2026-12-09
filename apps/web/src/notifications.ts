@@ -161,7 +161,7 @@ export async function enableNotifications(): Promise<string> {
   });
 
   notifyChanged();
-  return "Notifications are enabled.";
+  return "Move notifications are enabled.";
 }
 
 export async function disableNotifications(): Promise<string> {
@@ -187,5 +187,5 @@ export async function disableNotifications(): Promise<string> {
 
   await subscription.unsubscribe();
   notifyChanged();
-  return "Notifications are disabled.";
+  return "Move notifications are disabled.";
 }

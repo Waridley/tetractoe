@@ -1277,7 +1277,7 @@ test("PWA install criteria are available from the production build", async ({ br
     const worker = self as unknown as {
       lookupNotificationPeerName: (gameId: string) => Promise<string | null>;
       buildNotificationContent: (
-        payload: { kind?: string; title?: string; body?: string },
+        payload: { title?: string; body?: string },
         peerName: string | null,
         result?: string | null,
       ) => { title: string; body: string };
@@ -1286,17 +1286,10 @@ test("PWA install criteria are available from the production build", async ({ br
     const peerName = await worker.lookupNotificationPeerName("notification-test-game");
     const moveContent = worker.buildNotificationContent({}, peerName, null);
     const resultContent = worker.buildNotificationContent({}, peerName, "Amber Badger won");
-    const reminderContent = worker.buildNotificationContent(
-      { kind: "turn-reminder" },
-      peerName,
-      null,
-    );
     return {
       peerName,
       ...resultContent,
       moveTitle: moveContent.title,
-      reminderTitle: reminderContent.title,
-      reminderBody: reminderContent.body,
       url: worker.gameUrl("notification-test-game"),
     };
   });
@@ -1304,8 +1297,6 @@ test("PWA install criteria are available from the production build", async ({ br
   expect(notificationCopy.title).toBe("Amber Badger won");
   expect(notificationCopy.body).toContain("open the game");
   expect(notificationCopy.moveTitle).toBe("Amber Badger made a move");
-  expect(notificationCopy.reminderTitle).toBe("It's your turn");
-  expect(notificationCopy.reminderBody).toContain("make your move");
   expect(notificationCopy.url).toBe(`${installUrl}?game=notification-test-game`);
 
   const cdp = await context.newCDPSession(page);
@@ -2550,7 +2541,7 @@ test("invite and asynchronous move sync across two clients", async ({ browser, p
   await contextB.close();
 });
 
-test("first remote move offers notifications and enables them", async ({
+test("first remote move offers move notifications and enables them", async ({
   browser,
   page: pageA,
 }) => {
@@ -2576,7 +2567,7 @@ test("first remote move offers notifications and enables them", async ({
   // The accepting player sends the first move to their opponent.
   await selectAndHand(pageB, "Light Small Round Hollow");
 
-  const prompt = pageB.getByRole("dialog", { name: "Enable Notifications?" });
+  const prompt = pageB.getByRole("dialog", { name: "Enable Move Notifications?" });
   await expect(prompt).toBeVisible();
   await expect(prompt).toContainText("first move");
   await expect(prompt).toContainText("ask for permission");
@@ -2588,20 +2579,19 @@ test("first remote move offers notifications and enables them", async ({
   await expect(prompt).toHaveCount(0);
   expect(await requestCount()).toBe(1);
   await expect(
-    pageB.locator(".notice").filter({ hasText: "Notifications are enabled" }),
-  ).toContainText("Notifications are enabled");
+    pageB.locator(".notice").filter({ hasText: "Move notifications are enabled" }),
+  ).toContainText("Move notifications are enabled");
   expect(
     await pageB.evaluate(() => localStorage.getItem("tetractoe-notification-prompt-handled")),
   ).toBe("1");
 
   await pageB.getByRole("button", { name: "Settings", exact: true }).click();
-  await expect(pageB.getByRole("button", { name: "Disable notifications", exact: true })).toBeVisible();
-  await expect(pageB.getByLabel("Notify me when my opponent moves")).toBeChecked();
+  await expect(pageB.getByRole("button", { name: "Disable move notifications" })).toBeVisible();
 
   await contextB.close();
 });
 
-test("declining notifications leaves the setting off", async ({ browser, page: pageA }) => {
+test("declining move notifications leaves the setting off", async ({ browser, page: pageA }) => {
   await openPage(pageA, "/");
   await pageA.getByRole("button", { name: "Create invite link" }).click();
   const inviteLink = await pageA.locator("#invite-link").inputValue();
@@ -2615,7 +2605,7 @@ test("declining notifications leaves the setting off", async ({ browser, page: p
 
   await selectAndHand(pageB, "Light Small Round Hollow");
 
-  const prompt = pageB.getByRole("dialog", { name: "Enable Notifications?" });
+  const prompt = pageB.getByRole("dialog", { name: "Enable Move Notifications?" });
   await expect(prompt).toBeVisible();
   await prompt.getByRole("button", { name: "Not now" }).click();
   await expect(prompt).toHaveCount(0);
@@ -2628,113 +2618,10 @@ test("declining notifications leaves the setting off", async ({ browser, page: p
   expect(requests).toBe(0);
 
   await pageB.getByRole("button", { name: "Settings", exact: true }).click();
-  await expect(pageB.getByRole("button", { name: "Enable notifications", exact: true })).toBeVisible();
+  await expect(pageB.getByRole("button", { name: "Enable move notifications" })).toBeVisible();
   expect(
     await pageB.evaluate(() => localStorage.getItem("tetractoe-notification-prompt-handled")),
   ).toBe("1");
-
-  await contextB.close();
-});
-
-test("notification preferences and turn reminder days can be changed", async ({
-  browser,
-  page: pageA,
-}) => {
-  await openPage(pageA, "/");
-  await pageA.getByRole("button", { name: "Create invite link" }).click();
-  const inviteLink = await pageA.locator("#invite-link").inputValue();
-
-  const contextB = await browser.newContext({ viewport: { width: 390, height: 844 } });
-  await installNotificationStubs(contextB);
-  const pageB = await contextB.newPage();
-  await openPage(pageB, inviteLink);
-  await pageB.getByRole("button", { name: "Accept invite and start game" }).click();
-  await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
-
-  await selectAndHand(pageB, "Light Small Round Hollow");
-
-  const prompt = pageB.getByRole("dialog", { name: "Enable Notifications?" });
-  await expect(prompt).toBeVisible();
-  await prompt.getByRole("button", { name: "Enable notifications" }).click();
-  await expect(prompt).toHaveCount(0);
-
-  await pageB.getByRole("button", { name: "Settings", exact: true }).click();
-  await expect(pageB.getByRole("button", { name: "Disable notifications", exact: true })).toBeVisible();
-  await expect(pageB.locator(".notification-reminders")).toBeVisible();
-  await expect(pageB.getByText("Turn reminders", { exact: true })).toBeVisible();
-
-  const moveToggle = pageB.getByLabel("Notify me when my opponent moves");
-  await expect(moveToggle).toBeChecked();
-  await moveToggle.uncheck();
-  await expect(
-    pageB.locator(".notice").filter({ hasText: "Move notifications are off." }),
-  ).toBeVisible();
-
-  const preferencesOff = await pageB.evaluate(async () => {
-    const response = await fetch("/api/push/preferences", { credentials: "include" });
-    return response.json();
-  });
-  expect(preferencesOff.preferences.moveNotifications).toBe(false);
-
-  await moveToggle.check();
-  await expect(
-    pageB.locator(".notice").filter({ hasText: "Move notifications are on." }),
-  ).toBeVisible();
-
-  const preferencesOn = await pageB.evaluate(async () => {
-    const response = await fetch("/api/push/preferences", { credentials: "include" });
-    return response.json();
-  });
-  expect(preferencesOn.preferences.moveNotifications).toBe(true);
-
-  await expect(pageB.locator("#reminder-time-0")).toBeVisible();
-  await expect(pageB.locator("#reminder-time-1")).toBeVisible();
-  await expect(pageB.locator("#reminder-time-2")).toBeVisible();
-
-  await pageB.locator("#reminder-time-0").fill("08:30");
-  await expect(
-    pageB.locator(".notice").filter({ hasText: "Turn reminder times updated." }),
-  ).toBeVisible();
-
-  const reminderToggle = pageB.getByLabel(/Remind me when it/);
-  await expect(reminderToggle).toBeEnabled();
-  await expect(reminderToggle).not.toBeChecked();
-  await reminderToggle.check();
-  await expect(
-    pageB.locator(".notice").filter({ hasText: "Turn reminders enabled." }),
-  ).toBeVisible();
-  await expect(reminderToggle).toBeChecked();
-
-  const saved = await pageB.evaluate(async () => {
-    const response = await fetch("/api/push/reminders", { credentials: "include" });
-    return response.json();
-  });
-  expect(saved.reminders.times).toEqual(["08:30", "", ""]);
-  expect(saved.reminders.days).toEqual([0, 1, 2, 3, 4, 5, 6]);
-  expect(saved.reminders.enabled).toBe(true);
-  expect(typeof saved.reminders.timezone).toBe("string");
-  expect(saved.reminders.timezone.length).toBeGreaterThan(0);
-
-  await pageB.getByLabel("Monday", { exact: true }).uncheck();
-  await expect(
-    pageB.locator(".notice").filter({ hasText: "Reminder days updated." }),
-  ).toBeVisible();
-
-  const daysSaved = await pageB.evaluate(async () => {
-    const response = await fetch("/api/push/reminders", { credentials: "include" });
-    return response.json();
-  });
-  expect(daysSaved.reminders.days).toEqual([0, 2, 3, 4, 5, 6]);
-
-  await pageB.locator("#reminder-time-0").fill("");
-  await expect(pageB.getByLabel(/Remind me when it/)).not.toBeChecked();
-
-  const cleared = await pageB.evaluate(async () => {
-    const response = await fetch("/api/push/reminders", { credentials: "include" });
-    return response.json();
-  });
-  expect(cleared.reminders.times).toEqual(["", "", ""]);
-  expect(cleared.reminders.enabled).toBe(false);
 
   await contextB.close();
 });

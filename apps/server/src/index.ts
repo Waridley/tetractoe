@@ -19,17 +19,6 @@ import { classifyCreation } from "./admission.js";
 import { mintPairToken, verifyPairToken } from "./pairToken.js";
 import { createChallengeStore } from "./pow.js";
 import {
-  ALL_DAYS,
-  dueReminderKey,
-  isValidTimeZone,
-  isWaitingForTurn,
-  normalizeReminderDays,
-  normalizeReminderSlots,
-  normalizeReminderTimes,
-  REMINDER_SLOTS,
-  type TurnReminderSchedule,
-} from "./reminders.js";
-import {
   db,
   publicGame,
   publicMatch,
@@ -42,11 +31,9 @@ import {
   type MatchRestrictionRow,
   type MoveRow,
   type ProfileRow,
-  type NotificationPreferenceRow,
   type PushConfigRow,
   type PushSubscriptionRow,
   type RematchRow,
-  type TurnReminderRow,
 } from "./db.js";
 
 const app = Fastify({ logger: true });
@@ -475,18 +462,29 @@ function ensureGameUnreviewed(gameId: string, pubkey: string): void {
   ).run(gameId, pubkey);
 }
 
-async function sendPushToPlayer(
-  pubkey: string,
-  payload: Record<string, unknown>,
-): Promise<boolean> {
-  const subscriptions = db
-    .prepare("SELECT * FROM push_subscriptions WHERE pubkey = ?")
-    .all(pubkey) as unknown as PushSubscriptionRow[];
-  if (subscriptions.length === 0) {
-    return false;
+async function notifyOtherParticipant(
+  game: GameRow,
+  actorPubkey: string,
+  body = "Open the game to see the latest move or result.",
+): Promise<void> {
+  const otherPubkey = game.player_a === actorPubkey ? game.player_b : game.player_a;
+  if (!otherPubkey || otherPubkey === actorPubkey) {
+    return;
   }
 
-  const body = JSON.stringify(payload);
+  const subscriptions = db
+    .prepare("SELECT * FROM push_subscriptions WHERE pubkey = ?")
+    .all(otherPubkey) as unknown as PushSubscriptionRow[];
+  if (subscriptions.length === 0) {
+    return;
+  }
+
+  const payload = JSON.stringify({
+    title: "Tetractoe",
+    body,
+    gameId: game.id,
+    tag: `game-${game.id}`,
+  });
 
   await Promise.allSettled(
     subscriptions.map(async (subscription) => {
@@ -496,7 +494,7 @@ async function sendPushToPlayer(
             endpoint: subscription.endpoint,
             keys: { p256dh: subscription.p256dh, auth: subscription.auth },
           },
-          body,
+          payload,
           { TTL: 60 * 60 * 24, urgency: "normal", timeout: 5000 },
         );
       } catch (error) {
@@ -508,124 +506,7 @@ async function sendPushToPlayer(
       }
     }),
   );
-
-  return true;
 }
-
-function moveNotificationsEnabled(pubkey: string): boolean {
-  const row = db
-    .prepare("SELECT * FROM notification_preferences WHERE pubkey = ?")
-    .get(pubkey) as unknown as NotificationPreferenceRow | undefined;
-  return row ? row.move_notifications === 1 : true;
-}
-
-async function notifyOtherParticipant(
-  game: GameRow,
-  actorPubkey: string,
-  body = "Open the game to see the latest move or result.",
-  kind: "move" | "invitation" | "rematch" = "move",
-): Promise<void> {
-  const otherPubkey = game.player_a === actorPubkey ? game.player_b : game.player_a;
-  if (!otherPubkey || otherPubkey === actorPubkey) {
-    return;
-  }
-  if (kind === "move" && !moveNotificationsEnabled(otherPubkey)) {
-    return;
-  }
-
-  await sendPushToPlayer(otherPubkey, {
-    title: "Tetractoe",
-    body,
-    gameId: game.id,
-    tag: `game-${game.id}`,
-  });
-}
-
-/**
- * At each chosen local time, remind a player only when one of their open games
- * is waiting on their move. The relay knows just the latest actor and never
- * decrypts board state.
- */
-async function deliverTurnReminders(now = new Date()): Promise<void> {
-  const rows = db
-    .prepare("SELECT * FROM turn_reminders WHERE enabled = 1")
-    .all() as unknown as TurnReminderRow[];
-
-  for (const row of rows) {
-    let storedTimes: string[];
-    try {
-      storedTimes = JSON.parse(row.times) as string[];
-    } catch {
-      continue;
-    }
-    if (!Array.isArray(storedTimes)) {
-      continue;
-    }
-
-    let storedDays: number[] = ALL_DAYS;
-    try {
-      const parsedDays = JSON.parse(row.days) as unknown;
-      if (Array.isArray(parsedDays)) {
-        storedDays = normalizeReminderDays(
-          parsedDays.filter((day): day is number => typeof day === "number"),
-        );
-      }
-    } catch {
-      storedDays = ALL_DAYS;
-    }
-
-    const schedule: TurnReminderSchedule = {
-      enabled: row.enabled === 1,
-      times: normalizeReminderTimes(normalizeReminderSlots(storedTimes)),
-      days: storedDays,
-      timezone: row.timezone,
-    };
-
-    let key: string | null;
-    try {
-      key = dueReminderKey(schedule, row.last_sent_key, now);
-    } catch {
-      continue;
-    }
-    if (key === null) {
-      continue;
-    }
-
-    const waiting = db
-      .prepare(
-        `SELECT * FROM games
-         WHERE closed_at IS NULL AND (player_a = ? OR player_b = ?)
-         ORDER BY updated_at DESC`,
-      )
-      .all(row.pubkey, row.pubkey) as unknown as GameRow[];
-    const game = waiting.find((candidate) => isWaitingForTurn(candidate, row.pubkey));
-
-    // Mark this minute handled even when no game is waiting, so one reminder
-    // is sent at most once per chosen time per day.
-    db.prepare(
-      "UPDATE turn_reminders SET last_sent_key = ?, updated_at = ? WHERE pubkey = ?",
-    ).run(key, new Date().toISOString(), row.pubkey);
-
-    if (!game) {
-      continue;
-    }
-
-    await sendPushToPlayer(row.pubkey, {
-      kind: "turn-reminder",
-      title: "It's your turn",
-      body: "Open Tetractoe to make your move.",
-      gameId: game.id,
-      tag: `turn-reminder-${game.id}`,
-    });
-  }
-}
-
-const reminderTimer = setInterval(() => {
-  deliverTurnReminders().catch((error) => {
-    app.log.warn({ err: error }, "Turn reminder check failed");
-  });
-}, 30_000);
-reminderTimer.unref();
 
 const envelopeSchema = z.object({
   gameId: z.string().min(1).max(100),
@@ -657,20 +538,6 @@ const pushSubscriptionSchema = z.object({
     p256dh: z.string().min(1).max(500),
     auth: z.string().min(1).max(500),
   }),
-});
-
-const reminderTimeSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
-const reminderSlotSchema = z.union([z.literal(""), reminderTimeSchema]);
-
-const turnReminderSchema = z.object({
-  enabled: z.boolean(),
-  times: z.array(reminderSlotSchema).max(REMINDER_SLOTS),
-  days: z.array(z.number().int().min(0).max(6)).max(7).default(ALL_DAYS),
-  timezone: z.string().min(1).max(100),
-});
-
-const notificationPreferenceSchema = z.object({
-  moveNotifications: z.boolean(),
 });
 
 app.addHook("onSend", async (request, reply, payload) => {
@@ -828,146 +695,6 @@ app.delete("/api/push/subscriptions", async (request, reply) => {
     .run(body.endpoint, pubkey);
 
   return { removed: Number(result.changes) > 0 };
-});
-
-app.get("/api/push/reminders", async (request, reply) => {
-  const pubkey = requireAuth(request, reply);
-  if (!pubkey) {
-    return;
-  }
-
-  const row = db
-    .prepare("SELECT * FROM turn_reminders WHERE pubkey = ?")
-    .get(pubkey) as unknown as TurnReminderRow | undefined;
-  if (!row) {
-    return {
-      reminders: {
-        enabled: false,
-        times: ["", "", ""],
-        days: ALL_DAYS,
-        timezone: "",
-      },
-    };
-  }
-
-  let storedTimes: string[] = [];
-  try {
-    const parsed = JSON.parse(row.times) as unknown;
-    if (Array.isArray(parsed)) {
-      storedTimes = parsed.filter((time): time is string => typeof time === "string");
-    }
-  } catch {
-    storedTimes = [];
-  }
-
-  let storedDays: number[] = ALL_DAYS;
-  try {
-    const parsed = JSON.parse(row.days) as unknown;
-    if (Array.isArray(parsed)) {
-      storedDays = normalizeReminderDays(
-        parsed.filter((day): day is number => typeof day === "number"),
-      );
-    }
-  } catch {
-    storedDays = ALL_DAYS;
-  }
-
-  return {
-    reminders: {
-      enabled: row.enabled === 1,
-      times: normalizeReminderSlots(storedTimes),
-      days: storedDays,
-      timezone: row.timezone,
-    },
-  };
-});
-
-app.put("/api/push/reminders", async (request, reply) => {
-  const pubkey = requireAuth(request, reply);
-  if (!pubkey) {
-    return;
-  }
-  if (!rateLimitPubkey(pubkey, "reminders", 60)) {
-    return reply.code(429).send({ error: "too many reminder updates" });
-  }
-
-  const body = turnReminderSchema.parse(request.body);
-  if (!isValidTimeZone(body.timezone)) {
-    return reply.code(400).send({ error: "invalid time zone" });
-  }
-
-  const times = normalizeReminderSlots(body.times);
-  const days = normalizeReminderDays(body.days);
-  const enabled = body.enabled && times.some(Boolean) && days.length > 0;
-  const now = new Date().toISOString();
-
-  db.prepare(
-    `INSERT INTO turn_reminders (pubkey, times, days, timezone, enabled, last_sent_key, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, NULL, ?, ?)
-     ON CONFLICT(pubkey) DO UPDATE SET
-       times = excluded.times,
-       days = excluded.days,
-       timezone = excluded.timezone,
-       enabled = excluded.enabled,
-       last_sent_key = NULL,
-       updated_at = excluded.updated_at`,
-  ).run(
-    pubkey,
-    JSON.stringify(times),
-    JSON.stringify(days),
-    body.timezone,
-    enabled ? 1 : 0,
-    now,
-    now,
-  );
-
-  return {
-    reminders: {
-      enabled,
-      times,
-      days,
-      timezone: body.timezone,
-    },
-  };
-});
-
-app.get("/api/push/preferences", async (request, reply) => {
-  const pubkey = requireAuth(request, reply);
-  if (!pubkey) {
-    return;
-  }
-
-  const row = db
-    .prepare("SELECT * FROM notification_preferences WHERE pubkey = ?")
-    .get(pubkey) as unknown as NotificationPreferenceRow | undefined;
-  return {
-    preferences: {
-      moveNotifications: row ? row.move_notifications === 1 : true,
-    },
-  };
-});
-
-app.put("/api/push/preferences", async (request, reply) => {
-  const pubkey = requireAuth(request, reply);
-  if (!pubkey) {
-    return;
-  }
-  if (!rateLimitPubkey(pubkey, "preferences", 60)) {
-    return reply.code(429).send({ error: "too many notification updates" });
-  }
-
-  const body = notificationPreferenceSchema.parse(request.body);
-  const now = new Date().toISOString();
-
-  db.prepare(
-    `INSERT INTO notification_preferences (pubkey, move_notifications, created_at, updated_at)
-     VALUES (?, ?, ?, ?)
-     ON CONFLICT(pubkey) DO UPDATE SET
-       move_notifications = excluded.move_notifications,
-       updated_at = excluded.updated_at`,
-  ).run(pubkey, body.moveNotifications ? 1 : 0, now, now);
-
-  return { preferences: { moveNotifications: body.moveNotifications } };
 });
 
 interface GameCreation {
@@ -1176,7 +903,6 @@ app.post("/api/games", async (request, reply) => {
       row,
       pubkey,
       "You have a new match invitation. Open the game to accept by playing or decline it.",
-      "invitation",
     );
   }
 
@@ -1526,7 +1252,6 @@ app.post("/api/games/:id/rematch", async (request, reply) => {
         created,
         pubkey,
         "Your opponent wants a rematch. Open the game and make a move to accept, or decline it.",
-        "rematch",
       );
     }
 
