@@ -2776,6 +2776,9 @@ test("nudge is offered after six hours and sends a reminder", async ({
 
   const nudgeButton = pageA.getByRole("button", { name: /^Nudge / });
   await expect(nudgeButton).toBeVisible();
+  await expect(
+    pageA.getByText(/It's been a while since .+ moved\./),
+  ).toBeVisible();
   await nudgeButton.click();
   await expect(
     pageA.locator(".notice").filter({ hasText: "Nudge sent" }),

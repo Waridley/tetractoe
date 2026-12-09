@@ -1334,6 +1334,7 @@ export function RemoteGameScreen({
         nudgeMessage={nudgeMessage}
         nudgeError={nudgeError}
         nudgeLabel={`Nudge ${peerDisplayName}`}
+        nudgeHint={`It's been a while since ${peerDisplayName} moved.`}
         onNudge={() => void nudgeOpponent()}
       />
 

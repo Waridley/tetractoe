@@ -36,6 +36,7 @@ interface GameViewProps {
   nudgeMessage?: string | null;
   nudgeError?: string | null;
   nudgeLabel?: string;
+  nudgeHint?: string;
   onNudge?: () => void;
 }
 
@@ -65,6 +66,7 @@ export function GameView({
   nudgeMessage = null,
   nudgeError = null,
   nudgeLabel = "Nudge opponent",
+  nudgeHint = "It's been a while since your opponent moved.",
   onNudge,
 }: GameViewProps) {
   const active = state.status === "active" && !archived;
@@ -95,11 +97,7 @@ export function GameView({
 
       {(nudgeAvailable || nudgeMessage || nudgeError) && (
         <div className="nudge-panel">
-          {nudgeAvailable && (
-            <p className="hint">
-              Your opponent has been waiting a while. Send a nudge to remind them it's their turn.
-            </p>
-          )}
+          {nudgeAvailable && <p className="hint">{nudgeHint}</p>}
           {nudgeAvailable && onNudge && (
             <button
               type="button"
