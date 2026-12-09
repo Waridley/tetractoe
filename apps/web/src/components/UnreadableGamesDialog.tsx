@@ -2,22 +2,28 @@ import { useEffect, useRef, useState } from "react";
 
 interface UnreadableGamesDialogProps {
   count: number;
-  onKeep: () => void;
+  onAskAgainLater: () => void;
+  onDownloadBackup: () => Promise<string>;
   onDelete: () => Promise<void>;
 }
 
 /**
  * Offers to clean up games that can no longer be opened. They were created
- * before the rename, so the app cannot read them.
+ * before the rename, so the app cannot read them. Deleting them is unsafe
+ * without a backup, so the delete action stays locked until a backup download
+ * has been triggered.
  */
 export function UnreadableGamesDialog({
   count,
-  onKeep,
+  onAskAgainLater,
+  onDownloadBackup,
   onDelete,
 }: UnreadableGamesDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const handledRef = useRef(false);
-  const [busy, setBusy] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [downloadedName, setDownloadedName] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -27,21 +33,40 @@ export function UnreadableGamesDialog({
     }
   }, []);
 
-  function keep() {
+  const busy = downloading || deleting;
+
+  function askAgainLater() {
     if (busy || handledRef.current) {
       return;
     }
     handledRef.current = true;
     dialogRef.current?.close();
-    onKeep();
+    onAskAgainLater();
   }
 
-  async function remove() {
+  async function downloadBackup() {
     if (busy) {
       return;
     }
 
-    setBusy(true);
+    setDownloading(true);
+    setError(null);
+    try {
+      const name = await onDownloadBackup();
+      setDownloadedName(name);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Could not download the backup.");
+    } finally {
+      setDownloading(false);
+    }
+  }
+
+  async function remove() {
+    if (busy || downloadedName === null) {
+      return;
+    }
+
+    setDeleting(true);
     setError(null);
     try {
       await onDelete();
@@ -50,12 +75,13 @@ export function UnreadableGamesDialog({
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not delete the games.");
     } finally {
-      setBusy(false);
+      setDeleting(false);
     }
   }
 
   const gameWord = count === 1 ? "game" : "games";
   const gameWordTitle = count === 1 ? "Game" : "Games";
+  const downloaded = downloadedName !== null;
 
   return (
     <dialog
@@ -66,21 +92,24 @@ export function UnreadableGamesDialog({
       onClose={() => {
         if (!handledRef.current) {
           handledRef.current = true;
-          onKeep();
+          onAskAgainLater();
         }
       }}
       onClick={(event) => {
         if (event.target === dialogRef.current && !busy) {
-          keep();
+          askAgainLater();
         }
       }}
     >
       <h2 id="unreadable-games-title">
-        Delete {count} {gameWordTitle} That Could Not Be Opened?
+        {downloaded
+          ? `Delete ${count} ${gameWordTitle} That Could Not Be Opened?`
+          : `Back Up ${count} ${gameWordTitle} That Could Not Be Opened?`}
       </h2>
       <p id="unreadable-games-description">
-        These {gameWord} were created before the rename and can no longer be opened. Deleting
-        them removes them from your game history. You can restore deleted games from Settings.
+        {downloaded
+          ? `Backup downloaded as ${downloadedName}. Make sure the download finished successfully and that you can find the file before deleting these ${gameWord}. If you are not sure, ask again later and download another backup first.`
+          : `These ${gameWord} were created before the rename and can no longer be opened. Download a backup of your games before deleting them. Deleting them without a backup could lose them for good.`}
       </p>
 
       {error && (
@@ -90,17 +119,27 @@ export function UnreadableGamesDialog({
       )}
 
       <div className="delete-dialog-actions">
-        <button type="button" className="secondary" disabled={busy} onClick={keep}>
-          Keep {gameWord}
+        <button type="button" className="secondary" disabled={busy} onClick={askAgainLater}>
+          Ask again later
         </button>
-        <button
-          type="button"
-          className="danger-button"
-          disabled={busy}
-          onClick={() => void remove()}
-        >
-          {busy ? "Deleting…" : `Delete ${gameWord}`}
-        </button>
+        {downloaded ? (
+          <button
+            type="button"
+            className="danger-button"
+            disabled={busy}
+            onClick={() => void remove()}
+          >
+            {deleting ? "Deleting…" : `Delete ${gameWord}`}
+          </button>
+        ) : (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void downloadBackup()}
+          >
+            {downloading ? "Downloading…" : "Download backup"}
+          </button>
+        )}
       </div>
     </dialog>
   );

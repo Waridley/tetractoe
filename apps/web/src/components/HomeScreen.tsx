@@ -15,6 +15,7 @@ import {
   type GameOffers,
   type MatchRestriction,
 } from "../api";
+import { backupFileName, createBackupPayload } from "../backup";
 import { fallbackDisplayName } from "../displayNames";
 import {
   loadGameState,
@@ -27,11 +28,11 @@ import { createInvite, inviteUrl } from "../invite";
 import {
   getGamesCacheRevision,
   loadCachedGames,
+  loadContacts,
   loadDismissedUnreadableGameIds,
   loadRemovedContacts,
   saveCachedGame,
   saveCachedGames,
-  saveDismissedUnreadableGameIds,
   type CachedGame,
   type Contact,
   type StoredIdentity,
@@ -525,15 +526,29 @@ export function HomeScreen({
     }
   }
 
-  async function keepUnreadableGames(ids: string[]) {
+  async function downloadGamesBackup(): Promise<string> {
+    const [latestContacts, cachedGames] = await Promise.all([
+      loadContacts(),
+      loadCachedGames(identity.publicKeyId),
+    ]);
+    const payload = createBackupPayload(identity, latestContacts, cachedGames);
+    const name = backupFileName(identity.displayName);
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {
+      type: "application/json",
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = name;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    return name;
+  }
+
+  function askAboutUnreadableGamesLater() {
     setUnreadableGameIds([]);
-    try {
-      const owner = identity.publicKeyId;
-      const dismissed = await loadDismissedUnreadableGameIds(owner);
-      await saveDismissedUnreadableGameIds(owner, [...new Set([...dismissed, ...ids])]);
-    } catch {
-      // If this cannot be saved, the prompt may appear again next launch.
-    }
   }
 
   useEffect(() => {
@@ -1013,7 +1028,8 @@ export function HomeScreen({
       {unreadableGameIds.length > 0 && (
         <UnreadableGamesDialog
           count={unreadableGameIds.length}
-          onKeep={() => void keepUnreadableGames(unreadableGameIds)}
+          onAskAgainLater={askAboutUnreadableGamesLater}
+          onDownloadBackup={downloadGamesBackup}
           onDelete={() => deleteUnreadableGames(unreadableGameIds)}
         />
       )}

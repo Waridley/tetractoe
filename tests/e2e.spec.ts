@@ -1767,7 +1767,7 @@ test("cached game list and archived logs survive an unreachable relay", async ({
   await contextB.close();
 });
 
-test("unreadable finished games prompt for deletion instead of a persistent warning", async ({ page }) => {
+test("unreadable finished games require a backup before deletion", async ({ page }) => {
   await openPage(page, "/");
   await expect(page.getByRole("heading", { name: "Active Games" })).toBeVisible();
 
@@ -1894,6 +1894,25 @@ test("unreadable finished games prompt for deletion instead of a persistent warn
   await page.reload();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Back Up 1 Game That Could Not Be Opened?" }),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Delete game" })).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Ask again later" }).click();
+  await expect(dialog).toHaveCount(0);
+
+  await page.reload();
+  await expect(dialog).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Back Up 1 Game That Could Not Be Opened?" }),
+  ).toBeVisible();
+
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download backup" }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toMatch(/^tetractoe-backup-.*\.json$/);
+
   await expect(
     page.getByRole("heading", { name: "Delete 1 Game That Could Not Be Opened?" }),
   ).toBeVisible();
