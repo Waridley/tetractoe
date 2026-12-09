@@ -630,6 +630,32 @@ p {
   max-width: 100%;
 }
 
+.notification-option {
+  display: flex;
+  flex: 1 1 100%;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.notification-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.notification-toggle input[type="checkbox"] {
+  width: 1.1rem;
+  height: 1.1rem;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.notification-option .hint {
+  margin: 0;
+}
+
 .card-list {
   list-style: none;
   padding: 0;

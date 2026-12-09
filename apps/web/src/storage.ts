@@ -10,6 +10,28 @@ export interface StoredIdentity extends Identity {
   createdAt: string;
 }
 
+export interface NotificationPreferences {
+  nudgeNotifications: boolean;
+}
+
+const NOTIFICATION_PREFERENCES_KEY = "notification-preferences";
+
+export async function loadNotificationPreferences(): Promise<NotificationPreferences> {
+  const stored = await getValue<Partial<NotificationPreferences>>(
+    NOTIFICATION_PREFERENCES_KEY,
+  );
+  return {
+    nudgeNotifications:
+      typeof stored?.nudgeNotifications === "boolean" ? stored.nudgeNotifications : true,
+  };
+}
+
+export async function saveNotificationPreferences(
+  preferences: NotificationPreferences,
+): Promise<void> {
+  await setValue(NOTIFICATION_PREFERENCES_KEY, preferences);
+}
+
 export interface Contact {
   pubkey: string;
   name: string;

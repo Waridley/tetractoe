@@ -316,7 +316,9 @@ the game closes or is purged. Moves by the creator never free their own slots.
 - Opt-in Web Push subscriptions are tied to participant public keys. The relay sends the other participant a generic notification containing only a game ID; board state and names are never sent.
 - Notifications have no server-side schedule or preference. The relay stores only the push subscriptions needed to deliver them.
 - A player whose opponent has been waiting for six hours can press **Nudge**. The relay verifies that the requester is a participant, the game is open, the opponent owns the turn, and the last move is at least six hours old, then sends a generic push to the opponent. Duplicate nudges for the same turn are suppressed in memory only.
-- Nudges are optional on the receiving end: they arrive only on devices that enabled notifications. There is no separate nudge preference and no scheduled reminder.
+- Nudges are optional even when notifications are on. Each device stores an `Allow nudges` preference in the app's local IndexedDB. The service worker reads it and silently drops nudge pushes when it is off; the relay never learns the preference.
+- Each encrypted move carries the sender's nudge preference. The recipient reads it from the decrypted move and hides the nudge button when the opponent has opted out. This is advisory for the sender's UI; delivery is still enforced by the recipient's service worker.
+- The relay stores no nudge preference and no scheduled reminder.
 - The receiving device keeps a local game-ID-to-opponent-name index. The service worker reads it to show the decrypted display name in the notification, falling back to the generic relay text when no local name exists. For a nudge, it shows “Name is waiting for your move.”
 - A service worker displays the notification and opens the matching game when clicked, reusing an open app window when possible.
 - VAPID keys are persisted by the relay unless supplied through environment variables.

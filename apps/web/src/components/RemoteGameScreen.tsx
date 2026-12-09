@@ -31,6 +31,7 @@ import type { GameMeta, MatchStatus, RematchStatus } from "../api";
 import {
   loadCachedGame,
   loadCachedGames,
+  loadNotificationPreferences,
   saveCachedGame,
   saveCachedGames,
   type CachedGame,
@@ -115,6 +116,7 @@ export function RemoteGameScreen({
   const [nudgeMessage, setNudgeMessage] = useState<string | null>(null);
   const [nudgeError, setNudgeError] = useState<string | null>(null);
   const [nudgedFor, setNudgedFor] = useState<string | null>(null);
+  const [peerNudgeNotifications, setPeerNudgeNotifications] = useState(true);
   const [notificationPromptOpen, setNotificationPromptOpen] = useState(false);
   const [rematch, setRematch] = useState<RematchStatus | null>(null);
   const [match, setMatch] = useState<MatchStatus | null>(null);
@@ -260,6 +262,7 @@ export function RemoteGameScreen({
       setPeerDisplayName(remoteName);
       setPeerFingerprint(fingerprint);
       setState(loaded.state);
+      setPeerNudgeNotifications(loaded.peerNudgeNotifications ?? true);
       setLatestEnvelope(loaded.latestEnvelope);
       historyRef.current =
         mergeHistory(cachedGameRef.current?.history, loaded.history, loaded.state) ?? null;
@@ -486,7 +489,15 @@ export function RemoteGameScreen({
     try {
       const next = applyMove(state, { place, handoff });
       const previousHash = latestEnvelope ? await hashEnvelope(latestEnvelope) : game.genesisHash;
-      const envelope = await createMoveEnvelope(game, next, identity, peerPubkey, previousHash);
+      const preferences = await loadNotificationPreferences();
+      const envelope = await createMoveEnvelope(
+        game,
+        next,
+        identity,
+        peerPubkey,
+        previousHash,
+        preferences.nudgeNotifications,
+      );
       const result = await postMove(game.id, envelope);
       const updatedGame: GameMeta = result.pairToken
         ? { ...game, pairToken: result.pairToken }
@@ -608,7 +619,15 @@ export function RemoteGameScreen({
       const myIndex = playerIndexFor(game, identity.publicKeyId);
       const next = applyMove(state, { place: null, handoff: null, forfeitBy: myIndex });
       const previousHash = latestEnvelope ? await hashEnvelope(latestEnvelope) : game.genesisHash;
-      const envelope = await createMoveEnvelope(game, next, identity, peerPubkey, previousHash);
+      const preferences = await loadNotificationPreferences();
+      const envelope = await createMoveEnvelope(
+        game,
+        next,
+        identity,
+        peerPubkey,
+        previousHash,
+        preferences.nudgeNotifications,
+      );
       const result = await postMove(game.id, envelope);
       const updatedGame: GameMeta = result.pairToken
         ? { ...game, pairToken: result.pairToken }
@@ -1078,6 +1097,7 @@ export function RemoteGameScreen({
     activeGame &&
     relayReady &&
     !busy &&
+    peerNudgeNotifications &&
     state.turn !== myIndex &&
     Date.now() - Date.parse(game.updatedAt) >= NUDGE_AFTER_MS &&
     nudgedFor !== game.updatedAt;

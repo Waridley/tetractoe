@@ -217,6 +217,8 @@ Open “Settings” and press **Enable notifications** on each device where you 
 
 Nudges are on-demand, not scheduled. If your opponent has been waiting for your move for six hours, the game shows a **Nudge** button. Pressing it asks the relay to send a generic reminder to that opponent; the relay stores no reminder schedule and no nudge history. Opponents receive nudges only on devices where notifications are enabled. Nudges appear as “Name is waiting for your move” when the local opponent name is known.
 
+Nudges can be turned off per device with **Allow nudges** in Settings, even while other notifications stay on. The setting is enforced on the receiving device: the service worker drops nudge notifications when it is off. Your moves also carry the preference so opponents can hide the nudge button, but a nudge is always dropped locally when you have opted out.
+
 Web Push requires an installed PWA with an active service worker. On iOS this requires iOS 16.4 or later and the app added to the Home Screen. The relay generates and persists VAPID keys in SQLite unless `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` are set.
 
 ## Accessibility

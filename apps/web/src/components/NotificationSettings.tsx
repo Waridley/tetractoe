@@ -7,6 +7,10 @@ import {
   notificationsSupported,
   type NotificationState,
 } from "../notifications";
+import {
+  loadNotificationPreferences,
+  saveNotificationPreferences,
+} from "../storage";
 
 interface NotificationSettingsProps {
   relayReady: boolean;
@@ -19,6 +23,8 @@ export function NotificationSettings({ relayReady }: NotificationSettingsProps) 
     subscribed: false,
   });
   const [busy, setBusy] = useState(false);
+  const [nudgeBusy, setNudgeBusy] = useState(false);
+  const [nudgeNotifications, setNudgeNotifications] = useState(true);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -39,6 +45,15 @@ export function NotificationSettings({ relayReady }: NotificationSettingsProps) 
             subscribed: false,
           });
         }
+      }
+
+      try {
+        const preferences = await loadNotificationPreferences();
+        if (!cancelled) {
+          setNudgeNotifications(preferences.nudgeNotifications);
+        }
+      } catch {
+        // Nudges default to on when the preference cannot be read.
       }
     }
 
@@ -71,6 +86,22 @@ export function NotificationSettings({ relayReady }: NotificationSettingsProps) 
     }
   }
 
+  async function toggleNudgeNotifications(enabled: boolean) {
+    setNudgeNotifications(enabled);
+    setNudgeBusy(true);
+    setMessage(null);
+    setError(null);
+    try {
+      await saveNotificationPreferences({ nudgeNotifications: enabled });
+      setMessage(enabled ? "Nudges are on." : "Nudges are off.");
+    } catch (caught) {
+      setNudgeNotifications(!enabled);
+      setError(caught instanceof Error ? caught.message : "Could not update nudge settings.");
+    } finally {
+      setNudgeBusy(false);
+    }
+  }
+
   const permissionBlocked = state.permission === "denied";
 
   return (
@@ -100,6 +131,24 @@ export function NotificationSettings({ relayReady }: NotificationSettingsProps) 
             {state.subscribed ? "Disable notifications" : "Enable notifications"}
           </button>
           {!relayReady && <p className="muted">Connect to change notification settings.</p>}
+          {state.subscribed && (
+            <div className="notification-option">
+              <label className="notification-toggle">
+                <input
+                  type="checkbox"
+                  checked={nudgeNotifications}
+                  onChange={(event) =>
+                    void toggleNudgeNotifications(event.currentTarget.checked)
+                  }
+                  disabled={nudgeBusy || !relayReady}
+                />
+                Allow nudges
+              </label>
+              <p className="hint">
+                Let opponents send you a reminder when it's your turn.
+              </p>
+            </div>
+          )}
         </>
       )}
       {message && (

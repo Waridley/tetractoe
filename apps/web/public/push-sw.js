@@ -15,6 +15,7 @@ const APP_DB_NAME = "tetractoe";
 const APP_DB_VERSION = 1;
 const APP_DB_STORE = "kv";
 const APP_IDENTITY_KEY = "identity";
+const NOTIFICATION_PREFERENCES_KEY = "notification-preferences";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -94,6 +95,40 @@ async function lookupNotificationGame(gameId) {
 async function lookupNotificationPeerName(gameId) {
   const game = await lookupNotificationGame(gameId);
   return game.peerName;
+}
+
+/** Read this device's local nudge preference. Missing values default to on. */
+async function lookupNotificationPreferences() {
+  let database = null;
+  try {
+    database = await openAppDatabase();
+    if (!database || !database.objectStoreNames.contains(APP_DB_STORE)) {
+      return { nudgeNotifications: true };
+    }
+
+    return await new Promise((resolve) => {
+      const transaction = database.transaction(APP_DB_STORE, "readonly");
+      const request = transaction.objectStore(APP_DB_STORE).get(
+        NOTIFICATION_PREFERENCES_KEY,
+      );
+      request.onsuccess = () => {
+        const preferences = request.result;
+        resolve({
+          nudgeNotifications:
+            preferences && typeof preferences.nudgeNotifications === "boolean"
+              ? preferences.nudgeNotifications
+              : true,
+        });
+      };
+      request.onerror = () => resolve({ nudgeNotifications: true });
+    });
+  } catch {
+    return { nudgeNotifications: true };
+  } finally {
+    if (database) {
+      database.close();
+    }
+  }
 }
 
 /** Read the identity this device already keeps for decrypting games. */
@@ -343,6 +378,10 @@ async function lookupRemoteGameResult(gameId, peerName) {
   }
 }
 
+function shouldDisplayNotification(payload, preferences) {
+  return payload.kind !== "nudge" || preferences.nudgeNotifications;
+}
+
 function gameUrl(gameId) {
   return gameId
     ? new URL(`/?game=${encodeURIComponent(gameId)}`, self.registration.scope).href
@@ -390,6 +429,13 @@ self.addEventListener("push", (event) => {
 
   event.waitUntil(
     (async () => {
+      if (payload.kind === "nudge") {
+        const preferences = await lookupNotificationPreferences();
+        if (!shouldDisplayNotification(payload, preferences)) {
+          return;
+        }
+      }
+
       const cached = await lookupNotificationGame(gameId);
       const peerName = cached.peerName;
       let result = cached.result;

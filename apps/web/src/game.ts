@@ -77,6 +77,8 @@ type GameDecryptor = (
   aad: string,
 ) => Promise<unknown>;
 
+type MoveState = GameState & { nudgeNotifications?: unknown };
+
 async function gameDecryptor(
   game: GameMeta,
   identity: StoredIdentity,
@@ -110,12 +112,18 @@ export async function loadGameState(
   state: GameState;
   latestEnvelope: MoveEnvelope | null;
   history: GameState[];
+  peerNudgeNotifications: boolean | null;
 }> {
   const game = detail.game;
 
   if (detail.moves.length === 0) {
     const initial = createInitialState();
-    return { state: initial, latestEnvelope: null, history: [initial] };
+    return {
+      state: initial,
+      latestEnvelope: null,
+      history: [initial],
+      peerNudgeNotifications: null,
+    };
   }
 
   const peerJwk = JSON.parse(peerPubkey) as JsonWebKey;
@@ -128,6 +136,7 @@ export async function loadGameState(
 
   let previous: GameState | null = savedPrevious;
   let history: GameState[];
+  let peerNudgeNotifications: boolean | null = null;
   if (savedPrevious) {
     const prefix = (localHistory ?? []).filter((state) => state.seq <= savedPrevious.seq);
     history = normalizeHistory(prefix, savedPrevious) ?? [savedPrevious];
@@ -162,7 +171,13 @@ export async function loadGameState(
       move.ciphertext,
       move.iv,
       envelopeAad(move),
-    )) as GameState;
+    )) as MoveState;
+    if (
+      move.actorPubkey === peerPubkey &&
+      typeof decryptedRaw.nudgeNotifications === "boolean"
+    ) {
+      peerNudgeNotifications = decryptedRaw.nudgeNotifications;
+    }
     const decrypted: GameState = { ...decryptedRaw, forfeitBy: decryptedRaw.forfeitBy ?? null };
 
     if (previous) {
@@ -183,6 +198,7 @@ export async function loadGameState(
     state,
     latestEnvelope: detail.moves[detail.moves.length - 1],
     history: normalizeHistory(history, state) ?? [state],
+    peerNudgeNotifications,
   };
 }
 
@@ -192,6 +208,7 @@ export async function createMoveEnvelope(
   identity: StoredIdentity,
   peerPubkey: string,
   previousHash: string,
+  nudgeNotifications: boolean,
 ): Promise<MoveEnvelope> {
   const peerJwk = JSON.parse(peerPubkey) as JsonWebKey;
   const { key: gameKey } = await gameKeyFor(game, identity, peerJwk);
@@ -204,7 +221,11 @@ export async function createMoveEnvelope(
     prevHash: previousHash,
   });
 
-  const { ciphertext, iv } = await encryptState(nextState, gameKey, aad);
+  const { ciphertext, iv } = await encryptState(
+    { ...nextState, nudgeNotifications },
+    gameKey,
+    aad,
+  );
   const payload = {
     gameId: game.id,
     seq: nextState.seq,

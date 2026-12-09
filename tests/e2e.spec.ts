@@ -1291,6 +1291,10 @@ test("PWA install criteria are available from the production build", async ({ br
         peerName: string | null,
         result?: string | null,
       ) => { title: string; body: string };
+      shouldDisplayNotification: (
+        payload: { kind?: string },
+        preferences: { nudgeNotifications: boolean },
+      ) => boolean;
       gameUrl: (gameId: string | null) => string;
     };
     const peerName = await worker.lookupNotificationPeerName("notification-test-game");
@@ -1307,6 +1311,14 @@ test("PWA install criteria are available from the production build", async ({ br
       moveTitle: moveContent.title,
       nudgeTitle: nudgeContent.title,
       nudgeBody: nudgeContent.body,
+      nudgeShown: worker.shouldDisplayNotification(
+        { kind: "nudge" },
+        { nudgeNotifications: true },
+      ),
+      nudgeDropped: worker.shouldDisplayNotification(
+        { kind: "nudge" },
+        { nudgeNotifications: false },
+      ),
       url: worker.gameUrl("notification-test-game"),
     };
   });
@@ -1316,7 +1328,37 @@ test("PWA install criteria are available from the production build", async ({ br
   expect(notificationCopy.moveTitle).toBe("Amber Badger made a move");
   expect(notificationCopy.nudgeTitle).toBe("Amber Badger is waiting for your move");
   expect(notificationCopy.nudgeBody).toContain("take your turn");
+  expect(notificationCopy.nudgeShown).toBe(true);
+  expect(notificationCopy.nudgeDropped).toBe(false);
   expect(notificationCopy.url).toBe(`${installUrl}?game=notification-test-game`);
+
+  // The service worker reads the device-local opt-out from the same store the
+  // app writes, so a nudge push is dropped before it can be shown.
+  await page.evaluate(async () => {
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open("tetractoe", 1);
+      request.onsuccess = () => {
+        const database = request.result;
+        const transaction = database.transaction("kv", "readwrite");
+        transaction
+          .objectStore("kv")
+          .put({ nudgeNotifications: false }, "notification-preferences");
+        transaction.oncomplete = () => {
+          database.close();
+          resolve();
+        };
+        transaction.onerror = () => reject(transaction.error);
+      };
+      request.onerror = () => reject(request.error);
+    });
+  });
+  const nudgePreferences = await serviceWorkerHandle.evaluate(async () => {
+    const worker = self as unknown as {
+      lookupNotificationPreferences: () => Promise<{ nudgeNotifications: boolean }>;
+    };
+    return worker.lookupNotificationPreferences();
+  });
+  expect(nudgePreferences.nudgeNotifications).toBe(false);
 
   const cdp = await context.newCDPSession(page);
   await cdp.send("Page.enable");
@@ -2750,6 +2792,73 @@ test("nudge is offered after six hours and sends a reminder", async ({
     return { status: response.status, body: await response.json() };
   }, gameId);
   expect(duplicate.status).toBe(409);
+
+  await contextB.close();
+});
+
+test("a nudge opt-out hides the opponent's nudge button", async ({
+  browser,
+  page: pageA,
+}) => {
+  await openPage(pageA, "/");
+  await pageA.getByRole("button", { name: "Create invite link" }).click();
+  const inviteLink = await pageA.locator("#invite-link").inputValue();
+
+  const contextB = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  await installNotificationStubs(contextB);
+  const pageB = await contextB.newPage();
+  await openPage(pageB, inviteLink);
+  await pageB.getByRole("button", { name: "Accept invite and start game" }).click();
+  await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
+
+  // Enable notifications, then opt out of nudges before sending any moves so
+  // the opt-out travels in the opening move.
+  await pageB.getByRole("button", { name: "Settings", exact: true }).click();
+  await pageB.getByRole("button", { name: "Enable notifications" }).click();
+  const allowNudges = pageB.getByLabel("Allow nudges");
+  await expect(allowNudges).toBeChecked();
+  await allowNudges.uncheck();
+  await expect(pageB.getByText("Nudges are off.", { exact: true })).toBeVisible();
+  await pageB.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
+
+  await selectAndHand(pageB, "Light Small Round Hollow");
+
+  await pageA.reload();
+  await expect(pageA.getByRole("heading", { name: "Active Games" })).toBeVisible();
+  await pageA.getByRole("button", { name: /^Game with / }).first().click();
+  await expect(pageA.getByRole("heading", { name: /^Game with / })).toBeVisible();
+
+  await pageA.getByRole("button", { name: "A1, empty" }).click();
+  await selectAndHand(pageA, "Dark Small Round Hollow");
+  await expect(pageA.locator(".status")).toContainText("Waiting for");
+
+  const gameId = await pageA.evaluate(() =>
+    new URL(window.location.href).searchParams.get("game"),
+  );
+  expect(gameId).toBeTruthy();
+
+  ageGame(gameId!, 7);
+  await pageA.getByRole("button", { name: "Refresh" }).click();
+  await expect(pageA.getByRole("button", { name: /^Nudge / })).toHaveCount(0);
+
+  const preferences = await pageB.evaluate(async () => {
+    return new Promise<unknown>((resolve, reject) => {
+      const request = indexedDB.open("tetractoe", 1);
+      request.onsuccess = () => {
+        const database = request.result;
+        const transaction = database.transaction("kv", "readonly");
+        const get = transaction.objectStore("kv").get("notification-preferences");
+        get.onsuccess = () => {
+          database.close();
+          resolve(get.result);
+        };
+        get.onerror = () => reject(get.error);
+      };
+      request.onerror = () => reject(request.error);
+    });
+  });
+  expect(preferences).toEqual({ nudgeNotifications: false });
 
   await contextB.close();
 });
