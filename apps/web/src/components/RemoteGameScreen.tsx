@@ -51,6 +51,7 @@ import { ScreenStatus } from "./ScreenStatus";
 import { BoardSkeleton } from "./LoadingSkeleton";
 import { DoneIcon, RematchIcon } from "./ActionIcons";
 import { useDelayedFlag } from "../useDelayedFlag";
+import { realtime } from "../realtime";
 import type { Theme, ViewMode } from "../types";
 import { isAutomaticName } from "../peerNames";
 import {
@@ -112,6 +113,7 @@ export function RemoteGameScreen({
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [realtimeConnected, setRealtimeConnected] = useState(realtime.isConnected());
   const [nudgeBusy, setNudgeBusy] = useState(false);
   const [nudgeMessage, setNudgeMessage] = useState<string | null>(null);
   const [nudgeError, setNudgeError] = useState<string | null>(null);
@@ -333,6 +335,44 @@ export function RemoteGameScreen({
     }
   }, [contacts, gameId, identity, onRelayUnavailable, peerName, refreshOffers, relayReady]);
 
+  useEffect(
+    () => realtime.onStatus((status) => setRealtimeConnected(status === "connected")),
+    [],
+  );
+
+  // Live hints for this game turn into the same refresh path the poll uses.
+  // A hint that matches the sequence already on screen is the player's own move,
+  // so it needs no fetch. Offers refresh without disturbing a pending placement.
+  useEffect(() => {
+    return realtime.subscribeGame(gameId, (hint) => {
+      if (!relayReady) {
+        return;
+      }
+      if (hint.type === "resync") {
+        if (busy || pendingPlacement !== null || selectedPiece !== null) {
+          return;
+        }
+        void refresh();
+        return;
+      }
+      if (hint.kind === "offers") {
+        void refreshOffers();
+        return;
+      }
+      if (busy || pendingPlacement !== null || selectedPiece !== null) {
+        return;
+      }
+      if (
+        state &&
+        hint.lastSeq === state.seq &&
+        (game?.closedAt ?? null) === hint.closedAt
+      ) {
+        return;
+      }
+      void refresh();
+    });
+  }, [busy, game, gameId, pendingPlacement, refresh, refreshOffers, relayReady, selectedPiece, state]);
+
   useEffect(() => {
     let cancelled = false;
 
@@ -370,7 +410,7 @@ export function RemoteGameScreen({
     void start();
     const timer = window.setInterval(() => {
       void tick();
-    }, 5000);
+    }, realtimeConnected ? 30000 : 5000);
     window.addEventListener("focus", tick);
 
     return () => {
@@ -378,7 +418,7 @@ export function RemoteGameScreen({
       window.clearInterval(timer);
       window.removeEventListener("focus", tick);
     };
-  }, [busy, gameId, identity.publicKeyId, peerName, pendingPlacement, refresh, selectedPiece]);
+  }, [busy, gameId, identity.publicKeyId, pendingPlacement, peerName, realtimeConnected, refresh, selectedPiece]);
 
   const acceptedRematchId = rematch?.status === "accepted" ? rematch.newGameId : null;
 

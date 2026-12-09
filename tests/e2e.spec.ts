@@ -4304,7 +4304,7 @@ test("full asynchronous game reaches a winning line", async ({ browser, page: pa
   }
   await expect(pageB.getByRole("button", { name: "Rematch" })).toBeVisible();
 
-  await pageA.getByRole("button", { name: "Refresh" }).click();
+  // The opponent's screen receives the winning move over the live hint.
   await expect(pageA.locator(".status")).toContainText("wins with a Dark line in column 1");
   await expect(pageA.locator(".cell.winning")).toHaveCount(4);
   await expect(pageA.getByRole("button", { name: "Done" })).toBeVisible();
@@ -4320,6 +4320,78 @@ test("full asynchronous game reaches a winning line", async ({ browser, page: pa
   await pageA.locator(".game-log summary").click();
   await expect(pageA.locator(".game-log .card")).toHaveCount(1);
   await expect(pageA.locator(".game-log")).toContainText("won");
+
+  await contextB.close();
+});
+
+test("a live update reaches the opponent without a manual refresh", async ({
+  browser,
+  page: pageA,
+}) => {
+  await openPage(pageA, "/");
+  await pageA.getByRole("button", { name: "Create invite link" }).click();
+  const inviteLink = await pageA.locator("#invite-link").inputValue();
+
+  const contextB = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const pageB = await contextB.newPage();
+  const liveStream = pageB.waitForResponse(
+    (response) => response.url().includes("/api/events") && response.status() === 200,
+  );
+
+  await openPage(pageB, inviteLink);
+  await liveStream;
+  await pageB.getByRole("button", { name: "Accept invite and start game" }).click();
+  await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
+
+  await selectAndHand(pageB, "Light Small Round Hollow");
+  await expect(pageB.locator(".status")).toContainText("Waiting for");
+
+  await pageA.reload();
+  await expect(pageA.getByRole("heading", { name: "Active Games" })).toBeVisible();
+  await pageA.getByRole("button", { name: /^Game with / }).first().click();
+  await expect(pageA.getByRole("heading", { name: /^Game with / })).toBeVisible();
+  await expect(pageA.locator(".status")).toContainText("Your turn");
+
+  await pageA.getByRole("button", { name: "A2, empty" }).click();
+  await selectAndHand(pageA, "Dark Big Round Hollow");
+
+  // The opponent's screen updates from the live hint, not the slow safety poll.
+  await expect(pageB.locator(".status")).toContainText("Your turn", { timeout: 3000 });
+
+  await contextB.close();
+});
+
+test("polling still syncs when live updates are unavailable", async ({
+  browser,
+  page: pageA,
+}) => {
+  await openPage(pageA, "/");
+  await pageA.getByRole("button", { name: "Create invite link" }).click();
+  const inviteLink = await pageA.locator("#invite-link").inputValue();
+
+  const contextB = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const pageB = await contextB.newPage();
+  // Simulate a browser or proxy that cannot hold the live stream open.
+  await pageB.route("**/api/events", (route) => route.abort());
+
+  await openPage(pageB, inviteLink);
+  await pageB.getByRole("button", { name: "Accept invite and start game" }).click();
+  await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
+
+  await selectAndHand(pageB, "Light Small Round Hollow");
+  await expect(pageB.locator(".status")).toContainText("Waiting for");
+
+  await pageA.reload();
+  await expect(pageA.getByRole("heading", { name: "Active Games" })).toBeVisible();
+  await pageA.getByRole("button", { name: /^Game with / }).first().click();
+  await expect(pageA.getByRole("heading", { name: /^Game with / })).toBeVisible();
+  await expect(pageA.locator(".status")).toContainText("Your turn");
+
+  await pageA.getByRole("button", { name: "A2, empty" }).click();
+  await selectAndHand(pageA, "Dark Big Round Hollow");
+
+  // Without the stream the regular short poll still brings the move in.
+  await expect(pageB.locator(".status")).toContainText("Your turn", { timeout: 12000 });
 
   await contextB.close();
 });

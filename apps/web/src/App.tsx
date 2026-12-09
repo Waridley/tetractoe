@@ -37,6 +37,7 @@ import {
 import { backupFileName, createBackupPayload, parseBackup } from "./backup";
 import { applyContactShare, readContactShareFile } from "./contactShare";
 import { publishProfile, peerPubkeyFor } from "./game";
+import { realtime } from "./realtime";
 import { restoreClosedGames } from "./restoreGames";
 import { mergeHistory } from "./history";
 import { generateDisplayName } from "./displayNames";
@@ -769,6 +770,18 @@ export default function App() {
     window.addEventListener("online", handleOnline);
     return () => window.removeEventListener("online", handleOnline);
   }, [offline, retryConnection]);
+
+  // The stream is optional: hold it while the session is usable, and drop it
+  // when the app goes offline or the identity changes. Screens fall back to
+  // polling whenever it is disconnected.
+  useEffect(() => {
+    if (identity && sessionReady && !offline) {
+      realtime.start();
+    } else {
+      realtime.stop();
+    }
+    return () => realtime.stop();
+  }, [identity?.publicKeyId, offline, sessionReady]);
 
   const createGameWith = useCallback(
     async (contact: Contact, stack = false) => {

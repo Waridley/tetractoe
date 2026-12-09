@@ -48,6 +48,7 @@ import { CardSkeleton } from "./LoadingSkeleton";
 import { UnreadableGamesDialog } from "./UnreadableGamesDialog";
 import { DoneIcon, PlayIcon, RematchIcon } from "./ActionIcons";
 import { useDelayedFlag } from "../useDelayedFlag";
+import { realtime } from "../realtime";
 import { useInstallPrompt } from "../installPrompt";
 import { resolvePeerNames, type GameWithRemoteName } from "../peerNames";
 import {
@@ -115,6 +116,7 @@ export function HomeScreen({
   contactsRef.current = contacts;
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [realtimeConnected, setRealtimeConnected] = useState(realtime.isConnected());
   const [error, setError] = useState<string | null>(null);
   const [unreadableGameIds, setUnreadableGameIds] = useState<string[]>([]);
   const [inviteLink, setInviteLink] = useState<string | null>(null);
@@ -412,6 +414,38 @@ export function HomeScreen({
   const refreshRef = useRef(refresh);
   refreshRef.current = refresh;
 
+  useEffect(
+    () => realtime.onStatus((status) => setRealtimeConnected(status === "connected")),
+    [],
+  );
+
+  // Live hints only trigger a fetch when the list may actually have changed.
+  // A resync (after reconnecting) always refreshes so missed events are caught.
+  useEffect(() => {
+    return realtime.subscribe((hint) => {
+      if (!relayReady) {
+        return;
+      }
+      if (hint.type === "resync") {
+        void refreshRef.current();
+        return;
+      }
+      if (hint.kind === "offers") {
+        void refreshRef.current();
+        return;
+      }
+      const known = gamesRef.current.find((game) => game.meta.id === hint.gameId)?.meta;
+      if (
+        known &&
+        known.lastSeq === hint.lastSeq &&
+        (known.closedAt ?? null) === hint.closedAt
+      ) {
+        return;
+      }
+      void refreshRef.current();
+    });
+  }, [relayReady]);
+
   function applyGameUpdate(summary: CachedGame) {
     const next = gamesRef.current.map((game) =>
       game.meta.id === summary.meta.id ? summary : game,
@@ -591,7 +625,7 @@ export function HomeScreen({
     void start();
     const timer = window.setInterval(() => {
       void tick();
-    }, 10000);
+    }, realtimeConnected ? 30000 : 10000);
     window.addEventListener("focus", tick);
 
     return () => {
@@ -600,7 +634,7 @@ export function HomeScreen({
       window.clearInterval(timer);
       window.removeEventListener("focus", tick);
     };
-  }, [gamesVersion, identity.publicKeyId, relayReady]);
+  }, [gamesVersion, identity.publicKeyId, realtimeConnected, relayReady]);
 
   async function handleInvite() {
     setCopyStatus(null);

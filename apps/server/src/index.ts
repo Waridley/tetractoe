@@ -16,6 +16,7 @@ import {
   verifyText,
 } from "@tetractoe/crypto";
 import { classifyCreation } from "./admission.js";
+import { EventHub, formatHeartbeat, formatRetry, DEFAULT_RETRY_MS, type GameEventKind } from "./events.js";
 import { mintPairToken, verifyPairToken } from "./pairToken.js";
 import { createChallengeStore } from "./pow.js";
 import {
@@ -43,11 +44,16 @@ const SESSION_COOKIE = "tl_session";
 const SESSION_TTL = 1000 * 60 * 60 * 24 * 30;
 const NONCE_TTL = 1000 * 60 * 5;
 const NUDGE_AFTER_MS = 1000 * 60 * 60 * 6;
+const EVENT_HEARTBEAT_MS = 1000 * 30;
 
 // Nudges are on-demand only. The relay keeps no reminder schedule or
 // preference, just a small in-memory set to prevent duplicate nudges for the
 // same turn while the process is running.
 const nudgedTurns = new Set<string>();
+
+// Live update streams are metadata-only hints. The client still pulls the
+// encrypted snapshot over the normal API, so the relay stays blind.
+const eventHub = new EventHub();
 
 function envDuration(name: string, fallback: number): number {
   const configured = Number(process.env[name]);
@@ -249,6 +255,10 @@ function setRestriction(
 
 function opposingPlayer(game: GameRow, pubkey: string): string {
   return game.player_a === pubkey ? game.player_b : game.player_a;
+}
+
+function gameRowById(id: string): GameRow | undefined {
+  return db.prepare("SELECT * FROM games WHERE id = ?").get(id) as unknown as GameRow | undefined;
 }
 
 /** The player whose turn it is, derived from the last accepted move. */
@@ -524,6 +534,31 @@ async function notifyOtherParticipant(
   );
 }
 
+/**
+ * Tell both participants' open streams that a game changed. The payload is
+ * metadata the relay already returns from the normal API; no ciphertext or
+ * decrypted state travels over the stream.
+ */
+function emitGameHint(game: GameRow, kind: GameEventKind): void {
+  eventHub.emit([game.player_a, game.player_b], {
+    kind,
+    gameId: game.id,
+    lastSeq: game.last_seq,
+    updatedAt: game.updated_at,
+    closedAt: game.closed_at ?? null,
+  });
+}
+
+const eventHeartbeat = setInterval(() => {
+  eventHub.heartbeat((token, pubkey) => {
+    const session = db
+      .prepare("SELECT pubkey FROM sessions WHERE token = ? AND expires > ?")
+      .get(token, Date.now()) as unknown as { pubkey: string } | undefined;
+    return session?.pubkey === pubkey;
+  });
+}, EVENT_HEARTBEAT_MS);
+eventHeartbeat.unref();
+
 const envelopeSchema = z.object({
   gameId: z.string().min(1).max(100),
   seq: z.number().int().positive(),
@@ -657,6 +692,47 @@ app.post("/api/auth/session", async (request, reply) => {
 
 app.get("/api/me", async (request) => {
   return { pubkey: authPubkey(request) };
+});
+
+/**
+ * Live update stream. Authenticated by the session cookie; the response is
+ * hijacked so the connection can stay open beyond Fastify's normal lifecycle.
+ * Streams only carry metadata hints, and they are capped per identity because
+ * multiple devices may share one identity.
+ */
+app.get("/api/events", async (request, reply) => {
+  const pubkey = authPubkey(request);
+  const token = request.cookies[SESSION_COOKIE];
+  if (!pubkey || !token) {
+    return reply.code(401).send({ error: "unauthorized" });
+  }
+
+  const connection = eventHub.add(
+    pubkey,
+    token,
+    (chunk) => reply.raw.write(chunk),
+    () => reply.raw.end(),
+  );
+  if (!connection) {
+    return reply.code(429).send({ error: "too many open streams" });
+  }
+
+  reply.hijack();
+  reply.raw.writeHead(200, {
+    "content-type": "text/event-stream; charset=utf-8",
+    "cache-control": "no-store",
+    "x-content-type-options": "nosniff",
+    connection: "keep-alive",
+    "x-accel-buffering": "no",
+  });
+  reply.raw.write(formatRetry(DEFAULT_RETRY_MS));
+  reply.raw.write(formatHeartbeat());
+
+  const cleanup = () => {
+    eventHub.remove(connection);
+  };
+  reply.raw.on("close", cleanup);
+  reply.raw.on("error", cleanup);
 });
 
 app.get("/api/push/config", async (request, reply) => {
@@ -920,6 +996,7 @@ app.post("/api/games", async (request, reply) => {
       pubkey,
       "You have a new match invitation. Open the game to accept by playing or decline it.",
     );
+    emitGameHint(row, "offers");
   }
 
   return reply.code(existing ? 200 : 201).send({ game: gameMeta(row), existing });
@@ -1092,6 +1169,7 @@ app.post("/api/games/:id/over", async (request, reply) => {
   ensureGameUnreviewed(params.id, game.player_a);
   ensureGameUnreviewed(params.id, game.player_b);
 
+  emitGameHint(game, "meta");
   return { game: gameMeta(game, reviewedAtFor(params.id, pubkey)) };
 });
 
@@ -1118,6 +1196,7 @@ app.post("/api/games/:id/close", async (request, reply) => {
   const reviewedAt = markGameReviewed(params.id, pubkey);
   ensureGameUnreviewed(params.id, opposingPlayer(row, pubkey));
 
+  emitGameHint(row, "meta");
   return { game: gameMeta(row, reviewedAt) };
 });
 
@@ -1265,6 +1344,19 @@ app.post("/api/games/:id/rematch", async (request, reply) => {
         .prepare("SELECT * FROM rematch_requests WHERE game_id = ?")
         .get(params.id) as unknown as RematchRow;
 
+      // The decline closes the pending rematch game and changes offers on both
+      // sides, so both game screens receive a hint.
+      if (rematch.new_game_id) {
+        const closedNewGame = gameRowById(rematch.new_game_id);
+        if (closedNewGame) {
+          emitGameHint(closedNewGame, "meta");
+        }
+      }
+      const declinedGame = gameRowById(params.id);
+      if (declinedGame) {
+        emitGameHint(declinedGame, "offers");
+      }
+
       // Cancelling your own request does not restrict the other player.
       if (rematch.requested_by !== pubkey) {
         const duration = body.durationMinutes === undefined ? 1440 : body.durationMinutes;
@@ -1320,6 +1412,12 @@ app.post("/api/games/:id/rematch", async (request, reply) => {
       );
     }
 
+    emitGameHint(created, "offers");
+    const requestedOldGame = gameRowById(params.id);
+    if (requestedOldGame) {
+      emitGameHint(requestedOldGame, "offers");
+    }
+
     return { rematch: publicRematch(rematch) };
   }
 
@@ -1361,6 +1459,17 @@ app.post("/api/games/:id/rematch", async (request, reply) => {
   rematch = db
     .prepare("SELECT * FROM rematch_requests WHERE game_id = ?")
     .get(params.id) as unknown as RematchRow;
+
+  const acceptedOldGame = gameRowById(params.id);
+  if (acceptedOldGame) {
+    emitGameHint(acceptedOldGame, "offers");
+  }
+  if (newGameId) {
+    const acceptedNewGame = gameRowById(newGameId);
+    if (acceptedNewGame) {
+      emitGameHint(acceptedNewGame, "meta");
+    }
+  }
 
   return { rematch: publicRematch(rematch) };
 });
@@ -1416,6 +1525,7 @@ app.post("/api/games/:id/match", async (request, reply) => {
     match = db
       .prepare("SELECT * FROM match_requests WHERE game_id = ?")
       .get(params.id) as unknown as MatchRequestRow;
+    emitGameHint(game, "offers");
     return { match: publicMatch(match) };
   }
 
@@ -1428,6 +1538,11 @@ app.post("/api/games/:id/match", async (request, reply) => {
   match = db
     .prepare("SELECT * FROM match_requests WHERE game_id = ?")
     .get(params.id) as unknown as MatchRequestRow;
+
+  const declinedMatchGame = gameRowById(params.id);
+  if (declinedMatchGame) {
+    emitGameHint(declinedMatchGame, "offers");
+  }
 
   // Cancelling your own invitation does not restrict the other player.
   if (match.requested_by !== pubkey) {
@@ -1687,6 +1802,13 @@ app.post("/api/games/:id/moves", async (request, reply) => {
   } catch (error) {
     db.exec("ROLLBACK");
     throw error;
+  }
+
+  const updatedGame = db
+    .prepare("SELECT * FROM games WHERE id = ?")
+    .get(params.id) as unknown as GameRow | undefined;
+  if (updatedGame) {
+    emitGameHint(updatedGame, "move");
   }
 
   void notifyOtherParticipant(game, pubkey);

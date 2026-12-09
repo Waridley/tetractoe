@@ -39,7 +39,7 @@ The game is asynchronous: players do not need to be online at the same time. Gam
 | Game state | End-to-end encrypted relay; server cannot read state |
 | Validation | Client-side rules validation; server validates envelope integrity only |
 | Storage | SQLite for MVP; Postgres later if needed |
-| Notifications | Polling plus opt-in Web Push notifications and on-demand nudges |
+| Notifications | Live update hints over Server-Sent Events with polling fallback, plus opt-in Web Push notifications and on-demand nudges |
 
 ## 3. Goals and non-goals
 
@@ -242,6 +242,8 @@ The server does not inspect plaintext, validate moves, or determine winners.
 ### Client sync
 
 - Fetch the newest encrypted snapshots; older move snapshots are not retained by the relay.
+- While the app is open, a metadata-only update hint arrives over Server-Sent Events; the client then fetches the snapshot through the normal API. Hints carry only a game ID and its sequence/closed state, never ciphertext.
+- The stream is optional. If it cannot be opened or gives up, the match list and game screen fall back to short polling; while the stream is held, polling continues at a slower safety cadence.
 - Append every decrypted state to the device’s local game history.
 - Decrypt with the derived game key.
 - Validate signatures and hash chain; use the local history as the previous state when the relay returns only the newest snapshot.
@@ -309,9 +311,14 @@ the game closes or is purged. Moves by the creator never free their own slots.
 - `POST /api/games/:id/nudge` — send an on-demand reminder to the opponent if the game is open, the opponent owns the turn, and the last move is at least six hours old. No nudge schedule or history is stored.
 - Forfeiture is an encrypted state transition, not a server adjudication action.
 
+### Live updates
+
+- `GET /api/events` — an authenticated Server-Sent Events stream. After a move, rematch, match response, or game close, the relay sends a metadata-only hint (`kind`, `gameId`, `lastSeq`, `updatedAt`, `closedAt`). The client then fetches the encrypted snapshot from the normal API. Hints never carry ciphertext or decrypted state.
+- Streams are capped per identity because multiple devices may share one identity. Heartbeats keep them alive and close streams whose session has expired.
+
 ### Notifications
 
-- The match list and game screen poll while the app is open.
+- The match list and game screen receive live update hints over Server-Sent Events while the app is open. Polling remains the fallback when the stream is unavailable, so sync still works without it.
 - After the first remote move sent from a device, the game offers to enable notifications. Accepting asks the browser for notification permission, stores the push subscription, and turns notifications on for that device; declining leaves them off and the offer is not repeated.
 - Opt-in Web Push subscriptions are tied to participant public keys. The relay sends the other participant a generic notification containing only a game ID; board state and names are never sent.
 - Notifications have no server-side schedule or preference. The relay stores only the push subscriptions needed to deliver them.
@@ -540,7 +547,7 @@ Accessibility is a primary requirement, not a polish step.
 4. **Accessible top-down client** — board, tray, turn flow, offline play.
 5. **3D view** — lazy-loaded WebGL board, accessible DOM overlay, top-down fallback, reduced motion.
 6. **Encrypted relay** — games, encrypted moves, signatures, hash chain.
-7. **Async sync** — match list, polling/SSE, conflict recovery.
+7. **Async sync** — match list, live update hints (SSE), polling fallback, conflict recovery.
 8. **Tailnet deployment** — SQLite, `tailscale serve`, Android PWA test.
 9. **Accessibility audit** — scaling, contrast, keyboard, screen reader.
 
@@ -563,7 +570,7 @@ The MVP described above is implemented:
 - First-run onboarding with a generated word display name, custom name entry, and identity import.
 - E2EE game envelopes with ECDH/HKDF, AES-GCM, ECDSA signatures, and hash chaining.
 - Blind relay with SQLite; no plaintext game state is stored.
-- Polling-based async match list and game sync.
+- Live update hints over Server-Sent Events with a polling fallback for async match list and game sync.
 - Opt-in Web Push notifications with a service worker push handler, on-demand nudges, and game deep links.
 - React PWA with top-down and 3D views.
 - Accessibility settings, screen-reader labels, keyboard board navigation, high contrast, and text board descriptions.
