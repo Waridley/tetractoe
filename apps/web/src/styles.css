@@ -1157,7 +1157,9 @@ p {
   position: relative;
   display: block;
   width: var(--board-side);
-  height: var(--board-side);
+  max-width: 100%;
+  height: auto;
+  aspect-ratio: 1;
   margin: 0 auto;
   touch-action: none;
 }

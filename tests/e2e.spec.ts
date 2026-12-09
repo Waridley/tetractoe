@@ -1176,6 +1176,64 @@ test("3D camera reset stays inside the viewport at high interface scale", async 
   await expect(reset).toHaveCount(0);
 });
 
+test("3D board fits its frame at high interface scale and resizes the canvas", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openPage(page, "/");
+
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await openScaleDialog(page);
+  await page.locator("#ui-scale").fill("3");
+  await page.getByRole("button", { name: "Done" }).click();
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Active Games" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+  await page.getByLabel("3D view").check();
+  await expect(page.locator(".board-3d canvas")).toBeVisible();
+
+  const measure = () =>
+    page.evaluate(() => {
+      const wrap = document.querySelector<HTMLElement>(".board-wrap");
+      const board = document.querySelector<HTMLElement>(".board-3d");
+      const stage = document.querySelector<HTMLElement>(".board-3d-stage");
+      const canvas = document.querySelector<HTMLCanvasElement>(".board-3d canvas");
+      if (!wrap || !board || !stage || !canvas) {
+        throw new Error("3D board not found");
+      }
+      const ratio = Math.min(window.devicePixelRatio || 1, 2);
+      return {
+        wrapScrollWidth: wrap.scrollWidth,
+        wrapClientWidth: wrap.clientWidth,
+        boardWidth: board.getBoundingClientRect().width,
+        stageWidth: stage.clientWidth,
+        canvasWidth: canvas.width,
+        expectedCanvasWidth: Math.round(stage.clientWidth * ratio),
+      };
+    });
+
+  const initial = await measure();
+  expect(initial.wrapScrollWidth).toBeLessThanOrEqual(initial.wrapClientWidth + 1);
+  expect(initial.boardWidth).toBeLessThanOrEqual(initial.wrapClientWidth + 1);
+  await expect
+    .poll(async () => {
+      const current = await measure();
+      return Math.abs(current.canvasWidth - current.expectedCanvasWidth);
+    })
+    .toBeLessThanOrEqual(1);
+
+  await page.setViewportSize({ width: 520, height: 900 });
+  const wider = await measure();
+  expect(wider.stageWidth).toBeGreaterThan(initial.stageWidth);
+  await expect
+    .poll(async () => {
+      const current = await measure();
+      return Math.abs(current.canvasWidth - current.expectedCanvasWidth);
+    })
+    .toBeLessThanOrEqual(1);
+});
+
 test("PWA install criteria are available from the production build", async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const page = await context.newPage();
