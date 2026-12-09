@@ -29,7 +29,6 @@ import {
   getGamesCacheRevision,
   loadCachedGames,
   loadContacts,
-  loadDismissedUnreadableGameIds,
   loadRemovedContacts,
   saveCachedGame,
   saveCachedGames,
@@ -556,16 +555,13 @@ export function HomeScreen({
 
     async function start() {
       try {
-        const [cached, dismissedUnreadableIds, removedContacts] =
-          await Promise.all([
-            loadCachedGames(identity.publicKeyId),
-            loadDismissedUnreadableGameIds(identity.publicKeyId),
-            loadRemovedContacts(identity.publicKeyId),
-          ]);
+        const [cached, removedContacts] = await Promise.all([
+          loadCachedGames(identity.publicKeyId),
+          loadRemovedContacts(identity.publicKeyId),
+        ]);
         if (cancelled) {
           return;
         }
-        promptedUnreadableIdsRef.current = new Set(dismissedUnreadableIds);
         removedContactPubkeysRef.current = new Set(removedContacts);
         const visibleCached = cached.map((game) => ({
           ...game,

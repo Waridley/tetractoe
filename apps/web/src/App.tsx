@@ -19,6 +19,7 @@ import {
 } from "./invite";
 import {
   clearLegacyDeletedGames,
+  clearLegacyDismissedUnreadableGames,
   loadCachedGame,
   loadCachedGames,
   loadContacts,
@@ -520,6 +521,9 @@ export default function App() {
         // replaces that; discard the legacy markers so they cannot hide the
         // wrong games again.
         await clearLegacyDeletedGames();
+        // Old builds also allowed unreadable-game prompts to be dismissed
+        // indefinitely. Dismissals now last only until the app reopens.
+        await clearLegacyDismissedUnreadableGames();
         const stored = await loadIdentity();
         if (!stored) {
           const created = await createIdentity();

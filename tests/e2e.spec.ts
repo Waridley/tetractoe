@@ -1879,6 +1879,14 @@ test("unreadable finished games require a backup before deletion", async ({ page
           },
           "games",
         );
+        transaction.objectStore("kv").put(
+          {
+            owner,
+            ids: [meta.id],
+            savedAt: new Date().toISOString(),
+          },
+          "dismissedUnreadableGames",
+        );
         transaction.oncomplete = () => resolve();
         transaction.onerror = () => reject(transaction.error);
       });
@@ -1898,6 +1906,25 @@ test("unreadable finished games require a backup before deletion", async ({ page
     page.getByRole("heading", { name: "Back Up 1 Game That Could Not Be Opened?" }),
   ).toBeVisible();
   await expect(page.getByRole("button", { name: "Delete game" })).toHaveCount(0);
+
+  const legacyDismissal = await page.evaluate(async () => {
+    const database = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open("tetractoe", 1);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const value = await new Promise<unknown>((resolve, reject) => {
+      const request = database
+        .transaction("kv", "readonly")
+        .objectStore("kv")
+        .get("dismissedUnreadableGames");
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    database.close();
+    return value ?? null;
+  });
+  expect(legacyDismissal).toBeNull();
 
   await page.getByRole("button", { name: "Ask again later" }).click();
   await expect(dialog).toHaveCount(0);

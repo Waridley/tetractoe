@@ -46,20 +46,14 @@ interface RemovedContactCache {
   savedAt: string;
 }
 
-interface DismissedUnreadableGamesCache {
-  owner: string;
-  ids: string[];
-  savedAt: string;
-}
-
 const DB_NAME = "tetractoe";
 const STORE_NAME = "kv";
 const IDENTITY_KEY = "identity";
 const CONTACTS_KEY = "contacts";
 const GAMES_KEY = "games";
 const LEGACY_DELETED_GAMES_KEY = "deletedGames";
+const LEGACY_DISMISSED_UNREADABLE_GAMES_KEY = "dismissedUnreadableGames";
 const REMOVED_CONTACTS_KEY = "removedContacts";
-const DISMISSED_UNREADABLE_GAMES_KEY = "dismissedUnreadableGames";
 const STATS_KEY = "stats";
 
 let databasePromise: Promise<IDBDatabase> | null = null;
@@ -181,25 +175,13 @@ export async function clearLegacyDeletedGames(): Promise<void> {
   await removeValue(LEGACY_DELETED_GAMES_KEY);
 }
 
-export async function loadDismissedUnreadableGameIds(owner: string): Promise<string[]> {
-  const cache = await getValue<DismissedUnreadableGamesCache>(
-    DISMISSED_UNREADABLE_GAMES_KEY,
-  );
-  if (!cache || cache.owner !== owner) {
-    return [];
-  }
-  return cache.ids ?? [];
-}
-
-export async function saveDismissedUnreadableGameIds(
-  owner: string,
-  ids: string[],
-): Promise<void> {
-  await setValue(DISMISSED_UNREADABLE_GAMES_KEY, {
-    owner,
-    ids,
-    savedAt: new Date().toISOString(),
-  });
+/**
+ * Older builds let players dismiss the unreadable-games prompt indefinitely.
+ * Dismissals now only last until the app is reopened, so discard the old
+ * record instead of honoring it.
+ */
+export async function clearLegacyDismissedUnreadableGames(): Promise<void> {
+  await removeValue(LEGACY_DISMISSED_UNREADABLE_GAMES_KEY);
 }
 
 /**
