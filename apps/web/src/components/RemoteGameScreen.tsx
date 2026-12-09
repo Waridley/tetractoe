@@ -15,6 +15,7 @@ import {
   postMatch,
   postMove,
   postRematch,
+  sendNudge,
 } from "../api";
 import {
   createMoveEnvelope,
@@ -57,6 +58,7 @@ import {
 } from "../notifications";
 
 const REVIEW_SYNC_TIMEOUT_MS = 1500;
+const NUDGE_AFTER_MS = 1000 * 60 * 60 * 6;
 
 interface RemoteGameScreenProps {
   identity: StoredIdentity;
@@ -109,6 +111,10 @@ export function RemoteGameScreen({
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [nudgeBusy, setNudgeBusy] = useState(false);
+  const [nudgeMessage, setNudgeMessage] = useState<string | null>(null);
+  const [nudgeError, setNudgeError] = useState<string | null>(null);
+  const [nudgedFor, setNudgedFor] = useState<string | null>(null);
   const [notificationPromptOpen, setNotificationPromptOpen] = useState(false);
   const [rematch, setRematch] = useState<RematchStatus | null>(null);
   const [match, setMatch] = useState<MatchStatus | null>(null);
@@ -422,6 +428,14 @@ export function RemoteGameScreen({
     void openRematchGame(acceptedRematchId);
   }, [acceptedRematchId, game, gameId, peerDisplayName, peerFingerprint, peerPubkey, state]);
 
+  // A new move resets the nudge UI. Sending a nudge does not change the
+  // game's updatedAt, so the confirmation message remains visible.
+  useEffect(() => {
+    setNudgedFor(null);
+    setNudgeMessage(null);
+    setNudgeError(null);
+  }, [game?.updatedAt]);
+
   /**
    * Offer move notifications only after the first remote move this device has
    * ever sent, and only if the player has not already handled the offer.
@@ -543,6 +557,37 @@ export function RemoteGameScreen({
       }
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function nudgeOpponent() {
+    if (!game || !peerPubkey || nudgeBusy || busy) {
+      return;
+    }
+    if (!relayReady) {
+      setNudgeMessage("You're offline. Reconnect to nudge.");
+      return;
+    }
+
+    setNudgeBusy(true);
+    setNudgeError(null);
+    setNudgeMessage(null);
+
+    try {
+      await sendNudge(game.id);
+      setNudgedFor(game.updatedAt);
+      setNudgeMessage(`Nudge sent to ${peerDisplayName}.`);
+    } catch (caught) {
+      if (isRelayUnavailable(caught)) {
+        onRelayUnavailable();
+        setNudgeMessage("You're offline. Reconnect to nudge.");
+      } else if (caught instanceof ApiError) {
+        setNudgeError(caught.message);
+      } else {
+        setNudgeError(caught instanceof Error ? caught.message : "Could not send the nudge.");
+      }
+    } finally {
+      setNudgeBusy(false);
     }
   }
 
@@ -1029,6 +1074,13 @@ export function RemoteGameScreen({
   const archived = Boolean(game.closedAt && state.status === "active");
   const closedGame = Boolean(game.closedAt) || state.status !== "active";
   const activeGame = state.status === "active" && !archived;
+  const nudgeAvailable =
+    activeGame &&
+    relayReady &&
+    !busy &&
+    state.turn !== myIndex &&
+    Date.now() - Date.parse(game.updatedAt) >= NUDGE_AFTER_MS &&
+    nudgedFor !== game.updatedAt;
   const lastActionAt =
     game.closedAt && Date.parse(game.closedAt) > Date.parse(game.updatedAt)
       ? game.closedAt
@@ -1257,6 +1309,12 @@ export function RemoteGameScreen({
         onSubmit={handleSubmit}
         busy={busy}
         archived={archived}
+        nudgeAvailable={nudgeAvailable}
+        nudgeBusy={nudgeBusy}
+        nudgeMessage={nudgeMessage}
+        nudgeError={nudgeError}
+        nudgeLabel={`Nudge ${peerDisplayName}`}
+        onNudge={() => void nudgeOpponent()}
       />
 
       {declineDialog && (

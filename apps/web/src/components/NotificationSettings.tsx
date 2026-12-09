@@ -76,14 +76,14 @@ export function NotificationSettings({ relayReady }: NotificationSettingsProps) 
   return (
     <div className="setting-row notification-settings">
       <p>
-        <strong>Move notifications</strong>
+        <strong>Notifications</strong>
       </p>
       <p className="hint">
-        Get a notification when your opponent moves or a game ends.
+        Get a notification when your opponent moves, a game ends, or your opponent nudges you.
       </p>
       {!state.supported ? (
         <p className="muted">
-          Install Tetractoe to use move notifications.
+          Install Tetractoe to use notifications.
         </p>
       ) : (
         <>
@@ -97,7 +97,7 @@ export function NotificationSettings({ relayReady }: NotificationSettingsProps) 
             onClick={() => void toggleNotifications()}
             disabled={busy || !relayReady || (permissionBlocked && !state.subscribed)}
           >
-            {state.subscribed ? "Disable move notifications" : "Enable move notifications"}
+            {state.subscribed ? "Disable notifications" : "Enable notifications"}
           </button>
           {!relayReady && <p className="muted">Connect to change notification settings.</p>}
         </>

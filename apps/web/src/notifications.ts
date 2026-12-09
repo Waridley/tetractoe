@@ -48,7 +48,7 @@ export function markNotificationPromptHandled(): void {
   writeFlag(PROMPT_HANDLED_KEY);
 }
 
-/** Whether it is worth asking this player to turn on move notifications. */
+/** Whether it is worth asking this player to turn on notifications. */
 export async function shouldOfferMoveNotifications(): Promise<boolean> {
   if (readFlag(PROMPT_HANDLED_KEY) || !notificationsSupported()) {
     return false;
@@ -161,7 +161,7 @@ export async function enableNotifications(): Promise<string> {
   });
 
   notifyChanged();
-  return "Move notifications are enabled.";
+  return "Notifications are enabled.";
 }
 
 export async function disableNotifications(): Promise<string> {
@@ -187,5 +187,5 @@ export async function disableNotifications(): Promise<string> {
 
   await subscription.unsubscribe();
   notifyChanged();
-  return "Move notifications are disabled.";
+  return "Notifications are disabled.";
 }

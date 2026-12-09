@@ -7,6 +7,7 @@ import { PieceIcon } from "./PieceIcon";
 import { PieceAttributes } from "./PieceAttributes";
 import type { StatusIndicatorState } from "./StatusIndicator";
 import { ScreenStatus } from "./ScreenStatus";
+import { InlineFeedback } from "./InlineFeedback";
 import type { Theme, ViewMode } from "../types";
 
 interface GameViewProps {
@@ -30,6 +31,12 @@ interface GameViewProps {
   onSubmit: () => void;
   busy: boolean;
   archived?: boolean;
+  nudgeAvailable?: boolean;
+  nudgeBusy?: boolean;
+  nudgeMessage?: string | null;
+  nudgeError?: string | null;
+  nudgeLabel?: string;
+  onNudge?: () => void;
 }
 
 export function GameView({
@@ -53,6 +60,12 @@ export function GameView({
   onSubmit,
   busy,
   archived = false,
+  nudgeAvailable = false,
+  nudgeBusy = false,
+  nudgeMessage = null,
+  nudgeError = null,
+  nudgeLabel = "Nudge opponent",
+  onNudge,
 }: GameViewProps) {
   const active = state.status === "active" && !archived;
   const trayDisabled =
@@ -79,6 +92,31 @@ export function GameView({
         pendingLabel={pendingLabel}
         error={statusError}
       />
+
+      {(nudgeAvailable || nudgeMessage || nudgeError) && (
+        <div className="nudge-panel">
+          {nudgeAvailable && (
+            <p className="hint">
+              Your opponent has been waiting a while. Send a nudge to remind them it's their turn.
+            </p>
+          )}
+          {nudgeAvailable && onNudge && (
+            <button
+              type="button"
+              className="secondary"
+              disabled={nudgeBusy || busy}
+              onClick={onNudge}
+            >
+              {nudgeBusy ? "Sending nudge…" : nudgeLabel}
+            </button>
+          )}
+          <InlineFeedback
+            className="inline-feedback"
+            error={nudgeError}
+            message={nudgeMessage}
+          />
+        </div>
+      )}
 
       <div className="game-layout">
         <div className="board-column">

@@ -2,8 +2,18 @@ import { expect, test, type BrowserContext } from "@playwright/test";
 import { createInitialState } from "@tetractoe/rules";
 import fs from "node:fs";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 const AXE_PATH = path.resolve("node_modules/axe-core/axe.min.js");
+const E2E_DB_PATH = path.resolve("apps/server/data/e2e.db");
+
+/** Move a game's last-action time backward so the nudge window opens. */
+function ageGame(gameId: string, hours: number): void {
+  const database = new DatabaseSync(E2E_DB_PATH);
+  const updatedAt = new Date(Date.now() - hours * 60 * 60 * 1000).toISOString();
+  database.prepare("UPDATE games SET updated_at = ? WHERE id = ?").run(updatedAt, gameId);
+  database.close();
+}
 
 async function selectAndHand(page: import("@playwright/test").Page, description: string) {
   await page.getByRole("button", { name: `Select ${description}` }).click();
@@ -1277,7 +1287,7 @@ test("PWA install criteria are available from the production build", async ({ br
     const worker = self as unknown as {
       lookupNotificationPeerName: (gameId: string) => Promise<string | null>;
       buildNotificationContent: (
-        payload: { title?: string; body?: string },
+        payload: { title?: string; body?: string; kind?: string },
         peerName: string | null,
         result?: string | null,
       ) => { title: string; body: string };
@@ -1286,10 +1296,17 @@ test("PWA install criteria are available from the production build", async ({ br
     const peerName = await worker.lookupNotificationPeerName("notification-test-game");
     const moveContent = worker.buildNotificationContent({}, peerName, null);
     const resultContent = worker.buildNotificationContent({}, peerName, "Amber Badger won");
+    const nudgeContent = worker.buildNotificationContent(
+      { kind: "nudge" },
+      peerName,
+      null,
+    );
     return {
       peerName,
       ...resultContent,
       moveTitle: moveContent.title,
+      nudgeTitle: nudgeContent.title,
+      nudgeBody: nudgeContent.body,
       url: worker.gameUrl("notification-test-game"),
     };
   });
@@ -1297,6 +1314,8 @@ test("PWA install criteria are available from the production build", async ({ br
   expect(notificationCopy.title).toBe("Amber Badger won");
   expect(notificationCopy.body).toContain("open the game");
   expect(notificationCopy.moveTitle).toBe("Amber Badger made a move");
+  expect(notificationCopy.nudgeTitle).toBe("Amber Badger is waiting for your move");
+  expect(notificationCopy.nudgeBody).toContain("take your turn");
   expect(notificationCopy.url).toBe(`${installUrl}?game=notification-test-game`);
 
   const cdp = await context.newCDPSession(page);
@@ -2541,7 +2560,7 @@ test("invite and asynchronous move sync across two clients", async ({ browser, p
   await contextB.close();
 });
 
-test("first remote move offers move notifications and enables them", async ({
+test("first remote move offers notifications and enables them", async ({
   browser,
   page: pageA,
 }) => {
@@ -2567,7 +2586,7 @@ test("first remote move offers move notifications and enables them", async ({
   // The accepting player sends the first move to their opponent.
   await selectAndHand(pageB, "Light Small Round Hollow");
 
-  const prompt = pageB.getByRole("dialog", { name: "Enable Move Notifications?" });
+  const prompt = pageB.getByRole("dialog", { name: "Enable Notifications?" });
   await expect(prompt).toBeVisible();
   await expect(prompt).toContainText("first move");
   await expect(prompt).toContainText("ask for permission");
@@ -2579,19 +2598,19 @@ test("first remote move offers move notifications and enables them", async ({
   await expect(prompt).toHaveCount(0);
   expect(await requestCount()).toBe(1);
   await expect(
-    pageB.locator(".notice").filter({ hasText: "Move notifications are enabled" }),
-  ).toContainText("Move notifications are enabled");
+    pageB.locator(".notice").filter({ hasText: "Notifications are enabled" }),
+  ).toContainText("Notifications are enabled");
   expect(
     await pageB.evaluate(() => localStorage.getItem("tetractoe-notification-prompt-handled")),
   ).toBe("1");
 
   await pageB.getByRole("button", { name: "Settings", exact: true }).click();
-  await expect(pageB.getByRole("button", { name: "Disable move notifications" })).toBeVisible();
+  await expect(pageB.getByRole("button", { name: "Disable notifications" })).toBeVisible();
 
   await contextB.close();
 });
 
-test("declining move notifications leaves the setting off", async ({ browser, page: pageA }) => {
+test("declining notifications leaves the setting off", async ({ browser, page: pageA }) => {
   await openPage(pageA, "/");
   await pageA.getByRole("button", { name: "Create invite link" }).click();
   const inviteLink = await pageA.locator("#invite-link").inputValue();
@@ -2605,7 +2624,7 @@ test("declining move notifications leaves the setting off", async ({ browser, pa
 
   await selectAndHand(pageB, "Light Small Round Hollow");
 
-  const prompt = pageB.getByRole("dialog", { name: "Enable Move Notifications?" });
+  const prompt = pageB.getByRole("dialog", { name: "Enable Notifications?" });
   await expect(prompt).toBeVisible();
   await prompt.getByRole("button", { name: "Not now" }).click();
   await expect(prompt).toHaveCount(0);
@@ -2618,7 +2637,7 @@ test("declining move notifications leaves the setting off", async ({ browser, pa
   expect(requests).toBe(0);
 
   await pageB.getByRole("button", { name: "Settings", exact: true }).click();
-  await expect(pageB.getByRole("button", { name: "Enable move notifications" })).toBeVisible();
+  await expect(pageB.getByRole("button", { name: "Enable notifications" })).toBeVisible();
   expect(
     await pageB.evaluate(() => localStorage.getItem("tetractoe-notification-prompt-handled")),
   ).toBe("1");
@@ -2656,6 +2675,81 @@ test("notification game deep link opens the matching game", async ({ browser, pa
 
   await pageB.goBack();
   await expect(pageB.getByRole("heading", { name: "Active Games" })).toBeVisible();
+
+  await contextB.close();
+});
+
+test("nudge is offered after six hours and sends a reminder", async ({
+  browser,
+  page: pageA,
+}) => {
+  await openPage(pageA, "/");
+  await pageA.getByRole("button", { name: "Create invite link" }).click();
+  const inviteLink = await pageA.locator("#invite-link").inputValue();
+
+  const contextB = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  await installNotificationStubs(contextB);
+  const pageB = await contextB.newPage();
+  await openPage(pageB, inviteLink);
+  await pageB.getByRole("button", { name: "Accept invite and start game" }).click();
+  await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
+
+  // The accepting player sends the first move and enables notifications, so
+  // the opponent has a push subscription to receive the nudge.
+  await selectAndHand(pageB, "Light Small Round Hollow");
+  const prompt = pageB.getByRole("dialog", { name: "Enable Notifications?" });
+  await expect(prompt).toBeVisible();
+  await prompt.getByRole("button", { name: "Enable notifications" }).click();
+  await expect(prompt).toHaveCount(0);
+
+  // The inviter opens the game and sends a move back, leaving the opponent's
+  // turn pending.
+  await pageA.reload();
+  await expect(pageA.getByRole("heading", { name: "Active Games" })).toBeVisible();
+  await pageA.getByRole("button", { name: /^Game with / }).first().click();
+  await expect(pageA.getByRole("heading", { name: /^Game with / })).toBeVisible();
+
+  await pageA.getByRole("button", { name: "A1, empty" }).click();
+  await selectAndHand(pageA, "Dark Small Round Hollow");
+  await expect(pageA.locator(".status")).toContainText("Waiting for");
+
+  const gameId = await pageA.evaluate(() =>
+    new URL(window.location.href).searchParams.get("game"),
+  );
+  expect(gameId).toBeTruthy();
+
+  // Nudging is rejected while the opponent has not been waiting six hours.
+  const early = await pageA.evaluate(async (id) => {
+    const response = await fetch(`/api/games/${id}/nudge`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{}",
+    });
+    return { status: response.status, body: await response.json() };
+  }, gameId);
+  expect(early.status).toBe(409);
+
+  ageGame(gameId!, 7);
+  await pageA.getByRole("button", { name: "Refresh" }).click();
+
+  const nudgeButton = pageA.getByRole("button", { name: /^Nudge / });
+  await expect(nudgeButton).toBeVisible();
+  await nudgeButton.click();
+  await expect(
+    pageA.locator(".notice").filter({ hasText: "Nudge sent" }),
+  ).toBeVisible();
+  await expect(nudgeButton).toHaveCount(0);
+
+  // A second nudge for the same turn is rejected by the relay.
+  const duplicate = await pageA.evaluate(async (id) => {
+    const response = await fetch(`/api/games/${id}/nudge`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{}",
+    });
+    return { status: response.status, body: await response.json() };
+  }, gameId);
+  expect(duplicate.status).toBe(409);
 
   await contextB.close();
 });

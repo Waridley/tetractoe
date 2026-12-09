@@ -334,6 +334,16 @@ export async function postMove(
   );
 }
 
+export async function sendNudge(gameId: string): Promise<{ sent: boolean }> {
+  return request<{ sent: boolean }>(
+    `/api/games/${encodeURIComponent(gameId)}/nudge`,
+    {
+      method: "POST",
+      body: JSON.stringify({}),
+    },
+  );
+}
+
 export async function postProfile(gameId: string, profile: ProfileEnvelope): Promise<ProfileEnvelope> {
   const data = await request<{ profile: ProfileEnvelope }>(`/api/games/${encodeURIComponent(gameId)}/profile`, {
     method: "POST",

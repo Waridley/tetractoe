@@ -39,7 +39,7 @@ The game is asynchronous: players do not need to be online at the same time. Gam
 | Game state | End-to-end encrypted relay; server cannot read state |
 | Validation | Client-side rules validation; server validates envelope integrity only |
 | Storage | SQLite for MVP; Postgres later if needed |
-| Notifications | Polling plus opt-in Web Push move notifications |
+| Notifications | Polling plus opt-in Web Push notifications and on-demand nudges |
 
 ## 3. Goals and non-goals
 
@@ -306,14 +306,18 @@ the game closes or is purged. Moves by the creator never free their own slots.
 - `POST /api/games/:id/moves` — append an encrypted move envelope. Closed games reject moves.
 - `POST /api/games/:id/close` — mark a finished game closed so it leaves the active list and cannot be reused as an active game.
 - `POST /api/games/:id/profile` — replace the authenticated participant's encrypted display-name profile. Profiles on retained archived games can also be updated so old games do not keep stale names.
+- `POST /api/games/:id/nudge` — send an on-demand reminder to the opponent if the game is open, the opponent owns the turn, and the last move is at least six hours old. No nudge schedule or history is stored.
 - Forfeiture is an encrypted state transition, not a server adjudication action.
 
 ### Notifications
 
 - The match list and game screen poll while the app is open.
-- After the first remote move sent from a device, the game offers to enable move notifications. Accepting asks the browser for notification permission, stores the push subscription, and turns on the move-notification setting; declining leaves it off and the offer is not repeated.
+- After the first remote move sent from a device, the game offers to enable notifications. Accepting asks the browser for notification permission, stores the push subscription, and turns notifications on for that device; declining leaves them off and the offer is not repeated.
 - Opt-in Web Push subscriptions are tied to participant public keys. The relay sends the other participant a generic notification containing only a game ID; board state and names are never sent.
-- The receiving device keeps a local game-ID-to-opponent-name index. The service worker reads it to show the decrypted display name in the notification, falling back to the generic relay text when no local name exists.
+- Notifications have no server-side schedule or preference. The relay stores only the push subscriptions needed to deliver them.
+- A player whose opponent has been waiting for six hours can press **Nudge**. The relay verifies that the requester is a participant, the game is open, the opponent owns the turn, and the last move is at least six hours old, then sends a generic push to the opponent. Duplicate nudges for the same turn are suppressed in memory only.
+- Nudges are optional on the receiving end: they arrive only on devices that enabled notifications. There is no separate nudge preference and no scheduled reminder.
+- The receiving device keeps a local game-ID-to-opponent-name index. The service worker reads it to show the decrypted display name in the notification, falling back to the generic relay text when no local name exists. For a nudge, it shows “Name is waiting for your move.”
 - A service worker displays the notification and opens the matching game when clicked, reusing an open app window when possible.
 - VAPID keys are persisted by the relay unless supplied through environment variables.
 - The browser's push service necessarily sees the subscription endpoint and generic notification metadata.
@@ -558,7 +562,7 @@ The MVP described above is implemented:
 - E2EE game envelopes with ECDH/HKDF, AES-GCM, ECDSA signatures, and hash chaining.
 - Blind relay with SQLite; no plaintext game state is stored.
 - Polling-based async match list and game sync.
-- Opt-in Web Push move notifications with a service worker push handler and game deep links.
+- Opt-in Web Push notifications with a service worker push handler, on-demand nudges, and game deep links.
 - React PWA with top-down and 3D views.
 - Accessibility settings, screen-reader labels, keyboard board navigation, high contrast, and text board descriptions.
 - Production CSP and security headers.
@@ -580,4 +584,4 @@ Known gaps for post-MVP:
 - **No server validation:** bugs can propagate; clients must validate and handle sync errors calmly.
 - **Metadata leakage:** the relay still sees participants, sequence, timing, and message sizes.
 - **Name:** “Tetractoe” is a working title; do a quick trademark/domain/SEO search before release.
-- **Push notifications:** Web Push relies on browser vendor push services. The payload is generic and contains only a game ID, but subscription endpoints and delivery metadata are visible to those services.
+- **Push notifications:** Web Push relies on browser vendor push services. The payload is generic and contains only a game ID, but subscription endpoints and delivery metadata are visible to those services. Nudges reveal only that a participant asked for a turn reminder.

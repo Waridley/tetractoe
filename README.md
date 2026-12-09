@@ -28,7 +28,7 @@ The repository directory is named `quarto`, but the product name is **Tetractoe*
 - Statistics drift repair: profile updates between players carry a small checksum of that pair's shared statistics. When a peer's checksum disagrees with the local records, cached games with inexact records are refetched from the relay and recomputed exactly. Games deleted locally stay deleted, and divergent logs remain a manual, per-file decision.
 - Sanctuary theme by default; system high-contrast preference is honored with a matching light or dark high-contrast theme.
 - PWA manifest and service worker.
-- Opt-in Web Push move notifications; notifications open the matching game.
+- Opt-in Web Push notifications, including move alerts and on-demand nudges; notifications open the matching game.
 - Tailnet-friendly relay deployment.
 
 ## Requirements
@@ -205,15 +205,17 @@ For players outside the tailnet, use `tailscale funnel` or a public reverse prox
 ## Current limitations
 
 - Tailnet-only multiplayer for the MVP.
-- Move notifications are opt-in per device and require Web Push support from the browser. The browser's push service sees the subscription endpoint and generic notification metadata. The match list still polls while the app is open.
+- Notifications are opt-in per device and require Web Push support from the browser. The browser's push service sees the subscription endpoint and generic notification metadata. The match list still polls while the app is open.
 - No native APK or Play Store build.
 - No global matchmaking, chat, spectators, or rankings.
 - Identity recovery and multi-device setup are export/restore based; losing the local key without a backup loses the identity. Devices share the same identity rather than using separate per-device keys, so a name change from one device updates the shared game profiles.
 - Local rule validation only; the relay does not adjudicate game logic.
 
-## Move notifications
+## Notifications
 
-Open “Settings” and press **Enable move notifications** on each device where you want alerts. The first time you send a move to another player, the game also offers to enable notifications. The browser requests notification permission. When an opponent posts a move, the relay sends a generic Web Push message containing the game ID. The service worker looks up the opponent name this device already decrypted, shows “Name made a move” for an ongoing game, and decrypts the final move locally to show the result when the game has ended. Clicking the notification opens that game. Use the same button to disable notifications.
+Open “Settings” and press **Enable notifications** on each device where you want alerts. The first time you send a move to another player, the game also offers to enable notifications. The browser requests notification permission. When an opponent posts a move, the relay sends a generic Web Push message containing the game ID. The service worker looks up the opponent name this device already decrypted, shows “Name made a move” for an ongoing game, and decrypts the final move locally to show the result when the game has ended. Clicking the notification opens that game. Use the same button to disable notifications for that device.
+
+Nudges are on-demand, not scheduled. If your opponent has been waiting for your move for six hours, the game shows a **Nudge** button. Pressing it asks the relay to send a generic reminder to that opponent; the relay stores no reminder schedule and no nudge history. Opponents receive nudges only on devices where notifications are enabled. Nudges appear as “Name is waiting for your move” when the local opponent name is known.
 
 Web Push requires an installed PWA with an active service worker. On iOS this requires iOS 16.4 or later and the app added to the Home Screen. The relay generates and persists VAPID keys in SQLite unless `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` are set.
 

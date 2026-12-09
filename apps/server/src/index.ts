@@ -42,6 +42,12 @@ await app.register(cookie);
 const SESSION_COOKIE = "tl_session";
 const SESSION_TTL = 1000 * 60 * 60 * 24 * 30;
 const NONCE_TTL = 1000 * 60 * 5;
+const NUDGE_AFTER_MS = 1000 * 60 * 60 * 6;
+
+// Nudges are on-demand only. The relay keeps no reminder schedule or
+// preference, just a small in-memory set to prevent duplicate nudges for the
+// same turn while the process is running.
+const nudgedTurns = new Set<string>();
 
 function envDuration(name: string, fallback: number): number {
   const configured = Number(process.env[name]);
@@ -243,6 +249,14 @@ function setRestriction(
 
 function opposingPlayer(game: GameRow, pubkey: string): string {
   return game.player_a === pubkey ? game.player_b : game.player_a;
+}
+
+/** The player whose turn it is, derived from the last accepted move. */
+function turnOwner(game: GameRow): string {
+  if (game.last_seq === 0) {
+    return game.player_a;
+  }
+  return game.last_actor === game.player_a ? game.player_b : game.player_a;
 }
 
 /** Established means the player has at least one game in which both sides moved. */
@@ -466,6 +480,7 @@ async function notifyOtherParticipant(
   game: GameRow,
   actorPubkey: string,
   body = "Open the game to see the latest move or result.",
+  kind?: "nudge",
 ): Promise<void> {
   const otherPubkey = game.player_a === actorPubkey ? game.player_b : game.player_a;
   if (!otherPubkey || otherPubkey === actorPubkey) {
@@ -484,6 +499,7 @@ async function notifyOtherParticipant(
     body,
     gameId: game.id,
     tag: `game-${game.id}`,
+    ...(kind === "nudge" ? { kind } : {}),
   });
 
   await Promise.allSettled(
@@ -1103,6 +1119,55 @@ app.post("/api/games/:id/close", async (request, reply) => {
   ensureGameUnreviewed(params.id, opposingPlayer(row, pubkey));
 
   return { game: gameMeta(row, reviewedAt) };
+});
+
+app.post("/api/games/:id/nudge", async (request, reply) => {
+  const pubkey = requireAuth(request, reply);
+  if (!pubkey) {
+    return;
+  }
+  if (!rateLimitPubkey(pubkey, "nudge", 12, 60 * 60 * 1000)) {
+    return reply.code(429).send({ error: "too many nudges" });
+  }
+
+  const params = z.object({ id: z.string().min(1) }).parse(request.params);
+  const game = db
+    .prepare("SELECT * FROM games WHERE id = ?")
+    .get(params.id) as unknown as GameRow | undefined;
+  if (!game) {
+    return reply.code(404).send({ error: "game not found" });
+  }
+  if (game.player_a !== pubkey && game.player_b !== pubkey) {
+    return reply.code(403).send({ error: "not a participant" });
+  }
+  if (game.closed_at) {
+    return reply.code(409).send({ error: "game is closed" });
+  }
+
+  const opponent = opposingPlayer(game, pubkey);
+  if (turnOwner(game) !== opponent) {
+    return reply.code(409).send({ error: "It's your turn. Play a move instead." });
+  }
+
+  const lastActionMs = Date.parse(game.updated_at);
+  if (!Number.isFinite(lastActionMs) || Date.now() - lastActionMs < NUDGE_AFTER_MS) {
+    return reply.code(409).send({ error: "Your opponent has not been waiting long enough." });
+  }
+
+  const nudgeKey = `${game.id}:${game.updated_at}`;
+  if (nudgedTurns.has(nudgeKey)) {
+    return reply.code(409).send({ error: "You already sent a nudge for this move." });
+  }
+  nudgedTurns.add(nudgeKey);
+
+  void notifyOtherParticipant(
+    game,
+    pubkey,
+    "Your opponent is waiting for your move.",
+    "nudge",
+  );
+
+  return { sent: true };
 });
 
 app.get("/api/games/:id/offers", async (request, reply) => {

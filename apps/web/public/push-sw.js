@@ -355,9 +355,17 @@ function buildNotificationContent(payload, peerName, result) {
     typeof payload.body === "string"
       ? payload.body
       : "Open the game to see the latest move or result.";
+  const isNudge = payload.kind === "nudge";
 
   if (result) {
     return { title: result, body: "Tap to open the game." };
+  }
+
+  if (isNudge) {
+    return {
+      title: peerName ? `${peerName} is waiting for your move` : "Your opponent is waiting",
+      body: "Tap to open the game and take your turn.",
+    };
   }
 
   if (!peerName) {
