@@ -45,6 +45,7 @@ import { restoreClosedGames } from "./restoreGames";
 import { mergeHistory } from "./history";
 import { generateDisplayName } from "./displayNames";
 import { recordGames } from "./stats";
+import { GearIcon } from "./components/ActionIcons";
 import { HomeScreen } from "./components/HomeScreen";
 import { BlockedPlayersScreen } from "./components/BlockedPlayersScreen";
 import { ContactScreen } from "./components/ContactScreen";
@@ -1231,9 +1232,10 @@ export default function App() {
           {screen.type !== "settings" && (
             <button
               type="button"
-              className="secondary"
+              className="secondary button-with-icon"
               onClick={() => navigate({ type: "settings" }, { stack: true })}
             >
+              <GearIcon className="button-icon" />
               Settings
             </button>
           )}

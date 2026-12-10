@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { DisplaySettings } from "../types";
 import type { StoredIdentity } from "../storage";
 import { DisplaySettingsControls } from "./DisplaySettingsControls";
+import { GearIcon } from "./ActionIcons";
 import { NotificationSettings } from "./NotificationSettings";
 import { PlayerCodeField } from "./PlayerCodeField";
 
@@ -58,7 +59,10 @@ export function SettingsScreen({
       </div>
 
       <section className="settings-screen" aria-labelledby="settings-heading">
-        <h2 id="settings-heading">Settings</h2>
+        <h2 id="settings-heading">
+          <GearIcon className="heading-icon" />
+          Settings
+        </h2>
 
         <div className="settings-groups">
           <section className="settings-group" aria-labelledby="settings-display-heading">

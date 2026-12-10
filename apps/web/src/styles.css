@@ -352,6 +352,14 @@ p {
   height: 1rem;
 }
 
+.heading-icon {
+  width: 1em;
+  height: 1em;
+  margin-right: 0.5rem;
+  vertical-align: -0.125em;
+  color: var(--muted);
+}
+
 .name-editor {
   display: flex;
   flex-wrap: wrap;
