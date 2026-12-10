@@ -105,10 +105,7 @@ export function NotificationSettings({ relayReady }: NotificationSettingsProps) 
   const permissionBlocked = state.permission === "denied";
 
   return (
-    <div className="setting-row notification-settings">
-      <p>
-        <strong>Notifications</strong>
-      </p>
+    <div className="notification-settings">
       <p className="hint">
         Get a notification when your opponent moves, a game ends, or your opponent nudges you.
       </p>

@@ -422,6 +422,64 @@ p {
   margin-top: 0.5rem;
 }
 
+.settings-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
+  align-items: start;
+  gap: 1rem;
+  margin-top: 1rem;
+}
+
+.settings-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-width: 0;
+  margin: 0;
+  padding: 1rem;
+  border: 2px solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--surface);
+}
+
+.settings-group > h3 {
+  margin: 0;
+  font-size: 1.1rem;
+  overflow-wrap: anywhere;
+}
+
+.settings-group > .muted,
+.settings-group > .hint {
+  margin: 0;
+}
+
+.settings-group .setting-row {
+  margin-top: 0;
+}
+
+.settings-action {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.settings-action + .settings-action {
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border);
+}
+
+.settings-action > label {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.settings-action > .muted,
+.settings-action > .hint,
+.settings-action > p {
+  margin: 0;
+}
+
 .board-view-toggle {
   display: flex;
   justify-content: flex-end;
@@ -633,6 +691,16 @@ p {
 .setting-row select {
   min-width: 8rem;
   max-width: 100%;
+}
+
+.notification-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.notification-settings > p {
+  margin: 0;
 }
 
 .notification-option {
@@ -859,7 +927,8 @@ p {
   gap: 0.75rem;
 }
 
-.invite-box textarea {
+.invite-box textarea,
+.settings-action textarea {
   width: 100%;
   min-height: 6rem;
   padding: 0.75rem;
