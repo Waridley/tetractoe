@@ -1084,7 +1084,7 @@ p {
   flex: 0 1 auto;
   overflow-x: auto;
   overflow-y: hidden;
-  padding: 1rem;
+  padding: min(1rem, 16px);
   border: 2px solid var(--border);
   border-radius: 1rem;
   background: var(--surface);

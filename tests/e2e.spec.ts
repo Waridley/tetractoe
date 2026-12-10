@@ -1219,6 +1219,19 @@ test("3D board matches the top-down frame and has no internal scrollbars at high
   expect(topDown.boardHeight).toBeGreaterThan(844);
   expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeGreaterThan(844);
 
+  // The frame margin is capped at the 100% scale size instead of growing with
+  // the interface scale and squeezing the board.
+  const framePadding = await page.evaluate(() => {
+    const style = getComputedStyle(document.querySelector<HTMLElement>(".board-wrap")!);
+    return [
+      parseFloat(style.paddingTop),
+      parseFloat(style.paddingRight),
+      parseFloat(style.paddingBottom),
+      parseFloat(style.paddingLeft),
+    ];
+  });
+  expect(Math.max(...framePadding)).toBeLessThanOrEqual(16);
+
   await page.getByLabel("3D view").check();
   await expect(page.locator(".board-3d canvas")).toBeVisible();
 
