@@ -1,12 +1,15 @@
 import { useState } from "react";
 import { generateDisplayName } from "../displayNames";
 import type { DisplaySettings } from "../types";
+import type { StoredIdentity } from "../storage";
 import { DisplaySettingsControls } from "./DisplaySettingsControls";
+import { PlayerCodeField } from "./PlayerCodeField";
 import { ScreenStatus } from "./ScreenStatus";
 import { InlineFeedback } from "./InlineFeedback";
 
 interface OnboardingScreenProps {
   initialName: string;
+  identity: StoredIdentity;
   settings: DisplaySettings;
   onSettingsChange: (updater: (current: DisplaySettings) => DisplaySettings) => void;
   busy: boolean;
@@ -18,6 +21,7 @@ interface OnboardingScreenProps {
 
 export function OnboardingScreen({
   initialName,
+  identity,
   settings,
   onSettingsChange,
   busy,
@@ -32,6 +36,7 @@ export function OnboardingScreen({
   const [playerCode, setPlayerCode] = useState("");
   const [fileError, setFileError] = useState<string | null>(null);
   const [showImport, setShowImport] = useState(false);
+  const [showRecovery, setShowRecovery] = useState(false);
   const [showIdentityInfo, setShowIdentityInfo] = useState(false);
 
   async function selectBackupFile(file: File | undefined) {
@@ -180,6 +185,31 @@ export function OnboardingScreen({
           </button>
         </div>
       </form>
+
+      <div className="onboarding-import">
+        <button
+          type="button"
+          className="secondary"
+          aria-expanded={showRecovery}
+          aria-controls="onboarding-recovery-panel"
+          onClick={() => setShowRecovery((current) => !current)}
+        >
+          {showRecovery ? "Hide player code" : "Show player code"}
+        </button>
+
+        {showRecovery && (
+          <div id="onboarding-recovery-panel" className="invite-box">
+            <p className="muted">
+              Save this code in your password manager. It restores your player without a file
+              and does not include your contacts or games.
+            </p>
+            <PlayerCodeField
+              identity={{ ...identity, displayName: name.trim() || identity.displayName }}
+              id="onboarding-player-code-display"
+            />
+          </div>
+        )}
+      </div>
 
       <div className="onboarding-import">
         <button

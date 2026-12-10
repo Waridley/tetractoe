@@ -1,9 +1,9 @@
 import { useState } from "react";
 import type { DisplaySettings } from "../types";
 import type { StoredIdentity } from "../storage";
-import { createPlayerCode } from "../playerCode";
 import { DisplaySettingsControls } from "./DisplaySettingsControls";
 import { NotificationSettings } from "./NotificationSettings";
+import { PlayerCodeField } from "./PlayerCodeField";
 
 interface SettingsScreenProps {
   settings: DisplaySettings;
@@ -46,21 +46,8 @@ export function SettingsScreen({
   restoreGamesStatus,
   onRestoreDeletedGames,
 }: SettingsScreenProps) {
-  const [playerCode, setPlayerCode] = useState<string | null>(null);
-  const [playerCodeCopyStatus, setPlayerCodeCopyStatus] = useState<string | null>(null);
+  const [showPlayerCode, setShowPlayerCode] = useState(false);
   const [restoreCode, setRestoreCode] = useState("");
-
-  async function copyPlayerCode() {
-    if (!playerCode) {
-      return;
-    }
-    try {
-      await navigator.clipboard.writeText(playerCode);
-      setPlayerCodeCopyStatus("Player code copied.");
-    } catch {
-      setPlayerCodeCopyStatus("Copy failed. Select the code text and copy it manually.");
-    }
-  }
 
   return (
     <>
@@ -107,35 +94,20 @@ export function SettingsScreen({
         <div className="invite-box">
           <button
             type="button"
-            onClick={() => {
-              setPlayerCodeCopyStatus(null);
-              setPlayerCode(createPlayerCode(identity));
-            }}
+            onClick={() => setShowPlayerCode((current) => !current)}
+            aria-expanded={showPlayerCode}
+            aria-controls="player-code-panel"
           >
-            Show player code
+            {showPlayerCode ? "Hide player code" : "Show player code"}
           </button>
           <p className="hint">
             Anyone with this code can play as you. Save it in your password
             manager. It does not include your contacts or games.
           </p>
-          {playerCode && (
-            <>
-              <label htmlFor="player-code">Player code</label>
-              <textarea
-                id="player-code"
-                readOnly
-                value={playerCode}
-                rows={4}
-              />
-              <button type="button" onClick={() => void copyPlayerCode()}>
-                Copy player code
-              </button>
-              {playerCodeCopyStatus && (
-                <p role="status" aria-live="polite">
-                  {playerCodeCopyStatus}
-                </p>
-              )}
-            </>
+          {showPlayerCode && (
+            <div id="player-code-panel">
+              <PlayerCodeField identity={identity} />
+            </div>
           )}
         </div>
 

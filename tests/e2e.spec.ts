@@ -81,7 +81,7 @@ async function openPage(
   await expect(onboardingHeading.or(rulesHeading).or(appHeading)).toBeVisible();
 
   if (await onboardingHeading.isVisible()) {
-    await page.getByRole("button", { name: "Save" }).click();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(rulesHeading.or(appHeading)).toBeVisible();
   }
 
@@ -1544,7 +1544,7 @@ test("first launch offers a generated word name and saves it", async ({ page }) 
 
   expect(await runAxe(page)).toEqual([]);
 
-  const saveBox = await page.getByRole("button", { name: "Save" }).boundingBox();
+  const saveBox = await page.getByRole("button", { name: "Save", exact: true }).boundingBox();
   const nameBox = await page.locator("#onboarding-name").boundingBox();
   expect(saveBox).not.toBeNull();
   expect(nameBox).not.toBeNull();
@@ -1554,7 +1554,7 @@ test("first launch offers a generated word name and saves it", async ({ page }) 
   await expect(suggestion).not.toHaveValue(firstSuggestion);
 
   const acceptedName = await suggestion.inputValue();
-  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Rules Overview" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Play tutorial" })).toBeVisible();
   await expect(page.getByText("based on Quarto")).toBeVisible();
@@ -1606,7 +1606,7 @@ test("onboarding redirects to rules and the tutorial offer sits above the rules"
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Set Up Your Player" })).toBeVisible();
 
-  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Rules Overview" })).toBeVisible();
 
   const tutorialButton = page.getByRole("button", { name: "Play tutorial" });
@@ -1629,7 +1629,7 @@ test("onboarding accepts a custom display name", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Set Up Your Player" })).toBeVisible();
 
   await page.locator("#onboarding-name").fill("Alice");
-  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Rules Overview" })).toBeVisible();
   await page.getByRole("button", { name: "Done" }).click();
   await expect(page.getByRole("heading", { name: "Active Games" })).toBeVisible();
@@ -1644,7 +1644,7 @@ test("onboarding accessibility options apply live and persist", async ({ browser
   await expect(page.getByRole("heading", { name: "Set Up Your Player" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Accessibility and Display" })).toBeVisible();
 
-  const saveBox = await page.getByRole("button", { name: "Save" }).boundingBox();
+  const saveBox = await page.getByRole("button", { name: "Save", exact: true }).boundingBox();
   const importBox = await page
     .getByRole("button", { name: "Import an existing player" })
     .boundingBox();
@@ -1681,7 +1681,7 @@ test("onboarding accessibility options apply live and persist", async ({ browser
     `scrollWidth ${metrics.scrollWidth} > clientWidth ${metrics.clientWidth}`,
   ).toBeLessThanOrEqual(metrics.clientWidth + 1);
 
-  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Rules Overview" })).toBeVisible();
   await page.getByRole("button", { name: "Done" }).click();
   await expect(page.getByRole("heading", { name: "Active Games" })).toBeVisible();
@@ -4731,4 +4731,89 @@ test("a returning contact restores a purged pair after identity-only recovery", 
 
   await contextB.close();
   await contextC.close();
+});
+
+test("player code is masked until revealed in settings", async ({ page }) => {
+  await openPage(page, "/");
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("button", { name: "Show player code" }).click();
+
+  const field = page.locator("#player-code");
+  await expect(field).toHaveAttribute("type", "password");
+  const code = await field.inputValue();
+  expect(code.startsWith("TTP1.")).toBe(true);
+
+  await page.getByRole("button", { name: "Reveal player code" }).click();
+  await expect(field).toHaveAttribute("type", "text");
+  await expect(page.getByRole("button", { name: "Conceal player code" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Conceal player code" }).click();
+  await expect(field).toHaveAttribute("type", "password");
+});
+
+test("onboarding offers a masked recovery code", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Set Up Your Player" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Show player code" }).click();
+  const field = page.locator("#onboarding-player-code-display");
+  await expect(field).toHaveAttribute("type", "password");
+  expect((await field.inputValue()).startsWith("TTP1.")).toBe(true);
+
+  await page.getByRole("button", { name: "Reveal player code" }).click();
+  await expect(field).toHaveAttribute("type", "text");
+});
+
+test("save to password manager falls back to a form login without the credential API", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "PasswordCredential", {
+      value: undefined,
+      configurable: true,
+    });
+    const original = HTMLFormElement.prototype.requestSubmit;
+    const state = window as unknown as {
+      __playerCodeForms: Array<{ username: string; password: string }>;
+    };
+    Object.defineProperty(state, "__playerCodeForms", {
+      value: [],
+      writable: true,
+      configurable: true,
+    });
+    HTMLFormElement.prototype.requestSubmit = function (
+      this: HTMLFormElement,
+      ...args: Parameters<HTMLFormElement["requestSubmit"]>
+    ) {
+      const username = this.querySelector<HTMLInputElement>('input[name="username"]');
+      const password = this.querySelector<HTMLInputElement>('input[name="password"]');
+      state.__playerCodeForms.push({
+        username: username?.value ?? "",
+        password: password?.value ?? "",
+      });
+      return original.apply(this, args);
+    };
+  });
+
+  await openPage(page, "/");
+  await page.evaluate(() => {
+    (window as unknown as { __playerCodeForms: unknown[] }).__playerCodeForms = [];
+  });
+
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("button", { name: "Show player code" }).click();
+  await page.getByRole("button", { name: "Save to password manager" }).click();
+
+  await expect(page.locator("#player-code-panel").getByRole("status")).toHaveText(
+    /If your browser offers to save/,
+  );
+
+  const forms = await page.evaluate(
+    () =>
+      (window as unknown as { __playerCodeForms: Array<{ username: string; password: string }> })
+        .__playerCodeForms,
+  );
+  expect(forms).toHaveLength(1);
+  expect(forms[0].username).toMatch(/^[A-F0-9]{4}-[A-F0-9]{4}$/);
+  expect(forms[0].password.startsWith("TTP1.")).toBe(true);
 });

@@ -36,7 +36,7 @@ import {
   type StoredIdentity,
 } from "./storage";
 import { pairTokenMatches } from "./contactRecovery";
-import { parsePlayerCode } from "./playerCode";
+import { parsePlayerCode, savePlayerCodeToPasswordManager } from "./playerCode";
 import { backupFileName, createBackupPayload, parseBackup } from "./backup";
 import { applyContactShare, readContactShareFile } from "./contactShare";
 import { publishProfile, peerPubkeyFor } from "./game";
@@ -644,7 +644,12 @@ export default function App() {
       return;
     }
 
-    await finishSetup({ ...identity, displayName: trimmed });
+    const updated = { ...identity, displayName: trimmed };
+    // Ask the password manager while this click still counts as a user gesture.
+    // The helper never awaits the relay and falls back silently on browsers
+    // without PasswordCredential support.
+    void savePlayerCodeToPasswordManager(updated);
+    await finishSetup(updated);
   }
 
   async function importOnboardingIdentity(text: string) {
@@ -1201,6 +1206,7 @@ export default function App() {
         <main id="main-content" tabIndex={-1}>
           <OnboardingScreen
             initialName={identity.displayName}
+            identity={identity}
             settings={settings}
             onSettingsChange={setSettings}
             busy={setupBusy}

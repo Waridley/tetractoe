@@ -94,6 +94,151 @@ export function createPlayerCode(identity: StoredIdentity): string {
   return `${PLAYER_CODE_PREFIX}${toBase64Url(JSON.stringify(payload))}`;
 }
 
+export interface PasswordManagerScope {
+  PasswordCredential?: new (init: {
+    id: string;
+    name?: string;
+    password: string;
+  }) => Credential;
+  navigator?: {
+    credentials?: {
+      store?: (credential: Credential) => Promise<unknown>;
+    };
+  };
+  document?: Document;
+}
+
+export type PlayerCodeSaveOutcome = "credential-api" | "form" | "unsupported";
+
+export interface PlayerCodeCredential {
+  id: string;
+  name: string;
+  password: string;
+}
+
+/**
+ * The credential a password manager should store. The username is the short
+ * fingerprint rather than the mutable display name: managers key logins by
+ * username, so a rename would otherwise create a second entry.
+ */
+export function playerCodeCredential(identity: StoredIdentity): PlayerCodeCredential {
+  return {
+    id: identity.fingerprint,
+    name: identity.displayName,
+    password: createPlayerCode(identity),
+  };
+}
+
+function setInputValue(input: HTMLInputElement, value: string): void {
+  // Set the IDL value without touching the `value` content attribute so Firefox
+  // sees `value !== defaultValue` and treats the field as user-modified.
+  const descriptor =
+    typeof HTMLInputElement === "undefined"
+      ? undefined
+      : Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+  if (descriptor?.set) {
+    descriptor.set.call(input, value);
+  } else {
+    input.value = value;
+  }
+}
+
+/**
+ * Firefox captures a login synchronously when a connected form is submitted,
+ * before the submit event and before any navigation. A transient form submitted
+ * with `requestSubmit()` and cancelled in the submit handler therefore triggers
+ * the save prompt without ever sending the player code anywhere.
+ *
+ * WebKit only captures on a real committing navigation, so Safari's own prompt
+ * cannot be reached this way. The form is still safe there: the submit is
+ * cancelled and the element is removed immediately. In-app iOS browsers that
+ * observe `submit` may still offer to save it.
+ */
+function submitPlayerCodeForm(documentRef: Document, identity: StoredIdentity): boolean {
+  const body = documentRef.body;
+  if (!body) {
+    return false;
+  }
+
+  const { id, name, password } = playerCodeCredential(identity);
+
+  const form = documentRef.createElement("form");
+  form.autocomplete = "on";
+  form.noValidate = true;
+  form.setAttribute("aria-hidden", "true");
+  // Keep the form rendered but offscreen; a display:none form is ignored by
+  // several password managers.
+  form.style.cssText =
+    "position:fixed;left:-9999px;top:0;width:300px;height:200px;pointer-events:none;";
+  form.addEventListener("submit", (event) => event.preventDefault(), { once: true });
+
+  const username = documentRef.createElement("input");
+  username.type = "text";
+  username.name = "username";
+  username.autocomplete = "username";
+  username.setAttribute("aria-label", name);
+  setInputValue(username, id);
+
+  const secret = documentRef.createElement("input");
+  secret.type = "password";
+  secret.name = "password";
+  secret.autocomplete = "new-password";
+  secret.setAttribute("aria-label", "Player code");
+  setInputValue(secret, password);
+
+  form.appendChild(username);
+  form.appendChild(secret);
+  body.appendChild(form);
+
+  try {
+    if (typeof form.requestSubmit !== "function") {
+      return false;
+    }
+    form.requestSubmit();
+    return true;
+  } catch {
+    return false;
+  } finally {
+    form.remove();
+  }
+}
+
+/**
+ * Asks the browser to offer saving the player code in its password manager.
+ *
+ * Chromium uses the Credential Management API. Other browsers get a transient
+ * form submission, which Firefox captures synchronously without navigation.
+ * Always keep the copy fallback: Safari's own prompt requires a real navigation,
+ * which would send the private key to the relay, so it is deliberately not
+ * attempted.
+ */
+export async function savePlayerCodeToPasswordManager(
+  identity: StoredIdentity,
+  scope: PasswordManagerScope = globalThis as unknown as PasswordManagerScope,
+): Promise<PlayerCodeSaveOutcome> {
+  const Constructor = scope.PasswordCredential;
+  const credentials = scope.navigator?.credentials;
+  const store = credentials?.store?.bind(credentials);
+
+  if (typeof Constructor === "function" && store) {
+    try {
+      const { id, name, password } = playerCodeCredential(identity);
+      await store(new Constructor({ id, name, password }));
+      return "credential-api";
+    } catch {
+      return "unsupported";
+    }
+  }
+
+  const documentRef =
+    scope.document ?? (typeof document === "undefined" ? undefined : document);
+  if (!documentRef) {
+    return "unsupported";
+  }
+
+  return submitPlayerCodeForm(documentRef, identity) ? "form" : "unsupported";
+}
+
 export async function parsePlayerCode(input: string): Promise<StoredIdentity> {
   const cleaned = input.replace(/\s+/g, "");
   if (!cleaned.startsWith(PLAYER_CODE_PREFIX)) {
