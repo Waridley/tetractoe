@@ -24,7 +24,7 @@ import {
   playerIndexFor,
   rematchFirstPlayer,
 } from "../game";
-import { createInvite, inviteUrl } from "../invite";
+import { createInvite, inviteUrl, INVITE_TTL_OPTIONS, DEFAULT_INVITE_TTL_DAYS } from "../invite";
 import {
   getGamesCacheRevision,
   loadCachedGames,
@@ -32,10 +32,18 @@ import {
   loadRemovedContacts,
   saveCachedGame,
   saveCachedGames,
+  saveRemovedContacts,
   type CachedGame,
   type Contact,
+  type RemovedContactEntry,
   type StoredIdentity,
 } from "../storage";
+import {
+  collectContactCandidates,
+  mergeRecoveredContacts,
+  type ContactCandidate,
+  type RecoveredPeer,
+} from "../contactRecovery";
 import { compareActiveGames, compareGamesByEndedDesc, gameStatus, isActiveGame } from "../gameSummary";
 import { mergeHistory } from "../history";
 import { syncAcknowledgedReviews } from "../reviewSync";
@@ -63,7 +71,7 @@ interface HomeScreenProps {
   offline: boolean;
   relayReady: boolean;
   gamesVersion: number;
-  onContactsChange: (contacts: Contact[]) => void;
+  onContactsChange: (owner: string, contacts: Contact[]) => void;
   onOpenContact: (contact: Contact) => void;
   onOpenGame: (gameId: string, peerName: string) => void;
   onRematch: (peerPubkey: string, peerName: string, gameId: string) => void;
@@ -82,6 +90,70 @@ type LoadedGame = GameWithRemoteName & {
   history?: GameState[];
   statsDigest?: string | null;
 };
+
+/**
+ * Resolves names for recovered peers. Peers already named by a loaded game or
+ * an existing contact skip the profile fetch. Names come from at most a few
+ * representative games per peer, with a stable fallback when none can be read.
+ */
+async function resolveRecoveredPeers(
+  candidates: ContactCandidate[],
+  identity: StoredIdentity,
+): Promise<RecoveredPeer[]> {
+  const queue = candidates.slice();
+  const recovered: RecoveredPeer[] = [];
+
+  async function worker() {
+    for (;;) {
+      const candidate = queue.shift();
+      if (!candidate) {
+        return;
+      }
+
+      let name = candidate.name;
+      if (!name) {
+        for (const gameId of candidate.profileGameIds) {
+          try {
+            const detail = await getGame(gameId);
+            const profile = await loadPeerProfile(detail, identity, candidate.peer);
+            if (profile.displayName) {
+              name = profile.displayName;
+              break;
+            }
+          } catch {
+            // Try the next representative game.
+          }
+        }
+      }
+
+      let fingerprint = candidate.fingerprint ?? "";
+      if (!fingerprint) {
+        try {
+          fingerprint = await fingerprintFromJwk(
+            JSON.parse(candidate.peer) as JsonWebKey,
+          );
+        } catch {
+          fingerprint = "";
+        }
+      }
+
+      const nameIsFallback = !name;
+      recovered.push({
+        peer: candidate.peer,
+        name: name ?? fallbackDisplayName(fingerprint),
+        fingerprint,
+        pairToken: candidate.pairToken,
+        newestUpdatedAt: candidate.newestUpdatedAt,
+        nameIsFallback,
+      });
+    }
+  }
+
+  await Promise.all(
+    Array.from({ length: Math.min(4, Math.max(1, candidates.length)) }, worker),
+  );
+  return recovered;
+}
 
 export function HomeScreen({
   identity,
@@ -107,7 +179,7 @@ export function HomeScreen({
   const [restrictions, setRestrictions] = useState<MatchRestriction[]>([]);
   const gamesRef = useRef<CachedGame[]>([]);
   const promptedUnreadableIdsRef = useRef<Set<string>>(new Set());
-  const removedContactPubkeysRef = useRef<Set<string>>(new Set());
+  const removedContactsRef = useRef<RemovedContactEntry[]>([]);
   const refreshRequestRef = useRef(0);
   const initialRefreshDoneRef = useRef(false);
   const ownerRef = useRef(identity.publicKeyId);
@@ -120,6 +192,8 @@ export function HomeScreen({
   const [error, setError] = useState<string | null>(null);
   const [unreadableGameIds, setUnreadableGameIds] = useState<string[]>([]);
   const [inviteLink, setInviteLink] = useState<string | null>(null);
+  const [inviteExpiresAt, setInviteExpiresAt] = useState<number | null>(null);
+  const [inviteTtlDays, setInviteTtlDays] = useState<number>(DEFAULT_INVITE_TTL_DAYS);
   const [copyStatus, setCopyStatus] = useState<string | null>(null);
   const [installStatus, setInstallStatus] = useState<string | null>(null);
   const [busyReviewGameId, setBusyReviewGameId] = useState<string | null>(null);
@@ -353,44 +427,46 @@ export function HomeScreen({
         // Statistics are a local convenience; game loading still succeeds.
       }
 
-      const updatedContacts = [...contactsRef.current];
-      let contactsChanged = false;
+      // Contacts are recovered from every retained game, not just the games
+      // that were loaded into the visible log. A closed, already-reviewed game
+      // that is not cached still proves the pair relationship.
+      const namedPeers = new Map<string, { name: string; fingerprint: string }>();
       for (const [peer, name] of canonicalNames) {
-        if (removedContactPubkeysRef.current.has(peer)) {
-          continue;
-        }
-
-        // The newest game metadata carries the pair's current server-signed
-        // token. Store it so contact play does not need a fresh invite.
-        const peerToken =
-          merged
-            .filter((game) => game.peer === peer && game.meta.pairToken)
-            .sort((a, b) => b.meta.updatedAt.localeCompare(a.meta.updatedAt))[0]
-            ?.meta.pairToken ?? null;
-
-        const index = updatedContacts.findIndex((contact) => contact.pubkey === peer);
-        if (index === -1) {
-          updatedContacts.push({
-            pubkey: peer,
-            name,
-            fingerprint: peerFingerprints.get(peer) ?? "",
-            ...(peerToken ? { pairToken: peerToken } : {}),
-          });
-          contactsChanged = true;
-        } else if (
-          updatedContacts[index].name !== name ||
-          (peerToken && updatedContacts[index].pairToken !== peerToken)
-        ) {
-          updatedContacts[index] = {
-            ...updatedContacts[index],
-            name,
-            ...(peerToken ? { pairToken: peerToken } : {}),
-          };
-          contactsChanged = true;
-        }
+        namedPeers.set(peer, { name, fingerprint: peerFingerprints.get(peer) ?? "" });
       }
-      if (contactsChanged) {
-        onContactsChange(updatedContacts);
+      const { candidates, removalEntries, overridden } = collectContactCandidates({
+        owner,
+        metas,
+        localGames: gamesRef.current.map((game) => ({
+          peer: game.peer,
+          peerName: game.peerName,
+          fingerprint: game.fingerprint,
+        })),
+        namedPeers,
+        existingContacts: contactsRef.current,
+        removedEntries: removedContactsRef.current,
+      });
+
+      const recovered = await resolveRecoveredPeers(candidates, identity);
+
+      if (requestId !== refreshRequestRef.current || owner !== ownerRef.current) {
+        return;
+      }
+
+      const { contacts: recoveredContacts, changed } = mergeRecoveredContacts(
+        contactsRef.current,
+        recovered,
+      );
+      if (changed) {
+        onContactsChange(owner, recoveredContacts);
+      }
+      if (overridden.length > 0) {
+        removedContactsRef.current = removalEntries;
+        try {
+          await saveRemovedContacts(owner, removalEntries);
+        } catch {
+          // The contact is already back; the removal marker is best-effort.
+        }
       }
     } catch (caught) {
       if (requestId !== refreshRequestRef.current || owner !== ownerRef.current) {
@@ -561,7 +637,7 @@ export function HomeScreen({
 
   async function downloadGamesBackup(): Promise<string> {
     const [latestContacts, cachedGames] = await Promise.all([
-      loadContacts(),
+      loadContacts(identity.publicKeyId),
       loadCachedGames(identity.publicKeyId),
     ]);
     const payload = createBackupPayload(identity, latestContacts, cachedGames);
@@ -596,7 +672,7 @@ export function HomeScreen({
         if (cancelled) {
           return;
         }
-        removedContactPubkeysRef.current = new Set(removedContacts);
+        removedContactsRef.current = removedContacts;
         const visibleCached = cached.map((game) => ({
           ...game,
           resultAcknowledgedAt:
@@ -639,8 +715,10 @@ export function HomeScreen({
   async function handleInvite() {
     setCopyStatus(null);
     try {
-      const invite = await createInvite(identity);
+      const ttlMs = inviteTtlDays * 24 * 60 * 60 * 1000;
+      const invite = await createInvite(identity, ttlMs);
       setInviteLink(inviteUrl(invite));
+      setInviteExpiresAt(invite.exp);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not create an invite.");
     }
@@ -990,8 +1068,21 @@ export function HomeScreen({
       <section aria-labelledby="invite-heading">
         <h2 id="invite-heading">Invite Someone</h2>
         <p className="muted">
-          Create an invite link to share with the other player.
+          Create an invite link to share with the other player. Anyone who has the
+          link can use it until it expires.
         </p>
+        <label htmlFor="invite-expiry">Invite link expires</label>
+        <select
+          id="invite-expiry"
+          value={inviteTtlDays}
+          onChange={(event) => setInviteTtlDays(Number(event.currentTarget.value))}
+        >
+          {INVITE_TTL_OPTIONS.map((option) => (
+            <option key={option.days} value={option.days}>
+              {option.label}
+            </option>
+          ))}
+        </select>
         <button type="button" onClick={() => void handleInvite()}>
           Create invite link
         </button>
@@ -1002,6 +1093,12 @@ export function HomeScreen({
             <button type="button" onClick={() => void copyInviteLink()}>
               Copy link
             </button>
+            {inviteExpiresAt !== null && (
+              <p className="hint">
+                This link works for anyone who has it until{" "}
+                {new Date(inviteExpiresAt).toLocaleString()}.
+              </p>
+            )}
             <InlineFeedback message={copyStatus} className="inline-feedback" />
           </div>
         )}

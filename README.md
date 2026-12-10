@@ -18,11 +18,13 @@ The repository directory is named `quarto`, but the product name is **Tetractoe*
 - Client-held P-256 identity; signed auth; signed invite links.
 - Game-creation admission: a new pair needs a signed invite, invite acceptances are limited per player and replenish when the opponent moves, and a stateless pair token lets established contacts rematch without a fresh invite. New-game creation is priced in client CPU rather than relay storage.
 - End-to-end encrypted game state; the relay cannot read the board.
-- Contact book stored locally for rematches.
+- Contact book stored locally per identity for rematches. Contacts are rebuilt from every game the relay still retains, including closed games that were already reviewed, so an identity-only restore recovers contacts without a backup.
 - Active, review, and archived game lists cached locally so they survive reloads and relay outages; closed games are removed from the relay after a configurable retention window.
 - Every move is kept in the local game history. Histories are never posted to the relay, but they ride along in contact exports, shares, and identity backups so exact statistics and review survive a new device or a relay purge.
-- Identity backup download and file restore, including contacts and device-only archived games, so the same identity can be used from multiple devices. Active games and relay-retained archived games sync from the relay; device-only archives are copied in the backup and ignored by the relay if absent.
-- First-run onboarding: choose a display name, accept or regenerate a human-readable generated name, or import an existing identity backup file. Display names can be edited later from the header; contact details show the full player ID, and a short suffix of it disambiguates contacts that share a display name.
+- Identity recovery in two forms: a downloaded backup file with contacts and device-only archived games, and a compact one-line player code for copy/paste into a password manager. The player code contains only the identity and display name; contacts rebuild from retained games. Active games and relay-retained archived games sync from the relay; device-only archives are copied in the backup and ignored by the relay if absent.
+- First-run onboarding: choose a display name, accept or regenerate a human-readable generated name, import an existing identity backup file, or paste a player code. Display names can be edited later from the header; contact details show the full player ID, and a short suffix of it disambiguates contacts that share a display name.
+- Invite links are bearer and multi-recipient until expiry. The creator chooses 1, 7, or 30 days; the relay enforces a 90-day maximum. There is no invite storage or revocation.
+- A returning contact who still holds a pair token can start a new game after the old game is purged; the restored player's client then re-adds that contact automatically. A game created after a manual contact deletion also re-adds the contact, while older games do not.
 - Contact game history export: from a contact's details, send a signed, pairwise-encrypted history that only that contact can import, or use the share action to export a plain file for anyone. Imported histories add missing games and overwrite local statistics for the shared games with newer timestamped records; game logs are never shared automatically.
 - Statistics are a local ledger incremented as moves are played; an existing record is never recomputed from the game list (games from before statistics counting existed are backfilled once), and deleting log entries never decrements statistics.
 - Statistics drift repair: profile updates between players carry a small checksum of that pair's shared statistics. When a peer's checksum disagrees with the local records, cached games with inexact records are refetched from the relay and recomputed exactly. Games deleted locally stay deleted, and divergent logs remain a manual, per-file decision.
@@ -125,6 +127,7 @@ npm run perf:soak -- --levels 10,100,1000 --phase 30 --game-interval 300 --moves
 - `PAIR_TOKEN_TTL` — lifetime of freshly minted pair tokens; default 90 days
 - `PAIR_TOKEN_SECRET` — optional relay signing key for pair tokens; if omitted, one is generated and stored in SQLite
 - `INVITE_SLOTS` — outstanding invite-acceptance limit per player; default `3`
+- `MAX_INVITE_TTL_MS` — longest invite link lifetime the relay accepts; default 90 days
 - `POW_HEX_NEW_PAIR_COLD` / `POW_HEX_NEW_PAIR_ESTABLISHED` / `POW_HEX_STALE_PAIR` — leading-zero difficulty for new-game creation; defaults `5`, `3`, `3`
 - `POW_CHALLENGE_TTL` — how long a proof-of-work challenge stays valid; default 5 minutes
 - `MAX_PENDING_ONE_SIDED` / `MAX_OPEN_GAMES` — global open-game caps; defaults `10,000` and `50,000`
@@ -259,6 +262,9 @@ docker compose up -d
 - Transport is HTTPS via Tailscale Serve in production.
 - An attacker with the database sees ciphertext and metadata only.
 - A downloaded identity backup file contains the private key, contacts, and any archived games cached only on that device. Treat it as a secret recovery file.
+- A player code contains only the private key, display name, and creation time. It is a bearer secret; anyone with it can play as that identity. It carries no contacts or games, so contacts recover from games the relay still retains.
+- Contacts are stored per identity. Restoring a different player code never loads or shows the previous identity's contact book.
+- Invite links are bearer secrets that work for anyone who has them until their expiry. There is no revocation list and no invite storage. The relay rejects expiries beyond `MAX_INVITE_TTL_MS`.
 - A game history file sent to a contact is encrypted for that contact and signed by the sender; the contact can import it without exposing the sender's private key. A shared history file is plain JSON and can be read by anyone who receives it.
 - Statistics records carry a write timestamp taken from the relay-recorded game activity time; imports overwrite local records for shared games only when the imported record is at least as new, so re-importing cannot inflate statistics.
 
@@ -268,7 +274,7 @@ docker compose up -d
 - Notifications are opt-in per device and require Web Push support from the browser. The browser's push service sees the subscription endpoint and generic notification metadata. The match list still polls while the app is open.
 - No native APK or Play Store build.
 - No global matchmaking, chat, spectators, or rankings.
-- Identity recovery and multi-device setup are export/restore based; losing the local key without a backup loses the identity. Devices share the same identity rather than using separate per-device keys, so a name change from one device updates the shared game profiles.
+- Identity recovery and multi-device setup are export/restore based; losing the local key without a backup or player code loses the identity. Contacts whose games have all been purged and who never start a new game or send an invite cannot be recovered automatically. Devices share the same identity rather than using separate per-device keys, so a name change from one device updates the shared game profiles.
 - Local rule validation only; the relay does not adjudicate game logic.
 
 ## Notifications

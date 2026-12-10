@@ -62,10 +62,66 @@ interface GameCache {
   savedAt: string;
 }
 
+interface ContactCache {
+  owner: string;
+  contacts: Contact[];
+  savedAt: string;
+}
+
+export interface RemovedContactEntry {
+  pubkey: string;
+  removedAt: string;
+}
+
 interface RemovedContactCache {
   owner: string;
-  pubkeys: string[];
+  entries: RemovedContactEntry[];
   savedAt: string;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+/**
+ * Normalizes a stored contact list, dropping malformed entries. The returned
+ * value is independent of the storage format so it can be unit-tested without
+ * IndexedDB.
+ */
+export function parseContactList(value: unknown): Contact[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+
+  const contacts: Contact[] = [];
+  for (const item of value) {
+    if (!isRecord(item) || !isNonEmptyString(item.pubkey) || !isNonEmptyString(item.name)) {
+      continue;
+    }
+    contacts.push({
+      pubkey: item.pubkey,
+      name: item.name.trim(),
+      fingerprint: typeof item.fingerprint === "string" ? item.fingerprint : "",
+      ...(isNonEmptyString(item.pairToken) ? { pairToken: item.pairToken } : {}),
+    });
+  }
+  return contacts;
+}
+
+/**
+ * Contacts are scoped to the identity that produced them. A raw array is the
+ * legacy unscoped format and is never adopted implicitly; boot calls
+ * `migrateLegacyContacts` for the stored identity instead.
+ */
+export function contactsForOwner(value: unknown, owner: string): Contact[] {
+  if (!owner || !isRecord(value) || value.owner !== owner) {
+    return [];
+  }
+  return parseContactList(value.contacts);
 }
 
 const DB_NAME = "tetractoe";
@@ -143,12 +199,31 @@ export async function saveIdentity(identity: StoredIdentity): Promise<void> {
   await setValue(IDENTITY_KEY, identity);
 }
 
-export async function loadContacts(): Promise<Contact[]> {
-  return (await getValue<Contact[]>(CONTACTS_KEY)) ?? [];
+export async function loadContacts(owner: string): Promise<Contact[]> {
+  return contactsForOwner(await getValue<unknown>(CONTACTS_KEY), owner);
 }
 
-export async function saveContacts(contacts: Contact[]): Promise<void> {
-  await setValue(CONTACTS_KEY, contacts);
+export async function saveContacts(owner: string, contacts: Contact[]): Promise<void> {
+  await setValue(CONTACTS_KEY, {
+    owner,
+    contacts,
+    savedAt: new Date().toISOString(),
+  } satisfies ContactCache);
+}
+
+/**
+ * Rewrites the legacy unscoped contact array once, assigning it to the stored
+ * identity. If the value is already scoped or missing, this does nothing.
+ */
+export async function migrateLegacyContacts(owner: string): Promise<void> {
+  if (!owner) {
+    return;
+  }
+  const stored = await getValue<unknown>(CONTACTS_KEY);
+  if (!Array.isArray(stored)) {
+    return;
+  }
+  await saveContacts(owner, parseContactList(stored));
 }
 
 export async function loadCachedGames(owner: string): Promise<CachedGame[]> {
@@ -227,24 +302,58 @@ export async function saveStatsStore(owner: string, store: StatsStore): Promise<
 }
 
 /**
- * Contacts are normally rebuilt from game participants on every refresh. A
- * deleted contact is remembered here so the contact book does not silently
- * re-add that player while their games are still listed.
+ * Removed contacts are tracked per identity with a removal time. A game created
+ * after the removal re-adds the contact; an older game does not.
+ *
+ * Older builds stored a plain `pubkeys` array. Those entries are migrated using
+ * the cache's `savedAt` (or the current time when it is missing).
  */
-export async function loadRemovedContacts(owner: string): Promise<string[]> {
-  const cache = await getValue<RemovedContactCache>(REMOVED_CONTACTS_KEY);
-  if (!cache || cache.owner !== owner) {
+export function removedEntriesForOwner(
+  value: unknown,
+  owner: string,
+  now: Date = new Date(),
+): RemovedContactEntry[] {
+  if (!owner || !isRecord(value) || value.owner !== owner) {
     return [];
   }
-  return cache.pubkeys ?? [];
+
+  if (Array.isArray(value.entries)) {
+    const entries: RemovedContactEntry[] = [];
+    for (const item of value.entries) {
+      if (!isRecord(item) || !isNonEmptyString(item.pubkey)) {
+        continue;
+      }
+      entries.push({
+        pubkey: item.pubkey,
+        removedAt: isNonEmptyString(item.removedAt) ? item.removedAt : now.toISOString(),
+      });
+    }
+    return entries;
+  }
+
+  if (Array.isArray(value.pubkeys)) {
+    const removedAt = isNonEmptyString(value.savedAt) ? value.savedAt : now.toISOString();
+    return value.pubkeys
+      .filter(isNonEmptyString)
+      .map((pubkey) => ({ pubkey, removedAt }));
+  }
+
+  return [];
 }
 
-export async function saveRemovedContacts(owner: string, pubkeys: string[]): Promise<void> {
+export async function loadRemovedContacts(owner: string): Promise<RemovedContactEntry[]> {
+  return removedEntriesForOwner(await getValue<unknown>(REMOVED_CONTACTS_KEY), owner);
+}
+
+export async function saveRemovedContacts(
+  owner: string,
+  entries: RemovedContactEntry[],
+): Promise<void> {
   await setValue(REMOVED_CONTACTS_KEY, {
     owner,
-    pubkeys,
+    entries,
     savedAt: new Date().toISOString(),
-  });
+  } satisfies RemovedContactCache);
 }
 
 export async function requestPersistentStorage(): Promise<void> {

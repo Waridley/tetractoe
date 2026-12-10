@@ -4513,3 +4513,222 @@ test("polling still syncs when live updates are unavailable", async ({
 
   await contextB.close();
 });
+
+async function readPlayerCode(page: import("@playwright/test").Page): Promise<string> {
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("button", { name: "Show player code" }).click();
+  const code = await page.locator("#player-code").inputValue();
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  return code;
+}
+
+test("player code restores the identity and contacts from a reviewed closed game", async ({
+  browser,
+  page: pageA,
+}) => {
+  await openPage(pageA, "/");
+  await expect(pageA.getByRole("heading", { name: "Active Games" })).toBeVisible();
+
+  await pageA.getByRole("button", { name: "Edit display name" }).click();
+  await pageA.locator("#display-name").fill("Alice");
+  await pageA.locator("#display-name").press("Enter");
+  await expect(pageA.locator(".identity-name strong")).toHaveText("Alice");
+
+  await pageA.getByRole("button", { name: "Create invite link" }).click();
+  const inviteLink = await pageA.locator("#invite-link").inputValue();
+
+  const contextB = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const pageB = await contextB.newPage();
+  await openPage(pageB, inviteLink);
+  await pageB.getByRole("button", { name: "Accept invite and start game" }).click();
+  await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
+
+  // A forfeits and files the game, leaving a closed, reviewed game on the relay.
+  await pageA.reload();
+  await expect(pageA.getByRole("heading", { name: "Active Games" })).toBeVisible();
+  await pageA.getByRole("button", { name: /^Game with / }).first().click();
+  await forfeitGame(pageA);
+  await pageA.getByRole("button", { name: "Done" }).click();
+  await expect(pageA.getByRole("heading", { name: "Active Games" })).toBeVisible();
+  await expect(pageA.locator(".game-log .card")).toHaveCount(1);
+
+  const playerCode = await readPlayerCode(pageA);
+  expect(playerCode.startsWith("TTP1.")).toBe(true);
+
+  // A fresh device restores only the identity. Contacts must come back from the
+  // retained reviewed game without restoring the closed game into the log.
+  const contextC = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const pageC = await contextC.newPage();
+  await pageC.goto("/");
+  await expect(pageC.getByRole("heading", { name: "Set Up Your Player" })).toBeVisible();
+  await pageC.getByRole("button", { name: "Import an existing player" }).click();
+  await pageC.locator("#onboarding-player-code").fill(playerCode);
+  await pageC.getByRole("button", { name: "Restore player" }).click();
+  const rulesHeading = pageC.getByRole("heading", { name: "Rules Overview" });
+  const activeHeading = pageC.getByRole("heading", { name: "Active Games" });
+  await expect(rulesHeading.or(activeHeading)).toBeVisible();
+  if (await rulesHeading.isVisible()) {
+    await pageC.getByRole("button", { name: "Done" }).click();
+  }
+  await expect(activeHeading).toBeVisible();
+  await expect(pageC.locator(".identity-name strong")).toHaveText("Alice");
+
+  await expect(
+    pageC.locator('section[aria-labelledby="contacts-heading"] .contact-card'),
+  ).toHaveCount(1, { timeout: 15_000 });
+  await expect(pageC.locator(".game-log summary")).toContainText("0 completed games");
+
+  // The recovered pair token starts a new game without another invite.
+  await pageC
+    .locator(".contact-card")
+    .first()
+    .getByRole("button", { name: "Play", exact: true })
+    .click();
+  await expect(pageC.getByRole("heading", { name: /^Game with / })).toBeVisible();
+
+  await contextB.close();
+  await contextC.close();
+});
+
+test("restoring another player code does not expose the previous contacts", async ({
+  browser,
+  page: pageA,
+}) => {
+  await openPage(pageA, "/");
+  await expect(pageA.getByRole("heading", { name: "Active Games" })).toBeVisible();
+
+  await pageA.getByRole("button", { name: "Create invite link" }).click();
+  const inviteLink = await pageA.locator("#invite-link").inputValue();
+
+  const contextB = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const pageB = await contextB.newPage();
+  await openPage(pageB, inviteLink);
+  await pageB.getByRole("button", { name: "Accept invite and start game" }).click();
+  await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
+
+  await pageA.reload();
+  await expect(pageA.getByRole("heading", { name: "Active Games" })).toBeVisible();
+  await expect(
+    pageA.locator('section[aria-labelledby="contacts-heading"] .contact-card'),
+  ).toHaveCount(1, { timeout: 15_000 });
+
+  // A third player with no games provides the replacement identity.
+  const contextC = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const pageC = await contextC.newPage();
+  await openPage(pageC, "/");
+  await expect(pageC.getByRole("heading", { name: "Active Games" })).toBeVisible();
+  await pageC.getByRole("button", { name: "Edit display name" }).click();
+  await pageC.locator("#display-name").fill("Carol");
+  await pageC.locator("#display-name").press("Enter");
+  await expect(pageC.locator(".identity-name strong")).toHaveText("Carol");
+  const carolCode = await readPlayerCode(pageC);
+
+  await pageA.getByRole("button", { name: "Settings", exact: true }).click();
+  await pageA.locator("#restore-player-code").fill(carolCode);
+  pageA.once("dialog", (dialog) => void dialog.accept());
+  await pageA.getByRole("button", { name: "Restore player" }).click();
+  await expect(pageA.locator(".identity-name strong")).toHaveText("Carol");
+  await pageA.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(pageA.getByRole("heading", { name: "Active Games" })).toBeVisible();
+  await expect(
+    pageA.locator('section[aria-labelledby="contacts-heading"] .contact-card'),
+  ).toHaveCount(0);
+
+  await contextB.close();
+  await contextC.close();
+});
+
+test("invite expiry selector sets the link lifetime", async ({ page }) => {
+  await openPage(page, "/");
+  await expect(page.getByRole("heading", { name: "Active Games" })).toBeVisible();
+
+  async function inviteExpiry(): Promise<number> {
+    const link = await page.locator("#invite-link").inputValue();
+    const join = new URL(link).searchParams.get("join");
+    if (!join) {
+      throw new Error("Invite link is missing its join payload");
+    }
+    return (JSON.parse(join) as { exp: number }).exp;
+  }
+
+  const dayMs = 24 * 60 * 60 * 1000;
+  await page.locator("#invite-expiry").selectOption("1");
+  await page.getByRole("button", { name: "Create invite link" }).click();
+  const oneDay = await inviteExpiry();
+  expect(oneDay).toBeGreaterThan(Date.now() + 0.9 * dayMs);
+  expect(oneDay).toBeLessThan(Date.now() + 1.1 * dayMs);
+  await expect(page.locator(".invite-box .hint")).toContainText("works for anyone who has it until");
+
+  await page.locator("#invite-expiry").selectOption("30");
+  await page.getByRole("button", { name: "Create invite link" }).click();
+  const thirtyDays = await inviteExpiry();
+  expect(thirtyDays).toBeGreaterThan(Date.now() + 29.9 * dayMs);
+  expect(thirtyDays).toBeLessThan(Date.now() + 30.1 * dayMs);
+});
+
+test("a returning contact restores a purged pair after identity-only recovery", async ({
+  browser,
+  page: pageA,
+}) => {
+  await openPage(pageA, "/");
+  await expect(pageA.getByRole("heading", { name: "Active Games" })).toBeVisible();
+  await pageA.getByRole("button", { name: "Create invite link" }).click();
+  const inviteLink = await pageA.locator("#invite-link").inputValue();
+
+  const contextB = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const pageB = await contextB.newPage();
+  await openPage(pageB, inviteLink);
+  await pageB.getByRole("button", { name: "Accept invite and start game" }).click();
+  await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
+  const gameId = new URL(pageB.url()).searchParams.get("game");
+  expect(gameId).toBeTruthy();
+
+  // B returns to the menu with A in contacts and the pair token cached.
+  await pageB.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(pageB.getByRole("heading", { name: "Active Games" })).toBeVisible();
+  await expect(
+    pageB.locator('section[aria-labelledby="contacts-heading"] .contact-card'),
+  ).toHaveCount(1, { timeout: 15_000 });
+
+  // A restores only their identity on a fresh device.
+  const playerCode = await readPlayerCode(pageA);
+  const contextC = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const pageC = await contextC.newPage();
+  await pageC.goto("/");
+  await expect(pageC.getByRole("heading", { name: "Set Up Your Player" })).toBeVisible();
+  await pageC.getByRole("button", { name: "Import an existing player" }).click();
+  await pageC.locator("#onboarding-player-code").fill(playerCode);
+  await pageC.getByRole("button", { name: "Restore player" }).click();
+  const rulesHeading = pageC.getByRole("heading", { name: "Rules Overview" });
+  const activeHeading = pageC.getByRole("heading", { name: "Active Games" });
+  await expect(rulesHeading.or(activeHeading)).toBeVisible();
+  if (await rulesHeading.isVisible()) {
+    await pageC.getByRole("button", { name: "Done" }).click();
+  }
+  await expect(activeHeading).toBeVisible();
+  await expect(
+    pageC.locator('section[aria-labelledby="contacts-heading"] .contact-card'),
+  ).toHaveCount(0);
+
+  // Simulate retention expiry by removing the pair's game from the relay.
+  const database = new DatabaseSync(E2E_DB_PATH);
+  database.exec("PRAGMA foreign_keys = ON");
+  database.prepare("DELETE FROM games WHERE id = ?").run(gameId!);
+  database.close();
+
+  // The returning contact still holds a valid pair token and starts a game.
+  await pageB
+    .locator(".contact-card")
+    .first()
+    .getByRole("button", { name: "Play", exact: true })
+    .click();
+  await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
+
+  // A's restored client picks up the new game and recovers the contact.
+  await expect(
+    pageC.locator('section[aria-labelledby="contacts-heading"] .contact-card'),
+  ).toHaveCount(1, { timeout: 20_000 });
+
+  await contextB.close();
+  await contextC.close();
+});

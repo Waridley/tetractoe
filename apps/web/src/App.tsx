@@ -25,6 +25,7 @@ import {
   loadContacts,
   loadIdentity,
   loadRemovedContacts,
+  migrateLegacyContacts,
   requestPersistentStorage,
   saveCachedGames,
   saveContacts,
@@ -34,6 +35,8 @@ import {
   type Contact,
   type StoredIdentity,
 } from "./storage";
+import { pairTokenMatches } from "./contactRecovery";
+import { parsePlayerCode } from "./playerCode";
 import { backupFileName, createBackupPayload, parseBackup } from "./backup";
 import { applyContactShare, readContactShareFile } from "./contactShare";
 import { publishProfile, peerPubkeyFor } from "./game";
@@ -261,7 +264,7 @@ async function restoreIdentityFromBackup(input: string): Promise<RestoreOutcome>
   await saveIdentity(restored);
 
   if (parsed.contacts !== undefined) {
-    await saveContacts(parsed.contacts);
+    await saveContacts(restored.publicKeyId, parsed.contacts);
   }
 
   let importedGames = 0;
@@ -323,6 +326,7 @@ export default function App() {
   const [settings, setSettings] = useState<DisplaySettings>(loadSettings);
   const [backupFileInputKey, setBackupFileInputKey] = useState(0);
   const [backupStatus, setBackupStatus] = useState<string | null>(null);
+  const [playerCodeStatus, setPlayerCodeStatus] = useState<string | null>(null);
   const [contactShareFileInputKey, setContactShareFileInputKey] = useState(0);
   const [contactShareStatus, setContactShareStatus] = useState<string | null>(null);
   const [gamesVersion, setGamesVersion] = useState(0);
@@ -427,7 +431,7 @@ export default function App() {
     }
 
     if (route.screen === "contact") {
-      const storedContacts = await loadContacts();
+      const storedContacts = await loadContacts(owner);
       const contact = route.contactPeer
         ? storedContacts.find((item) => item.pubkey === route.contactPeer)
         : undefined;
@@ -549,7 +553,8 @@ export default function App() {
         }
 
         setIdentity(stored);
-        setContacts(await loadContacts());
+        await migrateLegacyContacts(stored.publicKeyId);
+        setContacts(await loadContacts(stored.publicKeyId));
 
         try {
           await ensureSession(stored);
@@ -589,7 +594,11 @@ export default function App() {
       try {
         await saveIdentity(updated);
         setIdentity(updated);
-        setContacts(nextContacts !== undefined ? nextContacts : await loadContacts());
+        setContacts(
+          nextContacts !== undefined
+            ? nextContacts
+            : await loadContacts(updated.publicKeyId),
+        );
         setSessionReady(false);
 
         try {
@@ -655,10 +664,69 @@ export default function App() {
     }
   }
 
-  const updateContacts = useCallback(async (next: Contact[]) => {
-    setContacts(next);
-    await saveContacts(next);
-  }, []);
+  async function importOnboardingPlayerCode(text: string) {
+    if (!text.trim() || setupBusy) {
+      return;
+    }
+
+    setSetupBusy(true);
+    setSetupError(null);
+
+    try {
+      const restored = await parsePlayerCode(text);
+      await finishSetup(restored);
+    } catch (caught) {
+      setSetupError(caught instanceof Error ? caught.message : "Could not restore the player.");
+      setSetupBusy(false);
+    }
+  }
+
+  async function restoreFromPlayerCode(text: string) {
+    if (!text.trim()) {
+      setPlayerCodeStatus("Paste a player code first.");
+      return;
+    }
+
+    if (
+      !window.confirm(
+        "Are you sure? Restoring this player code will replace your current player. The current player's contacts and games stay on this device and are only visible if you restore that player again.",
+      )
+    ) {
+      return;
+    }
+
+    setPlayerCodeStatus(null);
+    try {
+      const restored = await parsePlayerCode(text);
+      const restoredContacts = await loadContacts(restored.publicKeyId);
+      await saveIdentity(restored);
+      // Set the contact book before the identity so the previous player's
+      // contacts are never rendered for the restored player.
+      setContacts(restoredContacts);
+      setIdentity(restored);
+      setSessionReady(false);
+      try {
+        await ensureSession(restored);
+        setOffline(false);
+      } catch {
+        setOffline(true);
+      }
+      setSessionReady(true);
+      setPlayerCodeStatus("Player restored. Contacts will return as games load.");
+    } catch (caught) {
+      setPlayerCodeStatus(
+        caught instanceof Error ? caught.message : "Could not restore the player.",
+      );
+    }
+  }
+
+  const updateContacts = useCallback(
+    async (owner: string, next: Contact[]) => {
+      await saveContacts(owner, next);
+      setContacts((current) => (owner === identity?.publicKeyId ? next : current));
+    },
+    [identity?.publicKeyId],
+  );
 
   function startEditingName() {
     if (!identity) {
@@ -792,14 +860,23 @@ export default function App() {
       setBusy(true);
       setActionError(null);
       try {
-        let pairToken = contact.pairToken ?? null;
+        let pairToken =
+          contact.pairToken &&
+          pairTokenMatches(contact.pairToken, identity.publicKeyId, contact.pubkey)
+            ? contact.pairToken
+            : null;
         if (!pairToken) {
           const cached = await loadCachedGames(identity.publicKeyId);
-          pairToken =
+          const candidate =
             cached
               .filter((game) => game.peer === contact.pubkey && game.meta.pairToken)
               .sort((a, b) => b.meta.updatedAt.localeCompare(a.meta.updatedAt))[0]
               ?.meta.pairToken ?? null;
+          pairToken =
+            candidate &&
+            pairTokenMatches(candidate, identity.publicKeyId, contact.pubkey)
+              ? candidate
+              : null;
         }
         const game = await createGame(contact.pubkey, { pairToken });
         try {
@@ -870,14 +947,21 @@ export default function App() {
         return;
       }
 
-      await updateContacts(contacts.filter((item) => item.pubkey !== contact.pubkey));
+      await updateContacts(
+        identity.publicKeyId,
+        contacts.filter((item) => item.pubkey !== contact.pubkey),
+      );
 
       // Remember the removal so the game refresh does not re-add this contact
-      // just because old games with them still exist.
+      // just because old games with them still exist. A game created after this
+      // timestamp re-adds them.
       try {
         const removed = await loadRemovedContacts(identity.publicKeyId);
-        if (!removed.includes(contact.pubkey)) {
-          await saveRemovedContacts(identity.publicKeyId, [...removed, contact.pubkey]);
+        if (!removed.some((entry) => entry.pubkey === contact.pubkey)) {
+          await saveRemovedContacts(identity.publicKeyId, [
+            ...removed,
+            { pubkey: contact.pubkey, removedAt: new Date().toISOString() },
+          ]);
         }
       } catch {
         // Contact removal already succeeded; the refresh guard is best-effort.
@@ -893,7 +977,7 @@ export default function App() {
 
     try {
       const [latestContacts, cachedGames] = await Promise.all([
-        loadContacts(),
+        loadContacts(identity.publicKeyId),
         loadCachedGames(identity.publicKeyId),
       ]);
       const payload = createBackupPayload(identity, latestContacts, cachedGames);
@@ -943,10 +1027,10 @@ export default function App() {
     try {
       const result = await restoreIdentityFromBackup(text);
 
+      const restoredContacts =
+        result.contacts ?? (await loadContacts(result.identity.publicKeyId));
+      setContacts(restoredContacts);
       setIdentity(result.identity);
-      if (result.contacts !== undefined) {
-        setContacts(result.contacts);
-      }
       setSessionReady(false);
       try {
         await ensureSession(result.identity);
@@ -1057,13 +1141,16 @@ export default function App() {
         fingerprint: screen.invite.fingerprint,
         ...(game.pairToken ? { pairToken: game.pairToken } : {}),
       };
-      await updateContacts([...contacts.filter((item) => item.pubkey !== contact.pubkey), contact]);
+      await updateContacts(identity.publicKeyId, [
+        ...contacts.filter((item) => item.pubkey !== contact.pubkey),
+        contact,
+      ]);
       try {
         const removed = await loadRemovedContacts(identity.publicKeyId);
-        if (removed.includes(contact.pubkey)) {
+        if (removed.some((entry) => entry.pubkey === contact.pubkey)) {
           await saveRemovedContacts(
             identity.publicKeyId,
-            removed.filter((pubkey) => pubkey !== contact.pubkey),
+            removed.filter((entry) => entry.pubkey !== contact.pubkey),
           );
         }
       } catch {
@@ -1120,6 +1207,7 @@ export default function App() {
             error={setupError}
             onSubmitName={(name) => void chooseDisplayName(name)}
             onImportBackup={(text) => void importOnboardingIdentity(text)}
+            onImportPlayerCode={(text) => void importOnboardingPlayerCode(text)}
           />
         </main>
       </div>
@@ -1226,7 +1314,7 @@ export default function App() {
             offline={offline}
             relayReady={sessionReady && !offline}
             gamesVersion={gamesVersion}
-            onContactsChange={(next) => void updateContacts(next)}
+            onContactsChange={(owner, next) => void updateContacts(owner, next)}
             onOpenContact={(contact) => navigate({ type: "contact", contact })}
             onOpenGame={(gameId, peerName) => navigate({ type: "game", gameId, peerName })}
             onRematch={(peerPubkey, peerName, rematchGameId) =>
@@ -1357,12 +1445,15 @@ export default function App() {
           <SettingsScreen
             settings={settings}
             onSettingsChange={setSettings}
+            identity={identity}
             relayReady={sessionReady && !offline}
             onBack={goBack}
             onExportBackup={() => void exportBackup()}
             backupStatus={backupStatus}
             backupFileInputKey={backupFileInputKey}
             onSelectBackupFile={(file) => void selectBackupFile(file)}
+            playerCodeStatus={playerCodeStatus}
+            onRestorePlayerCode={(text) => void restoreFromPlayerCode(text)}
             contactShareFileInputKey={contactShareFileInputKey}
             contactShareStatus={contactShareStatus}
             onSelectContactShareFile={(file) => void selectContactShareFile(file)}

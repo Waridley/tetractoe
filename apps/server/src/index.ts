@@ -76,6 +76,10 @@ const PENDING_GAME_RETENTION_MS = envDuration(
   1000 * 60 * 60 * 24 * 14,
 );
 const PAIR_TOKEN_TTL = envDuration("PAIR_TOKEN_TTL", 1000 * 60 * 60 * 24 * 90);
+const MAX_INVITE_TTL_MS = envDuration(
+  "MAX_INVITE_TTL_MS",
+  1000 * 60 * 60 * 24 * 90,
+);
 const INVITE_SLOTS = envInteger("INVITE_SLOTS", 3, 0);
 const POW_CHALLENGE_TTL = envDuration("POW_CHALLENGE_TTL", 1000 * 60 * 5);
 const MAX_PENDING_ONE_SIDED = envInteger("MAX_PENDING_ONE_SIDED", 10_000, 0);
@@ -358,6 +362,9 @@ async function verifyInviteProof(
     return false;
   }
   if (!Number.isFinite(invite.exp) || invite.exp < Date.now()) {
+    return false;
+  }
+  if (invite.exp > Date.now() + MAX_INVITE_TTL_MS) {
     return false;
   }
   const publicJwk = parsePubkey(invite.pk);

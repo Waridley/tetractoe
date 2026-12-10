@@ -577,7 +577,7 @@ export async function applyContactShare(
     await recordGames(identity.publicKeyId, entries);
   }
 
-  const contacts = await loadContacts();
+  const contacts = await loadContacts(identity.publicKeyId);
   const existingContact = contacts.find(
     (item) => item.pubkey === payload.sender.publicKeyId,
   );
@@ -601,14 +601,14 @@ export async function applyContactShare(
           ...(payload.pairToken ? { pairToken: payload.pairToken } : {}),
         },
       ];
-  await saveContacts(nextContacts);
+  await saveContacts(identity.publicKeyId, nextContacts);
 
   try {
     const removed = await loadRemovedContacts(identity.publicKeyId);
-    if (removed.includes(payload.sender.publicKeyId)) {
+    if (removed.some((entry) => entry.pubkey === payload.sender.publicKeyId)) {
       await saveRemovedContacts(
         identity.publicKeyId,
-        removed.filter((pubkey) => pubkey !== payload.sender.publicKeyId),
+        removed.filter((entry) => entry.pubkey !== payload.sender.publicKeyId),
       );
     }
   } catch {

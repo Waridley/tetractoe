@@ -13,6 +13,7 @@ interface OnboardingScreenProps {
   error: string | null;
   onSubmitName: (name: string) => void;
   onImportBackup: (text: string) => void;
+  onImportPlayerCode: (text: string) => void;
 }
 
 export function OnboardingScreen({
@@ -23,10 +24,12 @@ export function OnboardingScreen({
   error,
   onSubmitName,
   onImportBackup,
+  onImportPlayerCode,
 }: OnboardingScreenProps) {
   const [name, setName] = useState(initialName);
   const [announcement, setAnnouncement] = useState("");
   const [backup, setBackup] = useState<{ name: string; text: string } | null>(null);
+  const [playerCode, setPlayerCode] = useState("");
   const [fileError, setFileError] = useState<string | null>(null);
   const [showImport, setShowImport] = useState(false);
   const [showIdentityInfo, setShowIdentityInfo] = useState(false);
@@ -211,6 +214,26 @@ export function OnboardingScreen({
               disabled={busy || !backup}
             >
               Import player
+            </button>
+
+            <label htmlFor="onboarding-player-code">Or paste a player code</label>
+            <textarea
+              id="onboarding-player-code"
+              value={playerCode}
+              rows={3}
+              disabled={busy}
+              onChange={(event) => setPlayerCode(event.currentTarget.value)}
+            />
+            <p className="muted">
+              A player code restores your player without a file. Contacts
+              return from your saved games as they load.
+            </p>
+            <button
+              type="button"
+              onClick={() => onImportPlayerCode(playerCode)}
+              disabled={busy || !playerCode.trim()}
+            >
+              Restore player
             </button>
           </div>
         )}

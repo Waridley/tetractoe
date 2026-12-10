@@ -56,4 +56,31 @@ describe("invite links", () => {
       sig: invite.sig,
     });
   });
+
+  it("uses the requested lifetime", async () => {
+    const identity = await alice();
+    for (const days of [1, 7, 30]) {
+      const before = Date.now();
+      const invite = await createInvite(identity, days * 24 * 60 * 60 * 1000);
+      const dayMs = 24 * 60 * 60 * 1000;
+      expect(invite.exp).toBeGreaterThanOrEqual(before + days * dayMs);
+      expect(invite.exp).toBeLessThanOrEqual(Date.now() + days * dayMs);
+    }
+  });
+
+  it("defaults to seven days", async () => {
+    const identity = await alice();
+    const before = Date.now();
+    const invite = await createInvite(identity);
+    const dayMs = 24 * 60 * 60 * 1000;
+    expect(invite.exp).toBeGreaterThanOrEqual(before + 7 * dayMs);
+    expect(invite.exp).toBeLessThanOrEqual(Date.now() + 7 * dayMs);
+  });
+
+  it("rejects a lifetime beyond the supported maximum", async () => {
+    const identity = await alice();
+    await expect(
+      createInvite(identity, 91 * 24 * 60 * 60 * 1000),
+    ).rejects.toThrow(/not available/);
+  });
 });

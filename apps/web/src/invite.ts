@@ -20,10 +20,29 @@ export interface VerifiedInvite {
   fingerprint: string;
 }
 
-const INVITE_TTL = 1000 * 60 * 60 * 24 * 7;
+const DAY_MS = 1000 * 60 * 60 * 24;
 
-export async function createInvite(identity: StoredIdentity): Promise<Invite> {
-  const exp = Date.now() + INVITE_TTL;
+export const INVITE_TTL_OPTIONS = [
+  { days: 1, label: "1 day" },
+  { days: 7, label: "7 days" },
+  { days: 30, label: "30 days" },
+] as const;
+
+export const DEFAULT_INVITE_TTL_DAYS = 7;
+/** Matches the relay's default maximum invite lifetime. */
+export const MAX_INVITE_TTL_DAYS = 90;
+
+const DEFAULT_INVITE_TTL = DEFAULT_INVITE_TTL_DAYS * DAY_MS;
+const MAX_INVITE_TTL = MAX_INVITE_TTL_DAYS * DAY_MS;
+
+export async function createInvite(
+  identity: StoredIdentity,
+  ttlMs: number = DEFAULT_INVITE_TTL,
+): Promise<Invite> {
+  if (!Number.isFinite(ttlMs) || ttlMs <= 0 || ttlMs > MAX_INVITE_TTL) {
+    throw new Error("That invite duration is not available.");
+  }
+  const exp = Date.now() + ttlMs;
   // The signature covers only the public key and expiry. The display name rides
   // unsigned in the link for presentation; the relay never receives it.
   const sig = await signText(

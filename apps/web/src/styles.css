@@ -184,6 +184,10 @@ select {
   cursor: pointer;
 }
 
+select {
+  max-width: 100%;
+}
+
 button {
   max-width: 100%;
   overflow-wrap: break-word;

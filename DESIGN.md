@@ -141,7 +141,7 @@ The client is the only place where game rules are evaluated. The server is a bli
 - The public key is the identity.
 - The private key is stored locally in IndexedDB.
 - A display name is a local label, not a unique account name.
-- First launch shows onboarding before the identity is persisted: the player can enter a display name, accept or regenerate a generated two-word name, or import an existing identity backup.
+- First launch shows onboarding before the identity is persisted: the player can enter a display name, accept or regenerate a generated two-word name, import an existing identity backup, or paste a player code.
 - Generated display names are human-readable adjective + animal pairs, not fingerprint-derived hex labels.
 - Contact lists show only the display name. When local contacts share a display name, append a short suffix of the player ID; otherwise hide it. Contact details show the full player ID.
 
@@ -168,6 +168,13 @@ The JSON carries `{pk, name, exp, sig}`. The signature covers only `{pk, exp}`;
 forwards the signed proof `{pk, exp, sig}`, the relay verifies the signature,
 expiry, and `pk`, then creates the game. The invite is not stored.
 
+The creator chooses a 1-, 7-, or 30-day lifetime (default 7 days). The relay
+rejects an expiry beyond `MAX_INVITE_TTL_MS` (default 90 days). Links are
+bearer and multi-recipient: anyone who has an unexpired link can start a game
+with the inviter, and the same link can be accepted more than once. There is no
+revocation list and no invite storage. The inviter can decline or block
+unwanted games through the normal match flow.
+
 A player cannot start a game with an unknown identity without such a proof.
 Each accepted invite also consumes one of the accepting player’s invite slots
 (see §8, “Game-creation admission”).
@@ -186,7 +193,11 @@ Required UX:
 - Always provide copyable text for QR codes; QR-only recovery is inaccessible.
 - Warn that clearing browser storage can destroy the identity and games.
 - The implemented backup/restore path downloads a JSON recovery file and restores it via file upload, carrying the identity, local contacts, and device-only archived games to another device. Contacts carry their pair tokens, so a restored device keeps frictionless play with existing contacts. Multiple devices may share the same identity; this is deliberate for asynchronous play, not a single-device security model.
+- A compact player code provides identity-only recovery through copy/paste instead of a file. It is a versioned one-line value (`TTP1.` plus base64url JSON) containing the private key, display name, and creation time. It carries no contacts, games, or statistics. Import validates the keypair by signing a test value before replacing the identity.
+- Contacts are stored per identity, so restoring a different player code never loads or shows the previous identity's contact book.
+- On restore, contacts are rebuilt from every game the relay still retains. This includes closed games that were already reviewed and are not cached on the device. The closed game itself is not added back to the visible log.
 - Active games and non-expired archived games are restored from the relay. Device-only archived games remain in the local cache, are copied through the backup when possible, and are ignored gracefully by the relay if they are not present.
+- A contact who still holds a pair token can start a new game after the original game has been purged. The restored player's client sees that game and re-adds the contact automatically. A game created after a manual contact deletion overrides the deletion; an older game does not.
 
 ## 7. End-to-end encrypted game state
 
@@ -566,8 +577,8 @@ Accessibility is a primary requirement, not a polish step.
 The MVP described above is implemented:
 
 - Rules engine with opening handoff, placement, handoff, win/draw detection, offline game mode, and a local Automa practice opponent.
-- P-256 identity, signed auth, signed invite links, local contact book, and identity backup/restore.
-- First-run onboarding with a generated word display name, custom name entry, and identity import.
+- P-256 identity, signed auth, signed invite links with creator-selected lifetimes, per-identity local contact book, identity backup/restore, and a compact copy/paste player code.
+- First-run onboarding with a generated word display name, custom name entry, identity import, and player-code restore.
 - E2EE game envelopes with ECDH/HKDF, AES-GCM, ECDSA signatures, and hash chaining.
 - Blind relay with SQLite; no plaintext game state is stored.
 - Live update hints over Server-Sent Events with a polling fallback for async match list and game sync.
@@ -582,8 +593,9 @@ Known gaps for post-MVP:
 - Tailnet Serve activation requires `sudo` on this machine.
 - Native APK/Play Store packaging is not implemented.
 - Contact names are local, but encrypted per-game display-name profiles exchange the current name between players.
-- True device-linking/QR recovery is not implemented; backup/restore is the recovery and multi-device transfer path.
+- True device-linking/QR recovery is not implemented; backup/restore and the copy/paste player code are the recovery and multi-device transfer paths.
 - Multiple devices can use the same identity. Games sync from the relay, and the backup carries contacts plus device-only archived games that the relay does not retain.
+- Contacts whose games have all been purged, and who never start a new game or send an invite, cannot be recovered automatically.
 
 ## 17. Risks and open questions
 
