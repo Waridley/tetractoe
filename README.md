@@ -37,6 +37,7 @@ The repository directory is named `quarto`, but the product name is **Tetractoe*
 - npm.
 - Tailscale for the MVP deployment (already present on this machine).
 - Android Chrome with Tailscale active, if using the Android PWA.
+- Docker Engine with Docker Compose v2.24 or later for the Docker deployment. Node and npm are not required on the Docker host.
 
 No Android SDK or JDK is needed for the PWA.
 
@@ -185,6 +186,65 @@ On Android, install Tailscale, open that URL in Chrome, then use Chrome’s “I
 ### Public access
 
 For players outside the tailnet, use `tailscale funnel` or a public reverse proxy. That makes the relay public; the E2EE state remains unreadable by the server, but auth and rate limiting still matter.
+
+## Docker deployment
+
+The relay and the built PWA can run together in one container. The image installs the workspace, runs `npm run build` to produce `apps/web/dist`, removes development tooling, and starts the relay as an unprivileged user.
+
+Prerequisites: Docker Engine and Docker Compose v2.24 or later. Node and npm are not required on the host.
+
+```bash
+cp docker.env.example .env
+docker compose build
+docker compose up -d
+```
+
+The Compose service publishes `127.0.0.1:3000` by default and stores the SQLite database at `/data/tetractoe.db` in the named volume `tetractoe-data`. The database survives container replacement as long as the volume is kept.
+
+Verify the deployment:
+
+```bash
+curl -fsS http://127.0.0.1:3000/api/health
+curl -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3000/
+docker compose ps
+docker compose logs --tail=50 relay
+```
+
+`./scripts/deploy-docker.sh` performs the build, starts the service, and waits for both the health endpoint and the app root to respond.
+
+If the native relay is already running on port `3000`, stop it before starting the container. Docker and the native `npm start` process cannot both publish the same host port.
+
+### Configuration
+
+`docker.env.example` is the container-oriented counterpart to `.env.example`. Copy it to `.env` and adjust the values that matter for the deployment:
+
+- Keep `COOKIE_SECURE=true` behind Tailscale Serve/Funnel or any HTTPS reverse proxy. Set it to `false` only for local plain-HTTP testing.
+- Retention, invite, capacity, proof-of-work, and push settings work the same as the native relay.
+- If `PAIR_TOKEN_SECRET` or `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` are omitted, the relay generates them and stores them in the SQLite volume. Replacing the volume changes these values, invalidating existing pair tokens and push subscriptions.
+- Compose always sets `HOST=0.0.0.0`, `PORT=3000`, `DB_PATH=/data/tetractoe.db`, and `WEB_DIST=/app/apps/web/dist` inside the container.
+
+To publish the relay on a different host port, set `TETRACTOE_PORT`. To expose it directly to other hosts instead of loopback, set `TETRACTOE_BIND_ADDRESS=0.0.0.0`; do that only when an HTTPS reverse proxy or firewall already fronts it.
+
+### Tailnet exposure
+
+Docker does not change the Tailscale exposure mode. If an existing Serve or Funnel rule already proxies `https://<host>` to `127.0.0.1:3000`, the Compose default publishes the container at exactly that address and the existing deployment continues to work:
+
+```bash
+tailscale serve status
+```
+
+If the rule is not already configured, configure Serve or Funnel for port `3000` as described in the tailnet section above. Do not expose the container directly to the public internet without HTTPS, auth, and rate limiting.
+
+### Updating and data
+
+Rebuild and recreate the container after code changes:
+
+```bash
+docker compose build --pull
+docker compose up -d
+```
+
+`docker compose down` stops the service but preserves the `tetractoe-data` volume. `docker compose down -v` deletes the database and generated relay secrets, so use it only when discarding all data. Back up the volume contents rather than copying a live SQLite file while the relay is writing to it.
 
 ## Data and privacy
 

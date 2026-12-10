@@ -1,0 +1,30 @@
+name: tetractoe
+
+services:
+  relay:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: tetractoe-relay:latest
+    restart: unless-stopped
+    ports:
+      # Bind to loopback by default so the relay can sit behind Tailscale
+      # Serve/Funnel or a local reverse proxy. Set TETRACTOE_BIND_ADDRESS=0.0.0.0
+      # only when the relay must be reachable directly from other hosts.
+      - "${TETRACTOE_BIND_ADDRESS:-127.0.0.1}:${TETRACTOE_PORT:-3000}:3000"
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 3000
+      DB_PATH: /data/tetractoe.db
+      WEB_DIST: /app/apps/web/dist
+    # Optional extra relay settings from a local .env file. Missing file is
+    # allowed so the image's defaults are enough to start.
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - tetractoe-data:/data
+
+volumes:
+  tetractoe-data:

@@ -1,0 +1,12 @@
+node_modules
+apps/web/dist
+apps/server/data
+test-results
+playwright-report
+coverage
+.git
+.gitignore
+.env
+.env.*
+*.log
+.DS_Store
