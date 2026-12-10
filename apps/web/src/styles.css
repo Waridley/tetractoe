@@ -1025,7 +1025,8 @@ p {
 
 .game {
   --cell-size: 5rem;
-  --board-side: calc(4 * var(--cell-size) + 3 * 0.5rem);
+  --board-side-rem: 21.5;
+  --board-side: calc(var(--board-side-rem) * 1rem);
   margin-top: 1rem;
 }
 
@@ -1175,6 +1176,7 @@ p {
 .board-3d-overlay {
   position: absolute;
   inset: 0;
+  overflow: clip;
 }
 
 .board-3d-row {

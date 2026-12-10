@@ -53,6 +53,49 @@ const DRAG_THRESHOLD = 4;
 const DRAG_CLICK_SUPPRESS_MS = 350;
 const POLAR_LIMIT_EPSILON = 1e-6;
 
+const BASE_FOV = 35;
+const BASE_MIN_RADIUS = 4.5;
+const BASE_MAX_RADIUS = 20;
+const DEFAULT_CAMERA_POSITION = { x: 0.3, y: 7.25, z: 6.75 };
+const DEFAULT_RADIUS = Math.hypot(
+  DEFAULT_CAMERA_POSITION.x,
+  DEFAULT_CAMERA_POSITION.y - FOCAL_PLANE_Y,
+  DEFAULT_CAMERA_POSITION.z,
+);
+const BASE_MAX_MAGNIFICATION = DEFAULT_RADIUS / BASE_MIN_RADIUS;
+const BASE_MIN_MAGNIFICATION = DEFAULT_RADIUS / BASE_MAX_RADIUS;
+// Must match --board-side-rem in styles.css.
+const BOARD_SIDE_REM_FALLBACK = 21.5;
+
+/**
+ * Magnification expressed as a vertical field of view. Using the vertical FOV
+ * keeps the board's apparent size stable when the frame is resized, while
+ * leaving the camera far enough away to preserve the 3D perspective.
+ */
+function fovForMagnification(magnification: number): number {
+  const halfBaseFov = THREE.MathUtils.degToRad(BASE_FOV / 2);
+  return THREE.MathUtils.radToDeg(
+    2 * Math.atan(Math.tan(halfBaseFov) / Math.max(magnification, 0.01)),
+  );
+}
+
+/**
+ * How much the board's intended CSS size exceeds its actual square frame. At
+ * 100% scale with enough room this is 1; when the frame is too narrow for the
+ * scaled board, the camera zooms in so the board looks the same size it would
+ * as a scrolling top-down board.
+ */
+function boardZoomMagnification(stage: HTMLElement): number {
+  const rootFontSize =
+    Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  const boardSideRem =
+    Number.parseFloat(getComputedStyle(stage).getPropertyValue("--board-side-rem")) ||
+    BOARD_SIDE_REM_FALLBACK;
+  const intendedBoardSize = boardSideRem * rootFontSize;
+
+  return Math.max(1, intendedBoardSize / Math.max(1, stage.clientWidth));
+}
+
 const PALETTES: Record<Theme, Palette> = {
   light: {
     board: "#cdd7e2",
@@ -346,6 +389,7 @@ export default function Board3D({
   const focusedRef = useRef<number | null>(null);
   const suppressClickUntilRef = useRef(0);
   const cameraResetRef = useRef<(() => void) | null>(null);
+  const focusCellRef = useRef<((index: number) => void) | null>(null);
 
   const [hovered, setHovered] = useState<number | null>(null);
   const [focused, setFocused] = useState<number | null>(null);
@@ -454,8 +498,12 @@ export default function Board3D({
     host.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(35, 1, 0.1, 100);
-    camera.position.set(0.3, 7.25, 6.75);
+    const camera = new THREE.PerspectiveCamera(BASE_FOV, 1, 0.1, 100);
+    camera.position.set(
+      DEFAULT_CAMERA_POSITION.x,
+      DEFAULT_CAMERA_POSITION.y,
+      DEFAULT_CAMERA_POSITION.z,
+    );
 
     const controller = new OrbitCameraController(camera, {
       targetHeight: FOCAL_PLANE_Y,
@@ -465,6 +513,8 @@ export default function Board3D({
         minZ: -BOARD_HALF,
         maxZ: BOARD_HALF,
       },
+      minFov: fovForMagnification(BASE_MAX_MAGNIFICATION),
+      maxFov: fovForMagnification(BASE_MIN_MAGNIFICATION),
     });
 
     scene.add(new THREE.HemisphereLight(0xffffff, 0x2b3442, 1.15));
@@ -508,6 +558,44 @@ export default function Board3D({
       );
     }
 
+    function focusCell(index: number) {
+      if (index < 0 || index > 15) {
+        return;
+      }
+
+      const row = Math.floor(index / 4);
+      const column = index % 4;
+      const x = (column - 1.5) * PITCH;
+      const z = (row - 1.5) * PITCH;
+      const width = Math.max(1, stage.clientWidth);
+      const height = Math.max(1, stage.clientHeight);
+
+      camera.updateMatrixWorld();
+      const corners = [
+        new THREE.Vector3(x - HALF_CELL, BOARD_TOP, z - HALF_CELL),
+        new THREE.Vector3(x + HALF_CELL, BOARD_TOP, z - HALF_CELL),
+        new THREE.Vector3(x + HALF_CELL, BOARD_TOP, z + HALF_CELL),
+        new THREE.Vector3(x - HALF_CELL, BOARD_TOP, z + HALF_CELL),
+      ];
+      const fullyVisible = corners.every((corner) => {
+        const projected = corner.clone().project(camera);
+        const screenX = ((projected.x + 1) / 2) * width;
+        const screenY = ((1 - projected.y) / 2) * height;
+        return screenX >= 0 && screenX <= width && screenY >= 0 && screenY <= height;
+      });
+
+      if (fullyVisible) {
+        return;
+      }
+
+      if (controller.focus(x, z)) {
+        rectsDirty = true;
+        setCameraMoved(!controller.isAtDefault());
+      }
+    }
+
+    focusCellRef.current = focusCell;
+
     renderer.setAnimationLoop(() => {
       renderer.render(scene, camera);
       if (rectsDirty) {
@@ -522,7 +610,14 @@ export default function Board3D({
       const height = Math.max(1, stage.clientHeight);
       renderer.setSize(width, height, false);
       camera.aspect = width / height;
-      camera.updateProjectionMatrix();
+
+      const magnification = boardZoomMagnification(stage);
+      controller.updateFovRange(
+        fovForMagnification(magnification * BASE_MAX_MAGNIFICATION),
+        fovForMagnification(magnification * BASE_MIN_MAGNIFICATION),
+        fovForMagnification(magnification),
+      );
+
       updateRects();
     }
 
@@ -800,6 +895,7 @@ export default function Board3D({
       sceneRef.current = null;
       cameraRef.current = null;
       cameraResetRef.current = null;
+      focusCellRef.current = null;
     };
   }, []);
 
@@ -882,6 +978,12 @@ export default function Board3D({
       highlight.visible = active.has(index);
     });
   }, [hovered, focused, pendingPlacement]);
+
+  useEffect(() => {
+    if (highlightIndex !== null) {
+      focusCellRef.current?.(highlightIndex);
+    }
+  }, [highlightIndex]);
 
   if (renderError) {
     return (

@@ -1176,7 +1176,7 @@ test("3D camera reset stays inside the viewport at high interface scale", async 
   await expect(reset).toHaveCount(0);
 });
 
-test("3D board fits its frame at high interface scale and resizes the canvas", async ({
+test("3D board fits its frame at high interface scale and scales its default zoom", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -1216,6 +1216,13 @@ test("3D board fits its frame at high interface scale and resizes the canvas", a
   const initial = await measure();
   expect(initial.wrapScrollWidth).toBeLessThanOrEqual(initial.wrapClientWidth + 1);
   expect(initial.boardWidth).toBeLessThanOrEqual(initial.wrapClientWidth + 1);
+
+  // The default zoom follows the interface scale, so a cell stays about three
+  // times larger than at 100% even though the frame is capped by the viewport.
+  const cell = await page.locator('.board-3d button[data-index="5"]').boundingBox();
+  expect(cell).not.toBeNull();
+  expect(cell!.width).toBeGreaterThan(initial.stageWidth * 0.5);
+
   await expect
     .poll(async () => {
       const current = await measure();

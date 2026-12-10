@@ -17,8 +17,8 @@ describe("OrbitCameraController", () => {
   it("starts from the camera's existing orbit position", () => {
     const camera = createCamera();
     const controller = new OrbitCameraController(camera, {
-      minRadius: 1,
-      maxRadius: 50,
+      minFov: 5,
+      maxFov: 75,
       minPolarAngle: 0.1,
       maxPolarAngle: Math.PI / 2,
     });
@@ -30,8 +30,8 @@ describe("OrbitCameraController", () => {
   it("rotates without changing the distance to the target", () => {
     const camera = createCamera();
     const controller = new OrbitCameraController(camera, {
-      minRadius: 1,
-      maxRadius: 50,
+      minFov: 5,
+      maxFov: 75,
       minPolarAngle: 0.1,
       maxPolarAngle: Math.PI / 2,
     });
@@ -48,8 +48,8 @@ describe("OrbitCameraController", () => {
   it("clamps rotation to stay above the board", () => {
     const camera = createCamera();
     const controller = new OrbitCameraController(camera, {
-      minRadius: 1,
-      maxRadius: 50,
+      minFov: 5,
+      maxFov: 75,
       minPolarAngle: 0.2,
       maxPolarAngle: 1.4,
     });
@@ -72,8 +72,8 @@ describe("OrbitCameraController", () => {
     const camera = createCamera();
     const controller = new OrbitCameraController(camera, {
       targetHeight: 0.39,
-      minRadius: 1,
-      maxRadius: 50,
+      minFov: 5,
+      maxFov: 75,
       minPolarAngle: 0.1,
       maxPolarAngle: Math.PI / 2,
     });
@@ -86,8 +86,8 @@ describe("OrbitCameraController", () => {
     const camera = createCamera();
     const controller = new OrbitCameraController(camera, {
       targetHeight: 0.39,
-      minRadius: 1,
-      maxRadius: 50,
+      minFov: 5,
+      maxFov: 75,
       minPolarAngle: 0.1,
       maxPolarAngle: Math.PI / 2,
     });
@@ -113,8 +113,8 @@ describe("OrbitCameraController", () => {
     const controller = new OrbitCameraController(camera, {
       targetHeight: 0.39,
       bounds: { minX: -2.47, maxX: 2.47, minZ: -2.47, maxZ: 2.47 },
-      minRadius: 1,
-      maxRadius: 50,
+      minFov: 5,
+      maxFov: 75,
       minPolarAngle: 0.1,
       maxPolarAngle: Math.PI / 2,
     });
@@ -136,33 +136,79 @@ describe("OrbitCameraController", () => {
     expect(target.y).toBeCloseTo(0.39);
   });
 
-  it("zooms in and out while respecting radius limits", () => {
+  it("focuses the orbit target on a board position within the pan bounds", () => {
     const camera = createCamera();
     const controller = new OrbitCameraController(camera, {
-      minRadius: 5,
-      maxRadius: 12,
+      targetHeight: 0.39,
+      bounds: { minX: -2, maxX: 2, minZ: -1, maxZ: 1 },
+      minFov: 5,
+      maxFov: 75,
       minPolarAngle: 0.1,
       maxPolarAngle: Math.PI / 2,
     });
 
-    const radiusBefore = controller.getRadius();
+    expect(controller.focus(1.5, -0.5)).toBe(true);
+    let target = controller.getTarget();
+    expect(target.x).toBeCloseTo(1.5);
+    expect(target.z).toBeCloseTo(-0.5);
+    expect(target.y).toBeCloseTo(0.39);
+
+    expect(controller.focus(5, 5)).toBe(true);
+    target = controller.getTarget();
+    expect(target.x).toBe(2);
+    expect(target.z).toBe(1);
+    expect(controller.focus(2, 1)).toBe(false);
+  });
+
+  it("zooms in and out while respecting field-of-view limits", () => {
+    const camera = createCamera();
+    const controller = new OrbitCameraController(camera, {
+      minFov: 10,
+      maxFov: 50,
+      minPolarAngle: 0.1,
+      maxPolarAngle: Math.PI / 2,
+    });
+
+    const fovBefore = controller.getFov();
     expect(controller.zoom(0.8)).toBe(true);
-    expect(controller.getRadius()).toBeLessThan(radiusBefore);
+    expect(controller.getFov()).toBeLessThan(fovBefore);
+    expect(camera.projectionMatrix.elements[5]).not.toBe(0);
 
-    controller.zoom(0.1);
-    expect(controller.getRadius()).toBe(5);
+    controller.zoom(0.01);
+    expect(controller.getFov()).toBe(10);
 
-    controller.zoom(10);
-    expect(controller.getRadius()).toBe(12);
+    controller.zoom(100);
+    expect(controller.getFov()).toBe(50);
 
     expect(controller.zoom(1)).toBe(false);
+  });
+
+  it("keeps the same relative zoom when the default field of view changes", () => {
+    const camera = createCamera();
+    const controller = new OrbitCameraController(camera, {
+      minFov: 10,
+      maxFov: 50,
+      minPolarAngle: 0.1,
+      maxPolarAngle: Math.PI / 2,
+    });
+
+    controller.zoom(0.5);
+    const zoomedFov = controller.getFov();
+
+    controller.updateFovRange(5, 25, 17.5);
+    expect(controller.getFov()).toBeCloseTo(zoomedFov / 2);
+    expect(controller.isAtDefault()).toBe(false);
+
+    controller.reset();
+    expect(controller.getFov()).toBeCloseTo(17.5);
+    expect(controller.isAtDefault()).toBe(true);
   });
 
   it("reports whether the camera sits at its starting transform", () => {
     const camera = createCamera();
     const controller = new OrbitCameraController(camera, {
-      minRadius: 1,
-      maxRadius: 50,
+      minFov: 5,
+      maxFov: 75,
       minPolarAngle: 0.1,
       maxPolarAngle: Math.PI / 2,
     });
@@ -181,8 +227,8 @@ describe("OrbitCameraController", () => {
     const controller = new OrbitCameraController(camera, {
       targetHeight: 0.39,
       bounds: { minX: -2.47, maxX: 2.47, minZ: -2.47, maxZ: 2.47 },
-      minRadius: 1,
-      maxRadius: 50,
+      minFov: 5,
+      maxFov: 75,
       minPolarAngle: 0.1,
       maxPolarAngle: Math.PI / 2,
     });
@@ -205,8 +251,8 @@ describe("OrbitCameraController", () => {
   it("treats a full rotation back to the start as unchanged", () => {
     const camera = createCamera();
     const controller = new OrbitCameraController(camera, {
-      minRadius: 1,
-      maxRadius: 50,
+      minFov: 5,
+      maxFov: 75,
       minPolarAngle: 0.1,
       maxPolarAngle: Math.PI / 2,
     });
