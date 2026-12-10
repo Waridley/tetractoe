@@ -90,24 +90,6 @@ export class OrbitCameraController {
     this.camera.updateMatrixWorld();
   }
 
-  /**
-   * Update the field-of-view zoom limits and default for the current frame.
-   * Zoom is expressed through the vertical FOV so the board keeps its
-   * perspective while the camera stays outside the board.
-   */
-  updateFovRange(minFov: number, maxFov: number, defaultFov: number): boolean {
-    const relativeZoom = this.camera.fov / this.initialFov;
-    this.minFov = Math.min(minFov, maxFov);
-    this.maxFov = Math.max(minFov, maxFov);
-    this.initialFov = clamp(defaultFov, this.minFov, this.maxFov);
-
-    const nextFov = clamp(relativeZoom * this.initialFov, this.minFov, this.maxFov);
-    const changed = nextFov !== this.camera.fov;
-    this.camera.fov = nextFov;
-    this.apply();
-    return changed;
-  }
-
   rotate(deltaX: number, deltaY: number, viewportHeight: number): boolean {
     if (deltaX === 0 && deltaY === 0) {
       return false;

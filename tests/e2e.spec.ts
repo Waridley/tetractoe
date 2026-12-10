@@ -1176,7 +1176,7 @@ test("3D camera reset stays inside the viewport at high interface scale", async 
   await expect(reset).toHaveCount(0);
 });
 
-test("3D board fits its frame at high interface scale and scales its default zoom", async ({
+test("3D board matches the top-down frame and has no internal scrollbars at high scale", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -1190,55 +1190,95 @@ test("3D board fits its frame at high interface scale and scales its default zoo
   await expect(page.getByRole("heading", { name: "Active Games" })).toBeVisible();
 
   await page.getByRole("button", { name: "Play", exact: true }).click();
+  await expect(page.locator(".board:not(.board-3d)")).toBeVisible();
+
+  const measure = (selector: string) =>
+    page.evaluate((boardSelector) => {
+      const wrap = document.querySelector<HTMLElement>(".board-wrap");
+      const board = document.querySelector<HTMLElement>(boardSelector);
+      if (!wrap || !board) {
+        throw new Error("Board not found");
+      }
+      const wrapRect = wrap.getBoundingClientRect();
+      const boardRect = board.getBoundingClientRect();
+      return {
+        wrapWidth: wrapRect.width,
+        wrapHeight: wrapRect.height,
+        boardHeight: boardRect.height,
+        scrollWidth: wrap.scrollWidth,
+        clientWidth: wrap.clientWidth,
+        scrollHeight: wrap.scrollHeight,
+        clientHeight: wrap.clientHeight,
+      };
+    }, selector);
+
+  const topDown = await measure(".board:not(.board-3d)");
+  // 2D gets a horizontal scrollbar inside the frame but never a vertical one.
+  expect(topDown.scrollWidth).toBeGreaterThan(topDown.clientWidth + 1);
+  expect(topDown.scrollHeight).toBeLessThanOrEqual(topDown.clientHeight + 1);
+  expect(topDown.boardHeight).toBeGreaterThan(844);
+  expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeGreaterThan(844);
+
   await page.getByLabel("3D view").check();
   await expect(page.locator(".board-3d canvas")).toBeVisible();
 
-  const measure = () =>
-    page.evaluate(() => {
-      const wrap = document.querySelector<HTMLElement>(".board-wrap");
-      const board = document.querySelector<HTMLElement>(".board-3d");
-      const stage = document.querySelector<HTMLElement>(".board-3d-stage");
-      const canvas = document.querySelector<HTMLCanvasElement>(".board-3d canvas");
-      if (!wrap || !board || !stage || !canvas) {
-        throw new Error("3D board not found");
-      }
-      const ratio = Math.min(window.devicePixelRatio || 1, 2);
-      return {
-        wrapScrollWidth: wrap.scrollWidth,
-        wrapClientWidth: wrap.clientWidth,
-        boardWidth: board.getBoundingClientRect().width,
-        stageWidth: stage.clientWidth,
-        canvasWidth: canvas.width,
-        expectedCanvasWidth: Math.round(stage.clientWidth * ratio),
-      };
-    });
+  const rendered = await measure(".board-3d");
+  expect(rendered.wrapWidth).toBeCloseTo(topDown.wrapWidth, 0);
+  expect(rendered.wrapHeight).toBeCloseTo(topDown.wrapHeight, 0);
+  expect(rendered.boardHeight).toBeCloseTo(topDown.boardHeight, 0);
+  // 3D has no scrollbars at all; panning the camera replaces both axes.
+  expect(rendered.scrollWidth).toBeLessThanOrEqual(rendered.clientWidth + 1);
+  expect(rendered.scrollHeight).toBeLessThanOrEqual(rendered.clientHeight + 1);
 
-  const initial = await measure();
-  expect(initial.wrapScrollWidth).toBeLessThanOrEqual(initial.wrapClientWidth + 1);
-  expect(initial.boardWidth).toBeLessThanOrEqual(initial.wrapClientWidth + 1);
-
-  // The default zoom follows the interface scale, so a cell stays about three
-  // times larger than at 100% even though the frame is capped by the viewport.
-  const cell = await page.locator('.board-3d button[data-index="5"]').boundingBox();
-  expect(cell).not.toBeNull();
-  expect(cell!.width).toBeGreaterThan(initial.stageWidth * 0.5);
+  const stage = await page.evaluate(() => {
+    const host = document.querySelector<HTMLElement>(".board-3d-stage");
+    if (!host) {
+      throw new Error("3D board not found");
+    }
+    return {
+      stageWidth: host.clientWidth,
+      stageHeight: host.clientHeight,
+    };
+  });
+  expect(stage.stageWidth).toBeGreaterThan(0);
+  expect(stage.stageHeight).toBeGreaterThan(stage.stageWidth);
 
   await expect
     .poll(async () => {
-      const current = await measure();
-      return Math.abs(current.canvasWidth - current.expectedCanvasWidth);
+      const current = await page.evaluate(() => {
+        const host = document.querySelector<HTMLElement>(".board-3d-stage");
+        const canvas = document.querySelector<HTMLCanvasElement>(".board-3d canvas");
+        if (!host || !canvas) {
+          return -1;
+        }
+        const ratio = Math.min(window.devicePixelRatio || 1, 2);
+        return (
+          Math.abs(canvas.width - Math.round(host.clientWidth * ratio)) +
+          Math.abs(canvas.height - Math.round(host.clientHeight * ratio))
+        );
+      });
+      return current;
     })
-    .toBeLessThanOrEqual(1);
+    .toBeLessThanOrEqual(2);
 
   await page.setViewportSize({ width: 520, height: 900 });
-  const wider = await measure();
-  expect(wider.stageWidth).toBeGreaterThan(initial.stageWidth);
   await expect
     .poll(async () => {
-      const current = await measure();
-      return Math.abs(current.canvasWidth - current.expectedCanvasWidth);
+      const current = await page.evaluate(() => {
+        const host = document.querySelector<HTMLElement>(".board-3d-stage");
+        const canvas = document.querySelector<HTMLCanvasElement>(".board-3d canvas");
+        if (!host || !canvas) {
+          return -1;
+        }
+        const ratio = Math.min(window.devicePixelRatio || 1, 2);
+        return (
+          Math.abs(canvas.width - Math.round(host.clientWidth * ratio)) +
+          Math.abs(canvas.height - Math.round(host.clientHeight * ratio))
+        );
+      });
+      return current;
     })
-    .toBeLessThanOrEqual(1);
+    .toBeLessThanOrEqual(2);
 });
 
 test("PWA install criteria are available from the production build", async ({ browser }) => {

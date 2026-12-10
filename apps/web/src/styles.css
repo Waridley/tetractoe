@@ -1025,8 +1025,7 @@ p {
 
 .game {
   --cell-size: 5rem;
-  --board-side-rem: 21.5;
-  --board-side: calc(var(--board-side-rem) * 1rem);
+  --board-side: calc(4 * var(--cell-size) + 3 * 0.5rem);
   margin-top: 1rem;
 }
 
@@ -1083,11 +1082,17 @@ p {
 
 .board-wrap {
   flex: 0 1 auto;
-  overflow: auto;
+  overflow-x: auto;
+  overflow-y: hidden;
   padding: 1rem;
   border: 2px solid var(--border);
   border-radius: 1rem;
   background: var(--surface);
+}
+
+.board-wrap:has(.board-3d) {
+  /* In 3D the camera pans; never show a scrollbar inside the board frame. */
+  overflow: clip;
 }
 
 .board {
@@ -1159,8 +1164,7 @@ p {
   display: block;
   width: var(--board-side);
   max-width: 100%;
-  height: auto;
-  aspect-ratio: 1;
+  height: var(--board-side);
   margin: 0 auto;
   touch-action: none;
 }

@@ -183,27 +183,6 @@ describe("OrbitCameraController", () => {
     expect(controller.zoom(1)).toBe(false);
   });
 
-  it("keeps the same relative zoom when the default field of view changes", () => {
-    const camera = createCamera();
-    const controller = new OrbitCameraController(camera, {
-      minFov: 10,
-      maxFov: 50,
-      minPolarAngle: 0.1,
-      maxPolarAngle: Math.PI / 2,
-    });
-
-    controller.zoom(0.5);
-    const zoomedFov = controller.getFov();
-
-    controller.updateFovRange(5, 25, 17.5);
-    expect(controller.getFov()).toBeCloseTo(zoomedFov / 2);
-    expect(controller.isAtDefault()).toBe(false);
-
-    controller.reset();
-    expect(controller.getFov()).toBeCloseTo(17.5);
-    expect(controller.isAtDefault()).toBe(true);
-  });
-
   it("reports whether the camera sits at its starting transform", () => {
     const camera = createCamera();
     const controller = new OrbitCameraController(camera, {

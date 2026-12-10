@@ -64,36 +64,17 @@ const DEFAULT_RADIUS = Math.hypot(
 );
 const BASE_MAX_MAGNIFICATION = DEFAULT_RADIUS / BASE_MIN_RADIUS;
 const BASE_MIN_MAGNIFICATION = DEFAULT_RADIUS / BASE_MAX_RADIUS;
-// Must match --board-side-rem in styles.css.
-const BOARD_SIDE_REM_FALLBACK = 21.5;
 
 /**
- * Magnification expressed as a vertical field of view. Using the vertical FOV
- * keeps the board's apparent size stable when the frame is resized, while
- * leaving the camera far enough away to preserve the 3D perspective.
+ * Magnification expressed as a vertical field of view. The stage height follows
+ * the board's CSS height, so anchoring zoom to the vertical FOV keeps the
+ * board the same on-screen size in 3D and top-down views at every scale.
  */
 function fovForMagnification(magnification: number): number {
   const halfBaseFov = THREE.MathUtils.degToRad(BASE_FOV / 2);
   return THREE.MathUtils.radToDeg(
     2 * Math.atan(Math.tan(halfBaseFov) / Math.max(magnification, 0.01)),
   );
-}
-
-/**
- * How much the board's intended CSS size exceeds its actual square frame. At
- * 100% scale with enough room this is 1; when the frame is too narrow for the
- * scaled board, the camera zooms in so the board looks the same size it would
- * as a scrolling top-down board.
- */
-function boardZoomMagnification(stage: HTMLElement): number {
-  const rootFontSize =
-    Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-  const boardSideRem =
-    Number.parseFloat(getComputedStyle(stage).getPropertyValue("--board-side-rem")) ||
-    BOARD_SIDE_REM_FALLBACK;
-  const intendedBoardSize = boardSideRem * rootFontSize;
-
-  return Math.max(1, intendedBoardSize / Math.max(1, stage.clientWidth));
 }
 
 const PALETTES: Record<Theme, Palette> = {
@@ -610,14 +591,7 @@ export default function Board3D({
       const height = Math.max(1, stage.clientHeight);
       renderer.setSize(width, height, false);
       camera.aspect = width / height;
-
-      const magnification = boardZoomMagnification(stage);
-      controller.updateFovRange(
-        fovForMagnification(magnification * BASE_MAX_MAGNIFICATION),
-        fovForMagnification(magnification * BASE_MIN_MAGNIFICATION),
-        fovForMagnification(magnification),
-      );
-
+      camera.updateProjectionMatrix();
       updateRects();
     }
 
