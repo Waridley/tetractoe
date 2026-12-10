@@ -77,8 +77,8 @@ html[data-theme="sanctuary"] {
   --piece-dark-body: #24140c;
   --piece-dark-outline: #fbf5eb;
   --piece-light-outline: #2b1a12;
-  --piece-light-hole: #b08a62;
-  --piece-dark-hole: #9c7455;
+  --piece-light-hole: #b9b0a0;
+  --piece-dark-hole: #6b574e;
   --piece-shadow: rgba(0, 0, 0, 0.35);
   --label-bg: rgba(43, 45, 47, 0.9);
   --label-fg: #f4e7d3;
@@ -421,6 +421,7 @@ p {
 .board-view-toggle {
   display: flex;
   justify-content: flex-end;
+  align-self: flex-start;
   margin-top: -0.25rem;
 }
 
