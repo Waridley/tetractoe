@@ -2,36 +2,6 @@
 
 An asynchronous, encrypted, two-player four-in-a-line strategy game built as a PWA for Android and desktop browsers.
 
-## What is implemented
-
-- 4×4 board and 16 unique pieces with four binary attributes.
-- Opening handoff, placement, handoff, win/draw detection, and forfeit.
-- One open game per player pair; fresh matches and rematches are offered before play.
-- Finished games stay in a review list until the player presses Done or Rematch. Done files the result in the game log without answering a rematch request; Rematch requests a rematch and opens the rematch game. The other player accepts by making a move in that game. The loser of the finished game opens the rematch. A game log entry can be deleted from the game screen using the red Delete button in the toolbar and confirmation dialog; the relay may retain the encrypted game until its retention window ends.
-- Fresh matches can be declined like rematches. Declining opens a dialog with preset pauses from one hour to 30 days, custom durations, a no-pause polite decline, and an indefinite option. The dialog remembers the chosen duration. An indefinite pause blocks the player and moves them to a blocked list with an explicit confirmation and an Unblock action.
-- Offline Game mode for passing the device back and forth or practicing solo.
-- Practice vs. Automa mode with a local computer opponent and five difficulty levels, separate from offline play and the tutorial.
-- Rules overview and a randomly generated, scripted tutorial reachable from the main menu.
-- Accessible top-down board and optional lazy-loaded WebGL 3D view.
-- Client-held P-256 identity; signed auth; signed invite links.
-- Game-creation admission: a new pair needs a signed invite, invite acceptances are limited per player and replenish when the opponent moves, and a stateless pair token lets established contacts rematch without a fresh invite. New-game creation is priced in client CPU rather than relay storage.
-- End-to-end encrypted game state; the relay cannot read the board.
-- Contact book stored locally per identity for rematches. Contacts are rebuilt from every game the relay still retains, including closed games that were already reviewed, so an identity-only restore recovers contacts without a backup.
-- Active, review, and archived game lists cached locally so they survive reloads and relay outages; closed games are removed from the relay after a configurable retention window.
-- Every move is kept in the local game history. Histories are never posted to the relay, but they ride along in contact exports, shares, and identity backups so exact statistics and review survive a new device or a relay purge.
-- Identity recovery in two forms: a downloaded backup file with contacts and device-only archived games, and a compact one-line player code for copy/paste into a password manager. The player code contains only the identity and display name; contacts rebuild from retained games. Active games and relay-retained archived games sync from the relay; device-only archives are copied in the backup and ignored by the relay if absent.
-- Player codes are shown masked with a reveal toggle. Onboarding and Settings can ask the browser's password manager to save one: Chromium uses the Credential Management API, and Firefox captures a transient form submission without navigating. Safari's own prompt requires a real navigation, which is deliberately not used with a private key, so Safari falls back to copy/paste.
-- First-run onboarding: choose a display name, accept or regenerate a human-readable generated name, import an existing identity backup file, or paste a player code. Display names can be edited later from the header; contact details show the full player ID, and a short suffix of it disambiguates contacts that share a display name.
-- Invite links are bearer and multi-recipient until expiry. The creator chooses 1, 7, or 30 days; the relay enforces a 90-day maximum. There is no invite storage or revocation.
-- A returning contact who still holds a pair token can start a new game after the old game is purged; the restored player's client then re-adds that contact automatically. A game created after a manual contact deletion also re-adds the contact, while older games do not.
-- Contact game history export: from a contact's details, send a signed, pairwise-encrypted history that only that contact can import, or use the share action to export a plain file for anyone. Imported histories add missing games and overwrite local statistics for the shared games with newer timestamped records; game logs are never shared automatically.
-- Statistics are a local ledger incremented as moves are played; an existing record is never recomputed from the game list (games from before statistics counting existed are backfilled once), and deleting log entries never decrements statistics.
-- Statistics drift repair: profile updates between players carry a small checksum of that pair's shared statistics. When a peer's checksum disagrees with the local records, cached games with inexact records are refetched from the relay and recomputed exactly. Games deleted locally stay deleted, and divergent logs remain a manual, per-file decision.
-- Sanctuary theme by default; system high-contrast preference is honored with a matching light or dark high-contrast theme.
-- PWA manifest and service worker.
-- Opt-in Web Push notifications, including move alerts and on-demand nudges; notifications open the matching game.
-- Native and Docker relay deployment options.
-
 ## Requirements
 
 - Node.js 24 or later.
@@ -288,3 +258,10 @@ Web Push requires an installed PWA with an active service worker. On iOS this re
 - Keyboard navigation with arrow keys, focus rings, and live status announcements.
 - Optional 3D view; the top-down view is always available.
 - Reduced motion honored.
+
+## AI Disclaimer
+
+The vast majority of the work was done with DeepSeek-V4.1-Flash-1017 running in Strata on local hardware, with some additional help from GLM-5.3 and Gemini 4 Neon using OpenCode Zen credits I happened to already have.
+
+This project was so small in scope and relatively unimportant that it would simply not have existed prior to LLM's. Feel free to ignore it. I freely admit I do not know as much JS or Node as I do Rust or even Java, and haven't read much of the code myself. The code is public because I do not feel any entitlement to keeping it to myself. I've done my best to utilize AI as ethically as I could given the scope of the project. AI is a tool, and Capitalism is wielding it like a weapon, but I am at least glad it was able to help me make an accessible Quarto clone that my fianceé and I can play when we're not physically together.
+
