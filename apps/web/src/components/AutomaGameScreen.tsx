@@ -18,6 +18,7 @@ import {
   DEFAULT_AUTOMA_DIFFICULTY,
   nextPracticeFirstPlayer,
   normalizeAutomaDifficulty,
+  usesCompleteSearch,
   type AutomaDifficulty,
 } from "../automa";
 import { choosePerfectMove } from "../automaWorker";
@@ -172,7 +173,7 @@ export function AutomaGameScreen({
     }
 
     const timer = window.setTimeout(() => {
-      if (difficulty === "perfect") {
+      if (usesCompleteSearch(state, difficulty)) {
         void choosePerfectMove(state, controller.signal).then(finish).catch(fail);
         return;
       }

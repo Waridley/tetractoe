@@ -11,6 +11,7 @@ import {
   choosePracticeFirstPlayer,
   nextPracticeFirstPlayer,
   normalizeAutomaDifficulty,
+  usesCompleteSearch,
   type AutomaDifficulty,
 } from "./automa";
 
@@ -116,6 +117,7 @@ describe("Automa difficulty", () => {
     expect(normalizeAutomaDifficulty("easy")).toBe("easy");
     expect(normalizeAutomaDifficulty("balanced")).toBe("balanced");
     expect(normalizeAutomaDifficulty("hard")).toBe("hard");
+    expect(normalizeAutomaDifficulty("extra-hard")).toBe("extra-hard");
     expect(normalizeAutomaDifficulty("perfect")).toBe("perfect");
     expect(normalizeAutomaDifficulty("impossible")).toBe("balanced");
     expect(normalizeAutomaDifficulty(null)).toBe("balanced");
@@ -128,12 +130,35 @@ describe("Automa difficulty", () => {
     board[2] = 6;
     const state = stateWith(board, 7, 1, 3);
 
-    for (const difficulty of ["easy", "balanced", "hard", "perfect"] as const) {
+    for (const difficulty of [
+      "easy",
+      "balanced",
+      "hard",
+      "extra-hard",
+      "perfect",
+    ] as const) {
       expect(chooseAutomaMove(state, difficulty, () => 0.99)).toEqual({
         place: 3,
         handoff: null,
       });
     }
+  });
+
+  it("randomizes the opening handoff and first placement", () => {
+    const opening = createInitialState(0, 1);
+    const firstHandoff = chooseAutomaMove(opening, "perfect", () => 0);
+    const lastHandoff = chooseAutomaMove(opening, "perfect", () => 0.99);
+    expect(firstHandoff.place).toBeNull();
+    expect(firstHandoff).not.toEqual(lastHandoff);
+
+    const firstPlacement = applyMove(createInitialState(), {
+      place: null,
+      handoff: 4,
+    });
+    const firstSquare = chooseAutomaMove(firstPlacement, "perfect", () => 0);
+    const lastSquare = chooseAutomaMove(firstPlacement, "perfect", () => 0.99);
+    expect(firstSquare.place).not.toBeNull();
+    expect(firstSquare).not.toEqual(lastSquare);
   });
 
   it("solves a small endgame exactly on perfect", () => {
@@ -144,17 +169,40 @@ describe("Automa difficulty", () => {
     ];
     const state = stateWith(board, 7, 1, 33);
 
-    expect(chooseAutomaMove(state, "perfect")).toEqual({
-      place: 14,
-      handoff: 3,
-    });
+    for (const difficulty of ["extra-hard", "perfect"] as const) {
+      expect(chooseAutomaMove(state, difficulty)).toEqual({
+        place: 14,
+        handoff: 3,
+      });
+    }
+  });
+
+  it("switches extra hard to the complete search as the board narrows", () => {
+    const opening = createInitialState(0, 1);
+    expect(usesCompleteSearch(opening, "extra-hard")).toBe(false);
+    expect(usesCompleteSearch(opening, "perfect")).toBe(true);
+
+    const early = applyMove(createInitialState(), { place: null, handoff: 4 });
+    expect(usesCompleteSearch(early, "extra-hard")).toBe(false);
+
+    const board: Array<number | null> = [
+      2, 0, 8, 5, 15, 14, 1, 10, 4, 6, 9, 13, 12, 11, null, null,
+    ];
+    expect(usesCompleteSearch(stateWith(board, 7, 1, 33), "extra-hard")).toBe(
+      true,
+    );
   });
 
   it("keeps a legal move for every difficulty", () => {
     const game = applyMove(createInitialState(), { place: null, handoff: 4 });
     const legal = legalMoves(game);
 
-    for (const difficulty of ["easy", "balanced", "hard"] as const) {
+    for (const difficulty of [
+      "easy",
+      "balanced",
+      "hard",
+      "extra-hard",
+    ] as const) {
       const move = chooseAutomaMove(game, difficulty, () => 0.99);
       expect(
         legal.some(
@@ -188,7 +236,11 @@ describe("Automa difficulty", () => {
     board[6] = 7;
     const state = stateWith(board, 9, 1, 6);
 
-    for (const difficulty of ["balanced", "hard"] as AutomaDifficulty[]) {
+    for (const difficulty of [
+      "balanced",
+      "hard",
+      "extra-hard",
+    ] as AutomaDifficulty[]) {
       const move = chooseAutomaMove(state, difficulty, () => 0.99);
       const next = applyMove(state, move);
       const humanBoard = [...next.board];

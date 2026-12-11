@@ -17,7 +17,12 @@ const WIN_SCORE = 1_000_000;
 const BALANCED_MAX_DEPTH = 3;
 const BALANCED_NODE_BUDGET = 200_000;
 
-export type AutomaDifficulty = "easy" | "balanced" | "hard" | "perfect";
+export type AutomaDifficulty =
+  | "easy"
+  | "balanced"
+  | "hard"
+  | "extra-hard"
+  | "perfect";
 
 export const DEFAULT_AUTOMA_DIFFICULTY: AutomaDifficulty = "balanced";
 
@@ -42,10 +47,16 @@ export const AUTOMA_DIFFICULTIES: ReadonlyArray<{
     description: "A sharp opponent that thinks further ahead.",
   },
   {
+    value: "extra-hard",
+    label: "Extra Hard",
+    description:
+      "A tougher opponent that plays perfectly once the board narrows.",
+  },
+  {
     value: "perfect",
     label: "Perfect",
     description:
-      "Searches the whole game for the best move with no time limit. Early moves can take a very long time; switching difficulty stops the search.",
+      "Plays a random opening, then searches the whole game for the best move with no time limit. Early moves can take a very long time; switching difficulty stops the search.",
   },
 ];
 
@@ -55,6 +66,7 @@ interface DifficultyProfile {
   timeBudgetMs: number;
   randomMoveChance: number;
   complete: boolean;
+  completeAtRemaining?: number;
 }
 
 const DIFFICULTY_PROFILES: Record<AutomaDifficulty, DifficultyProfile> = {
@@ -79,6 +91,15 @@ const DIFFICULTY_PROFILES: Record<AutomaDifficulty, DifficultyProfile> = {
     randomMoveChance: 0,
     complete: false,
   },
+  "extra-hard": {
+    maxDepth: 5,
+    nodeBudget: 1_200_000,
+    timeBudgetMs: 700,
+    randomMoveChance: 0,
+    complete: false,
+    // With nine or fewer moves left, the complete search is practical.
+    completeAtRemaining: 9,
+  },
   perfect: {
     maxDepth: 0,
     nodeBudget: Number.POSITIVE_INFINITY,
@@ -92,6 +113,7 @@ export function normalizeAutomaDifficulty(value: unknown): AutomaDifficulty {
   return value === "easy" ||
     value === "balanced" ||
     value === "hard" ||
+    value === "extra-hard" ||
     value === "perfect"
     ? value
     : DEFAULT_AUTOMA_DIFFICULTY;
@@ -202,6 +224,14 @@ function evaluate(state: GameState): number {
   }
 
   return score;
+}
+
+function pickRandomMove(moves: Move[], random: () => number): Move {
+  const index = Math.min(
+    moves.length - 1,
+    Math.max(0, Math.floor(random() * moves.length)),
+  );
+  return moves[index];
 }
 
 function orderedMoves(state: GameState, moves: Move[], maximize: boolean): Move[] {
@@ -315,6 +345,26 @@ function remainingPlies(state: GameState): number {
   return empty + (state.currentPiece === null ? 1 : 0);
 }
 
+function profileUsesCompleteSearch(
+  state: GameState,
+  profile: DifficultyProfile,
+): boolean {
+  return (
+    profile.complete ||
+    (profile.completeAtRemaining !== undefined &&
+      remainingPlies(state) <= profile.completeAtRemaining)
+  );
+}
+
+/** Whether this opponent should search to the end of the game right now. */
+export function usesCompleteSearch(
+  state: GameState,
+  difficulty: AutomaDifficulty,
+): boolean {
+  const profile = DIFFICULTY_PROFILES[normalizeAutomaDifficulty(difficulty)];
+  return profileUsesCompleteSearch(state, profile);
+}
+
 /**
  * Search every continuation to the end of the game. This has no depth, node,
  * or time limit, so it returns an optimal move but can run for a very long
@@ -392,7 +442,8 @@ export function nextPracticeFirstPlayer(
  * game it hands a piece over; otherwise it places the piece it was handed.
  * Search deepens while the game narrows; if the node budget runs out, the best
  * result from the previous completed depth is used. Lower difficulties search
- * less far and sometimes choose another legal move.
+ * less far and sometimes choose another legal move. The opening move is chosen
+ * at random because there is no single known best opening.
  */
 export function chooseAutomaMove(
   state: GameState,
@@ -411,6 +462,12 @@ export function chooseAutomaMove(
     throw new Error("The Automa has no legal move");
   }
 
+  // There is no single known best opening, so open at random instead of
+  // spending the search on it.
+  if (state.board.every((piece) => piece === null)) {
+    return pickRandomMove(moves, random);
+  }
+
   // Always take an immediate win.
   for (const move of moves) {
     const next = applyMove(state, move);
@@ -420,16 +477,12 @@ export function chooseAutomaMove(
   }
 
   const profile = DIFFICULTY_PROFILES[normalizeAutomaDifficulty(difficulty)];
-  if (profile.complete) {
+  if (profileUsesCompleteSearch(state, profile)) {
     return searchComplete(state);
   }
 
   if (profile.randomMoveChance > 0 && random() < profile.randomMoveChance) {
-    const index = Math.min(
-      moves.length - 1,
-      Math.max(0, Math.floor(random() * moves.length)),
-    );
-    return moves[index];
+    return pickRandomMove(moves, random);
   }
 
   let bestMove = moves[0];

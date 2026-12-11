@@ -562,6 +562,12 @@ test("practice against the Automa offers difficulty choices and remembers them",
     page.getByText("A sharp opponent that thinks further ahead."),
   ).toBeVisible();
 
+  await difficulty.selectOption("extra-hard");
+  await expect(difficulty).toHaveValue("extra-hard");
+  await expect(
+    page.getByText("A tougher opponent that plays perfectly once the board narrows."),
+  ).toBeVisible();
+
   await difficulty.selectOption("perfect");
   await expect(difficulty).toHaveValue("perfect");
   await expect(page.getByText(/with no time limit/)).toBeVisible();
