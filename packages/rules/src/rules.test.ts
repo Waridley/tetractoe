@@ -35,6 +35,16 @@ describe("opening move", () => {
     expect(validateTransition(initial, next)).toBe(true);
   });
 
+  it("starts with the chosen first player", () => {
+    const initial = createInitialState(0, 1);
+    expect(initial.turn).toBe(1);
+
+    const next = applyMove(initial, { place: null, handoff: 2 });
+    expect(next.turn).toBe(0);
+    expect(next.currentPiece).toBe(2);
+    expect(validateTransition(initial, next)).toBe(true);
+  });
+
   it("rejects illegal opening moves", () => {
     const initial = createInitialState();
     expect(() => applyMove(initial, { place: 0, handoff: 2 })).toThrow();
@@ -131,6 +141,7 @@ describe("rematch opening player", () => {
   it("alternates the opening handoff after a draw", () => {
     const draw: GameState = { ...createInitialState(), status: "draw" };
     expect(rematchFirstPlayerIndex(draw)).toBe(1);
+    expect(rematchFirstPlayerIndex(draw, 1)).toBe(0);
   });
 });
 

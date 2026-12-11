@@ -5,7 +5,7 @@ import {
   findWinningLine,
   type GameState,
 } from "@tetractoe/rules";
-import { chooseAutomaMove } from "./automa";
+import { chooseAutomaMove, choosePracticeFirstPlayer, nextPracticeFirstPlayer } from "./automa";
 
 function stateWith(
   board: Array<number | null>,
@@ -89,5 +89,61 @@ describe("Automa opponent", () => {
     expect(after.status === "active" || after.status === "won" || after.status === "draw").toBe(
       true,
     );
+  });
+
+  it("opens with a legal handoff when it starts the game", () => {
+    const game = createInitialState(0, 1);
+    const move = chooseAutomaMove(game);
+
+    expect(move.place).toBeNull();
+    expect(move.handoff).not.toBeNull();
+
+    const after = applyMove(game, move);
+    expect(after.turn).toBe(0);
+    expect(after.currentPiece).toBe(move.handoff);
+  });
+});
+
+describe("practice opening player", () => {
+  it("chooses each player at random", () => {
+    expect(choosePracticeFirstPlayer(() => 0.1)).toBe(0);
+    expect(choosePracticeFirstPlayer(() => 0.9)).toBe(1);
+  });
+
+  it("lets the loser open after a win", () => {
+    const humanWon: GameState = {
+      ...createInitialState(13),
+      status: "won",
+      turn: 0,
+    };
+    expect(nextPracticeFirstPlayer(humanWon, 0, () => 0.1)).toBe(1);
+
+    const automaWon: GameState = {
+      ...createInitialState(13),
+      status: "won",
+      turn: 1,
+    };
+    expect(nextPracticeFirstPlayer(automaWon, 1, () => 0.9)).toBe(0);
+  });
+
+  it("lets the forfeiting player open", () => {
+    const forfeited: GameState = {
+      ...createInitialState(2),
+      status: "forfeit",
+      forfeitBy: 1,
+    };
+    expect(nextPracticeFirstPlayer(forfeited, 0, () => 0.1)).toBe(1);
+  });
+
+  it("alternates the opener after a draw", () => {
+    const draw: GameState = { ...createInitialState(17), status: "draw" };
+    expect(nextPracticeFirstPlayer(draw, 0, () => 0.1)).toBe(1);
+    expect(nextPracticeFirstPlayer(draw, 1, () => 0.9)).toBe(0);
+  });
+
+  it("starts an abandoned game with a fresh random opener", () => {
+    const active = createInitialState(0, 1);
+    expect(nextPracticeFirstPlayer(active, 1, () => 0.1)).toBe(0);
+    expect(nextPracticeFirstPlayer(active, 1, () => 0.9)).toBe(1);
   });
 });

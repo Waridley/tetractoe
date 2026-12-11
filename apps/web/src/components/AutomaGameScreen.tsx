@@ -8,8 +8,13 @@ import {
   winningAttributeValue,
   winningLineLocation,
   type GameState,
+  type Player,
 } from "@tetractoe/rules";
-import { chooseAutomaMove } from "../automa";
+import {
+  chooseAutomaMove,
+  choosePracticeFirstPlayer,
+  nextPracticeFirstPlayer,
+} from "../automa";
 import { GameView } from "./GameView";
 import type { Theme, ViewMode } from "../types";
 
@@ -75,7 +80,12 @@ export function AutomaGameScreen({
   showLabels,
   onBack,
 }: AutomaGameScreenProps) {
-  const [state, setState] = useState<GameState>(() => createInitialState());
+  const [firstPlayer, setFirstPlayer] = useState<Player>(() =>
+    choosePracticeFirstPlayer(),
+  );
+  const [state, setState] = useState<GameState>(() =>
+    createInitialState(0, firstPlayer),
+  );
   const [pendingPlacement, setPendingPlacement] = useState<number | null>(null);
   const [selectedPiece, setSelectedPiece] = useState<number | null>(null);
   const [hint, setHint] = useState<string | null>(null);
@@ -117,6 +127,10 @@ export function AutomaGameScreen({
           } else {
             setAutomaMessage(`${placement}.`);
           }
+        } else if (move.handoff !== null) {
+          setAutomaMessage(
+            `The Automa handed you ${pieceDescription(move.handoff)}.`,
+          );
         }
       } catch (error) {
         if (!cancelled) {
@@ -136,7 +150,9 @@ export function AutomaGameScreen({
   }, [state]);
 
   function resetGame() {
-    setState(createInitialState());
+    const nextFirstPlayer = nextPracticeFirstPlayer(state, firstPlayer);
+    setFirstPlayer(nextFirstPlayer);
+    setState(createInitialState(0, nextFirstPlayer));
     setPendingPlacement(null);
     setSelectedPiece(null);
     setHint(null);
@@ -226,8 +242,11 @@ export function AutomaGameScreen({
       </div>
 
       <p className="muted">
-        You play first. Select an opening piece to hand to the Automa. The Automa
-        moves automatically after each of your turns.
+        {firstPlayer === HUMAN_PLAYER
+          ? "You play first. Select an opening piece to hand to the Automa."
+          : "The Automa plays first and hands you an opening piece."}{" "}
+        The Automa moves automatically, and after a win the loser opens the next
+        game.
       </p>
 
       <GameView

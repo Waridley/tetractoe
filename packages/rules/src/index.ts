@@ -71,12 +71,12 @@ export function pieceDescription(id: number): string {
   return ATTRIBUTES.map((attribute) => pieceAttributeValue(id, attribute)).join(" ");
 }
 
-export function createInitialState(seq = 0): GameState {
+export function createInitialState(seq = 0, firstPlayer: Player = 0): GameState {
   return {
     board: Array.from({ length: 16 }, () => null),
     remaining: Array.from({ length: PIECE_COUNT }, (_, index) => index),
     currentPiece: null,
-    turn: 0,
+    turn: firstPlayer,
     status: "active",
     winnerLine: null,
     winnerAttribute: null,
@@ -165,16 +165,20 @@ export function winningAttributeValue(state: GameState): string | null {
  * The player who opens the next game after this one finishes. The loser of a
  * completed game opens the rematch so the winner does not keep the first-move
  * advantage. A draw has no loser, so the opening handoff alternates to the
- * player who did not open this game.
+ * player who did not open this game. Remote games always start with player 0,
+ * which is why that is the default opener.
  */
-export function rematchFirstPlayerIndex(state: GameState): Player {
+export function rematchFirstPlayerIndex(
+  state: GameState,
+  openingPlayer: Player = 0,
+): Player {
   if (state.status === "forfeit") {
     return state.forfeitBy === 0 ? 0 : 1;
   }
   if (state.status === "won") {
     return state.turn === 0 ? 1 : 0;
   }
-  return 1;
+  return openingPlayer === 0 ? 1 : 0;
 }
 
 export function applyMove(state: GameState, move: Move): GameState {  if (state.status !== "active") {
@@ -214,7 +218,7 @@ export function applyMove(state: GameState, move: Move): GameState {  if (state.
     }
     next.remaining = next.remaining.filter((piece) => piece !== move.handoff);
     next.currentPiece = move.handoff;
-    next.turn = 1;
+    next.turn = state.turn === 0 ? 1 : 0;
     return next;
   }
 

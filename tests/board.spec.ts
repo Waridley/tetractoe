@@ -485,6 +485,10 @@ test("practice against the Automa is a separate mode and it replies automaticall
     page.locator('section[aria-labelledby="learn-heading"]'),
   ).toContainText("practice against the Automa");
 
+  // Pin the random opener so the human-first path is deterministic.
+  await page.evaluate(() => {
+    Math.random = () => 0.25;
+  });
   await automaButton.click();
   const automaHeading = page.getByRole("heading", { name: "Practice vs. Automa" });
   await expect(automaHeading).toBeVisible();
@@ -492,7 +496,7 @@ test("practice against the Automa is a separate mode and it replies automaticall
   await expectAbove(page.getByRole("button", { name: "Back" }), automaHeading);
   await expect(page.getByRole("button", { name: "New game" })).toBeVisible();
   await expect(
-    page.getByText("You play first. Select an opening piece to hand to the Automa."),
+    page.getByText(/You play first\. Select an opening piece to hand to the Automa\./),
   ).toBeVisible();
   expect(await runAxe(page)).toEqual([]);
 
@@ -525,6 +529,35 @@ test("practice against the Automa is a separate mode and it replies automaticall
 
   await page.getByRole("button", { name: "Back", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Active Games" })).toBeVisible();
+
+  expect(errors).toEqual([]);
+});
+
+test("practice against the Automa can open the game", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+
+  await openPage(page, "/");
+  // Pin the random opener so the Automa-first path is deterministic.
+  await page.evaluate(() => {
+    Math.random = () => 0.75;
+  });
+  await page.getByRole("button", { name: "Vs. Automa" }).click();
+  await expect(page.getByRole("heading", { name: "Practice vs. Automa" })).toBeVisible();
+  await expect(
+    page.getByText(/The Automa plays first and hands you an opening piece\./),
+  ).toBeVisible();
+
+  await expect
+    .poll(async () => (await page.locator(".status").textContent()) ?? "", {
+      timeout: 15_000,
+    })
+    .toContain("Place the piece the Automa handed you");
+  await expect(
+    page.locator(".muted").filter({ hasText: "The Automa handed you" }),
+  ).toBeVisible();
+  await expect(page.locator(".tray .piece-button")).toHaveCount(16);
+  expect(await runAxe(page)).toEqual([]);
 
   expect(errors).toEqual([]);
 });

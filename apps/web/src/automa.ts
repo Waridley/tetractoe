@@ -5,8 +5,10 @@ import {
   findWinningLine,
   legalMoves,
   pieceAttribute,
+  rematchFirstPlayerIndex,
   type GameState,
   type Move,
+  type Player,
 } from "@tetractoe/rules";
 
 const AUTOMA_PLAYER = 1 as const;
@@ -216,11 +218,34 @@ function searchRoot(state: GameState, depth: number, context: SearchContext): Ro
   return { move: bestMove, score: bestScore };
 }
 
+/** Choose who opens a fresh practice game. */
+export function choosePracticeFirstPlayer(
+  random: () => number = Math.random,
+): Player {
+  return random() < 0.5 ? HUMAN_PLAYER : AUTOMA_PLAYER;
+}
+
 /**
- * Pick the Automa's next move. The Automa is the second player (index 1), so it
- * always has the piece handed to it. Search deepens while the game narrows; if
- * the node budget runs out, the best result from the previous completed depth
- * is used.
+ * Choose who opens the next practice game. A finished game sends the loser
+ * first; a draw sends the player who did not open. An abandoned game has no
+ * loser, so it starts with a fresh random opener.
+ */
+export function nextPracticeFirstPlayer(
+  state: GameState,
+  openingPlayer: Player,
+  random: () => number = Math.random,
+): Player {
+  if (state.status === "active") {
+    return choosePracticeFirstPlayer(random);
+  }
+  return rematchFirstPlayerIndex(state, openingPlayer);
+}
+
+/**
+ * Pick the Automa's next move. The Automa is player index 1. When it opens the
+ * game it hands a piece over; otherwise it places the piece it was handed.
+ * Search deepens while the game narrows; if the node budget runs out, the best
+ * result from the previous completed depth is used.
  */
 export function chooseAutomaMove(state: GameState): Move {
   if (state.status !== "active") {
