@@ -1,13 +1,13 @@
 # Development
 
-This document covers local development, testing, continuous integration, and performance tooling for Tetractoe. For an overview of the game, deployment, and configuration, see [README.md](README.md).
+This document covers local development, testing, continuous integration, and performance tooling for Tetractoe. For an overview of the game, privacy notes, and limitations, see [README.md](README.md). For deployment and configuration, see [DEPLOYMENT.md](DEPLOYMENT.md).
 
 ## Requirements
 
 - Node.js 24 or later.
 - npm.
 
-See the [README](README.md#requirements) for deployment requirements.
+See [DEPLOYMENT.md](DEPLOYMENT.md#requirements) for hosting and Docker requirements.
 
 ## Install
 
