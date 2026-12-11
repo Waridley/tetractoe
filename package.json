@@ -12,6 +12,7 @@
     "dev:server": "npm --workspace apps/server run dev",
     "build": "npm --workspace apps/web run build",
     "test": "vitest run",
+    "pretest:e2e": "node scripts/build-web-if-stale.mjs",
     "test:e2e": "node scripts/reset-e2e-db.mjs && playwright test",
     "perf:stress": "node scripts/stress-test.mjs",
     "perf:pow": "node --import tsx scripts/pow-bench.mjs",

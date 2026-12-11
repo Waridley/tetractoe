@@ -72,7 +72,7 @@ npm run typecheck
 npm run build
 ```
 
-The Playwright suite starts an isolated relay on port `3100` with its own database (`apps/server/data/e2e.db`), plus a dedicated web dev server, then tests the invite flow, asynchronous sync, a full game to a winning line, keyboard play, narrow-screen scaling, rematches, and WCAG checks with axe-core. The relay runs with low proof-of-work difficulty in tests so flows stay fast. Tests never touch the production database.
+The Playwright suite starts an isolated relay on port `3100` with its own database (`apps/server/data/e2e.db`), plus a dedicated web dev server, then tests the invite flow, asynchronous sync, a full game to a winning line, keyboard play, narrow-screen scaling, rematches, and WCAG checks with axe-core. Specs are grouped by area under `tests/` and run in parallel; each test creates its own player identity and browser context against the shared relay. A stale production build is rebuilt automatically before the PWA check. The relay runs with low proof-of-work difficulty in tests so flows stay fast. Tests never touch the production database.
 
 ### Manual performance stress test
 

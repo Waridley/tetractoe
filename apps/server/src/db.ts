@@ -9,6 +9,9 @@ export const db = new DatabaseSync(databasePath);
 
 db.exec(`
   PRAGMA journal_mode = WAL;
+  -- Parallel e2e workers and multiple relay requests can contend for the
+  -- single writer slot. Wait instead of failing fast with SQLITE_BUSY.
+  PRAGMA busy_timeout = 5000;
   PRAGMA foreign_keys = ON;
 
   CREATE TABLE IF NOT EXISTS sessions (

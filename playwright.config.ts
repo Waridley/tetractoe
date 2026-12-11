@@ -11,7 +11,10 @@ const databasePath = path.resolve("apps/server/data/e2e.db");
 export default defineConfig({
   testDir: "./tests",
   timeout: 60_000,
-  fullyParallel: false,
+  // Every test opens its own browser context and identity, so the suite can
+  // run concurrently against the shared relay. Keeping this on cuts the
+  // feedback loop from minutes to roughly the slowest single test.
+  fullyParallel: true,
   use: {
     baseURL: webUrl,
     trace: "on-first-retry",
@@ -30,7 +33,7 @@ export default defineConfig({
       timeout: 120_000,
     },
     {
-      command: `npm run build && npm --workspace apps/web run preview -- --host 127.0.0.1 --port ${previewPort} --strictPort`,
+      command: `npm --workspace apps/web run preview -- --host 127.0.0.1 --port ${previewPort} --strictPort`,
       url: `http://127.0.0.1:${previewPort}/`,
       reuseExistingServer: false,
       timeout: 120_000,
