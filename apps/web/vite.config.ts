@@ -53,6 +53,12 @@ export default defineConfig({
       },
     }),
   ],
+  build: {
+    // The 3D board is a large lazy chunk, loaded on demand with its own
+    // loading indicator. It is deliberately not part of the initial download,
+    // so the default 500 kB warning is not actionable here.
+    chunkSizeWarningLimit: 600,
+  },
   server: {
     proxy: {
       "/api": apiProxyTarget,
