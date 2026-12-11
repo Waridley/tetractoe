@@ -33,7 +33,7 @@ The game is asynchronous: players do not need to be online at the same time. Gam
 | Client | React + TypeScript PWA built with Vite |
 | Android | Installable PWA via Android Chrome first; Capacitor/Play Store later |
 | Views | Top-down default; optional 3D view |
-| Hosting | VPS behind an HTTPS reverse proxy; local development on the developer machine |
+| Hosting | VPS behind Caddy in Docker Compose; local development on the developer machine |
 | Identity | Client-held P-256 keypair; no email/password |
 | Invites | Signed invite links; the relay verifies the signed key and expiry on acceptance |
 | Game state | End-to-end encrypted relay; server cannot read state |
@@ -510,8 +510,10 @@ Accessibility is a primary requirement, not a polish step.
 
 ### Production
 
-- Relay binds to `127.0.0.1:3000` on the VPS behind an HTTPS reverse proxy.
-- The reverse proxy terminates TLS and serves the public hostname.
+- Relay binds to `127.0.0.1:3000` on the VPS behind Caddy in the same Compose stack.
+- Caddy terminates TLS, renews certificates, and proxies to the relay over the private Compose network.
+- The public hostname comes from `TETRACTOE_DOMAIN` at deploy time; the real domain is never stored in the repository.
+- The relay trusts only the Compose network for `X-Forwarded-For`, so per-IP limits see the real client address.
 - Android device installs the PWA over HTTPS.
 - No native app store packaging is required.
 - Transport is HTTPS, not identity; keep keypair signatures.
@@ -559,7 +561,7 @@ Accessibility is a primary requirement, not a polish step.
 5. **3D view** — lazy-loaded WebGL board, accessible DOM overlay, top-down fallback, reduced motion.
 6. **Encrypted relay** — games, encrypted moves, signatures, hash chain.
 7. **Async sync** — match list, live update hints (SSE), polling fallback, conflict recovery.
-8. **VPS deployment** — SQLite, HTTPS reverse proxy, Android PWA test.
+8. **VPS deployment** — SQLite, Caddy HTTPS, Android PWA test.
 9. **Accessibility audit** — scaling, contrast, keyboard, screen reader.
 
 ## 15. Acceptance criteria
@@ -590,7 +592,6 @@ The design described above is implemented:
 
 Known gaps for later releases:
 
-- The reverse proxy and TLS certificate are managed outside the application.
 - Native APK/Play Store packaging is not implemented.
 - Contact names are local, but encrypted per-game display-name profiles exchange the current name between players.
 - True device-linking/QR recovery is not implemented; backup/restore and the copy/paste player code are the recovery and multi-device transfer paths.

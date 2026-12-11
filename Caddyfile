@@ -1,0 +1,18 @@
+# Caddyfile template. The real public hostname is supplied at deploy time:
+#
+#   TETRACTOE_DOMAIN=your-host.example
+#
+# Put that value in .env (ignored by git), not in this file. When the variable
+# is unset, Caddy serves localhost with its internal certificate.
+{$TETRACTOE_DOMAIN:localhost} {
+	# Compression can buffer the live update stream, so skip that endpoint.
+	@notSse {
+		not path /api/events*
+	}
+	encode @notSse zstd gzip
+
+	reverse_proxy relay:3000 {
+		# Server-Sent Events must not be buffered.
+		flush_interval -1
+	}
+}

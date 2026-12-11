@@ -39,7 +39,7 @@ The repository directory is named `quarto`, but the product name is **Tetractoe*
 - Node.js 24 or later.
 - npm.
 - Docker Engine with Docker Compose v2.24 or later for the Docker deployment. Node and npm are not required on the Docker host.
-- A VPS or other host with an HTTPS reverse proxy for production.
+- A VPS or other Docker host, plus a domain or subdomain for public HTTPS.
 
 No Android SDK or JDK is needed for the PWA.
 
@@ -119,6 +119,7 @@ npm run perf:soak -- --levels 10,100,1000 --phase 30 --game-interval 300 --moves
 
 - `PORT` — relay port, default `3000`
 - `HOST` — bind address, default `127.0.0.1`
+- `TRUST_PROXY` — comma-separated proxy addresses or CIDRs allowed to set `X-Forwarded-For`; leave unset when the relay is directly exposed. Compose sets it to the Caddy network automatically
 - `DB_PATH` — SQLite file, default `data/tetractoe.db`
 - `WEB_DIST` — built PWA directory, default `../../apps/web/dist`
 - `COOKIE_SECURE` — default `true` in production
@@ -170,28 +171,39 @@ Terminate TLS at the reverse proxy and forward requests to the relay over loopba
 
 ## Docker deployment
 
-The relay and the built PWA can run together in one container. The image installs the workspace, runs `npm run build` to produce `apps/web/dist`, removes development tooling, and starts the relay as an unprivileged user.
+The relay and the built PWA run together in one container. A second Caddy container is the HTTPS entry point. The relay image installs the workspace, runs `npm run build` to produce `apps/web/dist`, removes development tooling, and starts the relay as an unprivileged user.
 
-Prerequisites: Docker Engine and Docker Compose v2.24 or later. Node and npm are not required on the host.
+Prerequisites: Docker Engine and Docker Compose v2.24 or later, plus a domain or subdomain pointed at the host. Node and npm are not required on the Docker host.
 
 ```bash
 cp docker.env.example .env
+# Edit .env and set TETRACTOE_DOMAIN to the public hostname.
 docker compose build
 docker compose up -d
 ```
 
-The Compose service publishes `127.0.0.1:3000` by default and stores the SQLite database at `/data/tetractoe.db` in the named volume `tetractoe-data`. The database survives container replacement as long as the volume is kept. The service raises its open-file limit to `65,535` so live-update streams are not capped by the OS; give the HTTPS reverse proxy the same limit.
+Set the real hostname only in `.env`, which is ignored by git:
+
+```text
+TETRACTOE_DOMAIN=your-host.example
+```
+
+Point the domain's `A`/`AAAA` records at the VPS and allow inbound TCP `80` and `443` (and UDP `443` for HTTP/3). Caddy obtains and renews the certificate automatically on first start. If `TETRACTOE_DOMAIN` is unset, Caddy serves localhost with its internal certificate instead of a public hostname.
+
+The relay publishes `127.0.0.1:3000` by default and stores the SQLite database at `/data/tetractoe.db` in the named volume `tetractoe-data`. Caddy reaches the relay over the Compose network as `relay:3000`, so the relay itself does not need to be publicly exposed. Both containers raise their open-file limit to `65,535` so live-update streams are not capped by the OS.
 
 Verify the deployment:
 
 ```bash
 curl -fsS http://127.0.0.1:3000/api/health
 curl -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3000/
+curl -fsS https://your-host.example/api/health
 docker compose ps
 docker compose logs --tail=50 relay
+docker compose logs --tail=50 caddy
 ```
 
-`./scripts/deploy-docker.sh` performs the build, starts the service, and waits for both the health endpoint and the app root to respond.
+`./scripts/deploy-docker.sh` performs the build, starts both services, and waits for the relay health endpoint and app root to respond.
 
 If the native relay is already running on port `3000`, stop it before starting the container. Docker and the native `npm start` process cannot both publish the same host port.
 
@@ -199,22 +211,22 @@ If the native relay is already running on port `3000`, stop it before starting t
 
 `docker.env.example` is the container-oriented counterpart to `.env.example`. Copy it to `.env` and adjust the values that matter for the deployment:
 
-- Keep `COOKIE_SECURE=true` behind an HTTPS reverse proxy. Set it to `false` only for local plain-HTTP testing.
+- Set `TETRACTOE_DOMAIN` to the public hostname. Keep the real value in `.env`; the committed `Caddyfile` reads it from that variable.
+- Keep `COOKIE_SECURE=true` behind HTTPS. Set it to `false` only for local plain-HTTP testing.
+- `TRUST_PROXY` defaults to the Compose network CIDR so Caddy can pass the real client address through `X-Forwarded-For`. Change it only if you replace Caddy or expose the relay differently.
 - Retention, invite, capacity, proof-of-work, and push settings work the same as the native relay.
 - If `PAIR_TOKEN_SECRET` or `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` are omitted, the relay generates them and stores them in the SQLite volume. Replacing the volume changes these values, invalidating existing pair tokens and push subscriptions.
 - Compose always sets `HOST=0.0.0.0`, `PORT=3000`, `DB_PATH=/data/tetractoe.db`, and `WEB_DIST=/app/apps/web/dist` inside the container.
 
 To publish the relay on a different host port, set `TETRACTOE_PORT`. To expose it directly to other hosts instead of loopback, set `TETRACTOE_BIND_ADDRESS=0.0.0.0`; do that only when an HTTPS reverse proxy or firewall already fronts it.
 
-### Reverse proxy and HTTPS
+### Caddy and HTTPS
 
-Docker publishes the relay on `127.0.0.1:3000` by default, so an HTTPS reverse proxy on the same host can forward the public hostname to it. Confirm the relay is healthy before configuring the proxy:
+Caddy is part of the Compose stack. It terminates TLS, proxies to the relay over the private Compose network, and is the only service that publishes ports `80` and `443`. The committed `Caddyfile` is a template: it reads the public hostname from `TETRACTOE_DOMAIN`, so the real domain is never stored in the repository.
 
-```bash
-curl -fsS http://127.0.0.1:3000/api/health
-```
+The relay trusts only the Compose network for `X-Forwarded-For`, so its per-IP limits see the real client address rather than Caddy's container address. Do not set `TRUST_PROXY=true` on a relay that is directly reachable from the internet.
 
-Configure the reverse proxy for the public hostname and TLS certificate, and keep `COOKIE_SECURE=true`. Give the proxy the same open-file limit (`65535`) as the relay: use `ulimits` if it runs in a container, or `LimitNOFILE=65535` in its systemd unit if it runs on the host. Do not expose the container directly to the public internet without HTTPS, auth, and rate limiting.
+If you replace Caddy with another reverse proxy, point `TRUST_PROXY` at that proxy's address or CIDR, give it an open-file limit of `65535`, and keep `COOKIE_SECURE=true`. Do not expose the relay directly to the public internet without HTTPS, auth, and rate limiting.
 
 ### Updating and data
 
@@ -225,7 +237,7 @@ docker compose build --pull
 docker compose up -d
 ```
 
-`docker compose down` stops the service but preserves the `tetractoe-data` volume. `docker compose down -v` deletes the database and generated relay secrets, so use it only when discarding all data. Back up the volume contents rather than copying a live SQLite file while the relay is writing to it.
+`docker compose down` stops the services but preserves the named volumes. `docker compose down -v` deletes the database, generated relay secrets, and Caddy certificates, so use it only when discarding all data. Back up the volume contents rather than copying a live SQLite file while the relay is writing to it.
 
 ## Data and privacy
 
@@ -237,7 +249,7 @@ docker compose up -d
 - Notification payloads contain only a generic title/body and a game ID; board state and names are never sent. Each device substitutes the opponent display name it has already decrypted and cached locally.
 - Sessions are stored in SQLite so they survive relay restarts.
 - The relay stores its VAPID keys and one pair-token signing secret as configuration, not player data. Rotating the pair-token secret invalidates existing tokens; clients then fall back to retained game history or a fresh invite.
-- Transport is HTTPS through the production reverse proxy.
+- Transport is HTTPS through Caddy.
 - An attacker with the database sees ciphertext and metadata only.
 - A downloaded identity backup file contains the private key, contacts, and any archived games cached only on that device. Treat it as a secret recovery file.
 - A player code contains only the private key, display name, and creation time. It is a bearer secret; anyone with it can play as that identity. It carries no contacts or games, so contacts recover from games the relay still retains.

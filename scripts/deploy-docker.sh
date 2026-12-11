@@ -11,7 +11,7 @@ if ! command -v docker >/dev/null 2>&1; then
 fi
 
 if [ ! -f .env ]; then
-  echo "No .env found. Using the image defaults; copy docker.env.example to .env to customize relay settings."
+  echo "No .env found. Caddy will serve localhost only; copy docker.env.example to .env and set TETRACTOE_DOMAIN for a public hostname." >&2
 fi
 
 docker compose build
@@ -43,8 +43,8 @@ fi
 
 echo "Relay is healthy at ${BASE_URL}."
 echo
-
-echo "Expose ${BASE_URL} through your HTTPS reverse proxy to publish the app."
+echo "Caddy is running in the same Compose stack and proxies to the relay."
+echo "Set TETRACTOE_DOMAIN in .env to the public hostname; without it Caddy serves localhost only."
 if [ -n "${TETRACTOE_PUBLIC_URL:-}" ]; then
   echo "Public URL: ${TETRACTOE_PUBLIC_URL}"
 fi

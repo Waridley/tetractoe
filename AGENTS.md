@@ -69,7 +69,7 @@ curl -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3000/
 
 The health endpoint should return `{"ok":true}` and the app root should return `200`.
 
-The production app is served over HTTPS from the VPS. Its public URL is the hostname configured on that host and in the HTTPS reverse proxy.
+The production app is served over HTTPS from the VPS. Its public URL is the hostname set in `TETRACTOE_DOMAIN` and served by Caddy.
 
 ## Commit and push
 
@@ -108,7 +108,7 @@ After tests, build, commit, and push, pull the commit on the VPS and run:
 ./scripts/deploy-docker.sh
 ```
 
-The script builds the image, starts the relay, and waits for the health endpoint and app root to respond. It publishes the relay on `127.0.0.1:3000` by default; the HTTPS reverse proxy on the VPS should forward the public hostname to that address. Set `TETRACTOE_PUBLIC_URL` to the public HTTPS URL to include it in the script output.
+The script builds the image, starts the relay and Caddy, and waits for the relay health endpoint and app root to respond. Set `TETRACTOE_DOMAIN` in `.env` on the VPS to the public hostname; never commit the real domain. Caddy obtains the certificate and proxies to the relay over the Compose network. Set `TETRACTOE_PUBLIC_URL` to the public HTTPS URL to include it in the script output.
 
 Verify the public deployment:
 
@@ -117,7 +117,7 @@ curl -fsS https://<public-host>/api/health
 curl -fsS -o /dev/null -w '%{http_code}\n' https://<public-host>/
 ```
 
-Keep the reverse proxy TLS configuration and `COOKIE_SECURE=true` intact. Do not expose the relay directly to the public internet without HTTPS.
+Keep the Caddy TLS configuration, `COOKIE_SECURE=true`, and the relay's loopback-only publication intact. Do not expose the relay directly to the public internet without HTTPS.
 
 ## UI copy
 

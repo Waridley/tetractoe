@@ -13,9 +13,9 @@ services:
         soft: 65535
         hard: 65535
     ports:
-      # Bind to loopback by default so the relay can sit behind an HTTPS
-      # reverse proxy. Set TETRACTOE_BIND_ADDRESS=0.0.0.0 only when the relay
-      # must be reachable directly from other hosts.
+      # Bind to loopback by default so the relay can sit behind Caddy or another
+      # HTTPS reverse proxy. Set TETRACTOE_BIND_ADDRESS=0.0.0.0 only when the
+      # relay must be reachable directly from other hosts.
       - "${TETRACTOE_BIND_ADDRESS:-127.0.0.1}:${TETRACTOE_PORT:-3000}:3000"
     environment:
       NODE_ENV: production
@@ -23,6 +23,9 @@ services:
       PORT: 3000
       DB_PATH: /data/tetractoe.db
       WEB_DIST: /app/apps/web/dist
+      # Trust only the Compose network that Caddy uses for X-Forwarded-For.
+      # Set TRUST_PROXY=false to disable, or to a custom proxy address/CIDR.
+      TRUST_PROXY: "${TRUST_PROXY:-172.30.250.0/24}"
     # Optional extra relay settings from a local .env file. Missing file is
     # allowed so the image's defaults are enough to start.
     env_file:
@@ -31,5 +34,36 @@ services:
     volumes:
       - tetractoe-data:/data
 
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      relay:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      # Supplied by .env at deploy time. The default keeps local runs working
+      # without publishing a public hostname.
+      TETRACTOE_DOMAIN: "${TETRACTOE_DOMAIN:-localhost}"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    ulimits:
+      nofile:
+        soft: 65535
+        hard: 65535
+
 volumes:
   tetractoe-data:
+  caddy-data:
+  caddy-config:
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.30.250.0/24

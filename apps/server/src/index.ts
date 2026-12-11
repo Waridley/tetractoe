@@ -44,8 +44,39 @@ import {
   type RematchRow,
 } from "./db.js";
 
-const app = Fastify({ logger: true });
+/**
+ * Only trust proxy headers from explicit addresses or CIDRs. `TRUST_PROXY=true`
+ * is supported for controlled deployments, but `false` or an unset value keeps
+ * Fastify's default and ignores X-Forwarded-For entirely.
+ */
+function parseTrustProxy(value: string | undefined): true | string[] | undefined {
+  const raw = value?.trim();
+  if (!raw) {
+    return undefined;
+  }
+  if (raw === "true") {
+    return true;
+  }
+  if (raw === "false") {
+    return undefined;
+  }
+  const addresses = raw
+    .split(",")
+    .map((address) => address.trim())
+    .filter(Boolean);
+  return addresses.length > 0 ? addresses : undefined;
+}
+
+const trustProxy = parseTrustProxy(process.env.TRUST_PROXY);
+const app = Fastify({
+  logger: true,
+  ...(trustProxy !== undefined ? { trustProxy } : {}),
+});
 await app.register(cookie);
+app.log.info(
+  { trustProxy: trustProxy ?? "disabled" },
+  "Trusted proxy configuration",
+);
 
 const SESSION_COOKIE = "tl_session";
 const SESSION_TTL = 1000 * 60 * 60 * 24 * 30;
