@@ -2,8 +2,6 @@
 
 An asynchronous, encrypted, two-player four-in-a-line strategy game built as a PWA for Android and desktop browsers.
 
-The repository directory is named `quarto`, but the product name is **Tetractoe** to avoid trademark and SEO collisions.
-
 ## What is implemented
 
 - 4×4 board and 16 unique pieces with four binary attributes.
