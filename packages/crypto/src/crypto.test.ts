@@ -1,20 +1,27 @@
 import { describe, expect, it } from "vitest";
 import {
+  createHybridKeyShare,
   createIdentity,
   decryptContactShare,
   decryptState,
   deriveGameKey,
+  deriveHybridGameKey,
   deriveLegacyGameKey,
   deriveSharedSecret,
   encryptContactShare,
   encryptState,
   genesisHash,
   hashEnvelope,
+  hybridGameKeyInfo,
+  isKemPublicKey,
   legacyGenesisHash,
+  mlKemSupported,
+  parseHybridKeyShare,
   randomBase64,
   sha256Base64,
   signEnvelope,
   signText,
+  upgradeIdentity,
   verifyEnvelope,
   verifyText,
 } from "./index";
@@ -26,6 +33,14 @@ function fromBase64(value: string): Uint8Array<ArrayBuffer> {
     bytes[index] = binary.charCodeAt(index);
   }
   return bytes;
+}
+
+function toBase64(bytes: Uint8Array): string {
+  let binary = "";
+  for (const byte of bytes) {
+    binary += String.fromCharCode(byte);
+  }
+  return btoa(binary);
 }
 
 async function legacyGameKey(
@@ -199,5 +214,122 @@ describe("envelopes", () => {
     const complete = { ...envelope, signature };
     expect(await verifyEnvelope(complete, identity.publicJwk)).toBe(true);
     expect(await hashEnvelope(complete)).toMatch(/^[A-Za-z0-9+/=]+$/);
+  });
+});
+
+describe("hybrid ML-KEM game keys", () => {
+  async function identities() {
+    const alice = await createIdentity();
+    const bob = await createIdentity();
+    return { alice, bob };
+  }
+
+  it("detects ML-KEM support and publishes a raw public key", async () => {
+    if (!(await mlKemSupported())) {
+      return;
+    }
+    const identity = await createIdentity();
+    expect(identity.v).toBe(2);
+    expect(identity.sigSuite).toBe("es256p-v1");
+    expect(identity.kemSuites?.[0]).toBe("mlkem768-ecdh256-v1");
+    expect(isKemPublicKey(identity.kem?.publicKey)).toBe(true);
+  });
+
+  it("derives the same hybrid key for both players", async () => {
+    if (!(await mlKemSupported())) {
+      return;
+    }
+    const { alice, bob } = await identities();
+    const gameId = "hybrid-game";
+    const salt = randomBase64();
+    const share = await createHybridKeyShare(alice, bob.kem!.publicKey);
+    expect(share).not.toBeNull();
+    expect(parseHybridKeyShare(share!)?.owner).toBe(alice.publicKeyId);
+
+    const aliceKey = await deriveHybridGameKey(
+      alice,
+      bob.publicJwk,
+      share!,
+      salt,
+      gameId,
+    );
+    const bobKey = await deriveHybridGameKey(
+      bob,
+      alice.publicJwk,
+      share!,
+      salt,
+      gameId,
+    );
+
+    const state = { board: [1, null, 4], turn: 0 };
+    const encrypted = await encryptState(state, aliceKey, "aad");
+    expect(
+      await decryptState(encrypted.ciphertext, encrypted.iv, bobKey, "aad"),
+    ).toEqual(state);
+  });
+
+  it("fails closed when the key share is tampered with", async () => {
+    if (!(await mlKemSupported())) {
+      return;
+    }
+    const { alice, bob } = await identities();
+    const share = parseHybridKeyShare(
+      (await createHybridKeyShare(alice, bob.kem!.publicKey))!,
+    )!;
+    const ciphertext = fromBase64(share.toPeer.ciphertext);
+    ciphertext[0] ^= 1;
+    const tampered = JSON.stringify({
+      ...share,
+      toPeer: { ...share.toPeer, ciphertext: toBase64(ciphertext) },
+    });
+
+    await expect(
+      deriveHybridGameKey(bob, alice.publicJwk, tampered, randomBase64(), "g"),
+    ).rejects.toThrow();
+  });
+
+  it("requires the player's own ML-KEM key", async () => {
+    if (!(await mlKemSupported())) {
+      return;
+    }
+    const { alice, bob } = await identities();
+    const share = (await createHybridKeyShare(alice, bob.kem!.publicKey))!;
+    const withoutKem = { ...bob, kem: undefined };
+    await expect(
+      deriveHybridGameKey(withoutKem, alice.publicJwk, share, randomBase64(), "g"),
+    ).rejects.toThrow(/newer game key/);
+  });
+
+  it("rejects malformed shares and non-ML-KEM publics", async () => {
+    const { alice, bob } = await identities();
+    expect(parseHybridKeyShare("not json")).toBeNull();
+    expect(parseHybridKeyShare(JSON.stringify({ v: 1, suite: "other" }))).toBeNull();
+    expect(await createHybridKeyShare(alice, "not-a-key")).toBeNull();
+    const withoutKem = { ...bob, kem: undefined };
+    expect(await createHybridKeyShare(withoutKem, bob.kem?.publicKey ?? "")).toBeNull();
+  });
+
+  it("pins the suite-tagged HKDF info string", () => {
+    expect(hybridGameKeyInfo("game-1")).toBe(
+      "tetractoe:v3:kem:mlkem768-ecdh256-v1:game-1",
+    );
+  });
+
+  it("keeps the signing public key stable when upgrading an identity", async () => {
+    const identity = await createIdentity();
+    const legacy = {
+      ...identity,
+      v: undefined,
+      sigSuite: undefined,
+      kemSuites: undefined,
+      kem: undefined,
+    };
+    const upgraded = await upgradeIdentity(legacy);
+    expect(upgraded.publicKeyId).toBe(identity.publicKeyId);
+    expect(upgraded.privateJwk).toEqual(identity.privateJwk);
+    expect(upgraded.v).toBe(2);
+    if (await mlKemSupported()) {
+      expect(upgraded.kem).toBeDefined();
+    }
   });
 });

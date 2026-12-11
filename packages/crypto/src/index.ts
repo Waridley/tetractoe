@@ -1,8 +1,44 @@
+export type SigSuiteId = "es256p-v1";
+export type KemSuiteId = "mlkem768-ecdh256-v1" | "ecdh256-v1";
+
+export const DEFAULT_SIG_SUITE: SigSuiteId = "es256p-v1";
+export const DEFAULT_KEM_SUITE: KemSuiteId = "ecdh256-v1";
+/** Preference order. The first suite both peers support wins. */
+export const KEM_SUITES: readonly KemSuiteId[] = [
+  "mlkem768-ecdh256-v1",
+  "ecdh256-v1",
+];
+
+/** Raw ML-KEM-768 key material, base64 encoded. The private value is a seed. */
+export interface KemKeyPair {
+  publicKey: string;
+  privateKey: string;
+}
+
 export interface Identity {
   publicKeyId: string;
   publicJwk: JsonWebKey;
   privateJwk: JsonWebKey;
   fingerprint: string;
+  /** Record version. Legacy identities omit it and are upgraded lazily. */
+  v?: 1 | 2;
+  sigSuite?: SigSuiteId;
+  /** Advertised KEM suites, most preferred first. */
+  kemSuites?: KemSuiteId[];
+  /** Present only when the browser supports ML-KEM-768. */
+  kem?: KemKeyPair;
+}
+
+export function isSigSuite(value: unknown): value is SigSuiteId {
+  return value === "es256p-v1";
+}
+
+export function isKemSuite(value: unknown): value is KemSuiteId {
+  return value === "mlkem768-ecdh256-v1" || value === "ecdh256-v1";
+}
+
+export function sigSuiteFor(identity: Pick<Identity, "sigSuite">): SigSuiteId {
+  return isSigSuite(identity.sigSuite) ? identity.sigSuite : DEFAULT_SIG_SUITE;
 }
 
 export interface MoveEnvelope {
@@ -74,6 +110,22 @@ export function publicKeyId(publicJwk: JsonWebKey): string {
   return canonicalJson(compactPublicJwk(publicJwk));
 }
 
+interface SigSuite {
+  id: SigSuiteId;
+  importPrivate: typeof importPrivateJwk;
+  importPublic: typeof importPublicJwk;
+  algorithm: { name: "ECDSA"; hash: "SHA-256" };
+}
+
+const SIG_SUITE_TABLE: Record<SigSuiteId, SigSuite> = {
+  "es256p-v1": {
+    id: "es256p-v1",
+    importPrivate: importPrivateJwk,
+    importPublic: importPublicJwk,
+    algorithm: { name: "ECDSA", hash: "SHA-256" },
+  },
+};
+
 async function importPrivateJwk(jwk: JsonWebKey, algorithm: "ECDSA" | "ECDH", usages: KeyUsage[]): Promise<CryptoKey> {
   const clean: JsonWebKey = { ...jwk };
   delete clean.key_ops;
@@ -91,11 +143,44 @@ export async function createIdentity(): Promise<Identity> {
   const publicJwk = (await crypto.subtle.exportKey("jwk", keyPair.publicKey)) as JsonWebKey;
   const privateJwk = (await crypto.subtle.exportKey("jwk", keyPair.privateKey)) as JsonWebKey;
   const id = publicKeyId(publicJwk);
+  const kem = await createKemKeyPair();
   return {
     publicKeyId: id,
     publicJwk: compactPublicJwk(publicJwk),
     privateJwk,
     fingerprint: await fingerprintFromJwk(publicJwk),
+    v: 2,
+    sigSuite: DEFAULT_SIG_SUITE,
+    kemSuites: kem ? [...KEM_SUITES] : [DEFAULT_KEM_SUITE],
+    ...(kem ? { kem } : {}),
+  };
+}
+
+/**
+ * Adds the v2 metadata and, when the browser supports it, a long-term ML-KEM
+ * keypair. Existing signing keys and the public key string are untouched, so
+ * contacts, sessions, pair tokens, and old games keep working.
+ */
+export async function upgradeIdentity<T extends Identity>(identity: T): Promise<T> {
+  if (
+    identity.v === 2 &&
+    isSigSuite(identity.sigSuite) &&
+    Array.isArray(identity.kemSuites) &&
+    identity.kemSuites.length > 0
+  ) {
+    return identity;
+  }
+
+  const kem =
+    identity.kem && isKemPublicKey(identity.kem.publicKey)
+      ? identity.kem
+      : await createKemKeyPair();
+  return {
+    ...identity,
+    v: 2,
+    sigSuite: DEFAULT_SIG_SUITE,
+    kemSuites: kem ? [...KEM_SUITES] : [DEFAULT_KEM_SUITE],
+    ...(kem ? { kem } : {}),
   };
 }
 
@@ -108,16 +193,32 @@ export async function fingerprintFromJwk(publicJwk: JsonWebKey): Promise<string>
   return `${hex.slice(0, 4)}-${hex.slice(4, 8)}`;
 }
 
-export async function signText(privateJwk: JsonWebKey, text: string): Promise<string> {
-  const key = await importPrivateJwk(privateJwk, "ECDSA", ["sign"]);
-  const signature = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, encoder.encode(text));
+export async function signText(
+  privateJwk: JsonWebKey,
+  text: string,
+  suite: SigSuiteId = DEFAULT_SIG_SUITE,
+): Promise<string> {
+  const entry = SIG_SUITE_TABLE[suite];
+  const key = await entry.importPrivate(privateJwk, "ECDSA", ["sign"]);
+  const signature = await crypto.subtle.sign(entry.algorithm, key, encoder.encode(text));
   return toBase64(new Uint8Array(signature));
 }
 
-export async function verifyText(publicJwk: JsonWebKey, text: string, signature: string): Promise<boolean> {
+export async function verifyText(
+  publicJwk: JsonWebKey,
+  text: string,
+  signature: string,
+  suite: SigSuiteId = DEFAULT_SIG_SUITE,
+): Promise<boolean> {
   try {
-    const key = await importPublicJwk(publicJwk, "ECDSA");
-    return await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, key, fromBase64(signature), encoder.encode(text));
+    const entry = SIG_SUITE_TABLE[suite];
+    const key = await entry.importPublic(publicJwk, "ECDSA");
+    return await crypto.subtle.verify(
+      entry.algorithm,
+      key,
+      fromBase64(signature),
+      encoder.encode(text),
+    );
   } catch {
     return false;
   }
@@ -222,13 +323,21 @@ export function envelopePayload(envelope: Omit<MoveEnvelope, "signature">): stri
   return canonicalJson(envelope);
 }
 
-export async function signEnvelope(envelope: Omit<MoveEnvelope, "signature">, privateJwk: JsonWebKey): Promise<string> {
-  return signText(privateJwk, envelopePayload(envelope));
+export async function signEnvelope(
+  envelope: Omit<MoveEnvelope, "signature">,
+  privateJwk: JsonWebKey,
+  suite: SigSuiteId = DEFAULT_SIG_SUITE,
+): Promise<string> {
+  return signText(privateJwk, envelopePayload(envelope), suite);
 }
 
-export async function verifyEnvelope(envelope: MoveEnvelope, actorPublicJwk: JsonWebKey): Promise<boolean> {
+export async function verifyEnvelope(
+  envelope: MoveEnvelope,
+  actorPublicJwk: JsonWebKey,
+  suite: SigSuiteId = DEFAULT_SIG_SUITE,
+): Promise<boolean> {
   const { signature, ...payload } = envelope;
-  return verifyText(actorPublicJwk, envelopePayload(payload), signature);
+  return verifyText(actorPublicJwk, envelopePayload(payload), signature, suite);
 }
 
 export async function hashEnvelope(envelope: MoveEnvelope): Promise<string> {
@@ -250,6 +359,385 @@ export async function sha256Base64(text: string): Promise<string> {
 
 export function randomBase64(bytes = 32): string {
   return toBase64(crypto.getRandomValues(new Uint8Array(bytes)));
+}
+
+const ML_KEM_ALGORITHM = "ML-KEM-768";
+const ML_KEM_PUBLIC_KEY_BYTES = 1184;
+const ML_KEM_SEED_BYTES = 64;
+const ML_KEM_CIPHERTEXT_BYTES = 1088;
+const HYBRID_SECRET_BYTES = 32;
+const HYBRID_KEM_DOMAIN = "tetractoe:v3:kem:mlkem768-ecdh256-v1";
+const KEM_WRAP_DOMAIN = "tetractoe:v3:kem-wrap:mlkem768-ecdh256-v1";
+
+type WrapDirection = "owner" | "peer" | "recipient";
+
+interface KemWrappedKey {
+  ciphertext: string;
+  iv: string;
+  wrapped: string;
+}
+
+export interface HybridKeyShare {
+  v: 1;
+  suite: "mlkem768-ecdh256-v1";
+  /** Public key of the player who created the game and the share. */
+  owner: string;
+  toOwner: KemWrappedKey;
+  toPeer: KemWrappedKey;
+}
+
+interface SubtleKemOperations {
+  generateKey(
+    algorithm: { name: string },
+    extractable: boolean,
+    keyUsages: string[],
+  ): Promise<CryptoKeyPair>;
+  encapsulateBits(
+    algorithm: { name: string },
+    publicKey: CryptoKey,
+  ): Promise<{ sharedKey: ArrayBuffer; ciphertext: ArrayBuffer }>;
+  decapsulateBits(
+    algorithm: { name: string },
+    privateKey: CryptoKey,
+    ciphertext: BufferSource,
+  ): Promise<ArrayBuffer>;
+  exportKey(format: string, key: CryptoKey): Promise<ArrayBuffer | JsonWebKey>;
+  importKey(
+    format: string,
+    keyData: BufferSource,
+    algorithm: { name: string },
+    extractable: boolean,
+    keyUsages: string[],
+  ): Promise<CryptoKey>;
+}
+
+function kemOperations(): SubtleKemOperations {
+  return crypto.subtle as unknown as SubtleKemOperations;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function decodedByteLength(value: unknown): number | null {
+  if (typeof value !== "string") {
+    return null;
+  }
+  try {
+    return fromBase64(value).byteLength;
+  } catch {
+    return null;
+  }
+}
+
+export function isKemPublicKey(value: unknown): value is string {
+  return decodedByteLength(value) === ML_KEM_PUBLIC_KEY_BYTES;
+}
+
+let mlKemSupport: Promise<boolean> | null = null;
+
+/** Feature detection is cached; `SubtleCrypto.supports` is not portable yet. */
+export function mlKemSupported(): Promise<boolean> {
+  mlKemSupport ??= detectMlKem();
+  return mlKemSupport;
+}
+
+async function detectMlKem(): Promise<boolean> {
+  const subtle = kemOperations();
+  if (
+    typeof subtle.encapsulateBits !== "function" ||
+    typeof subtle.decapsulateBits !== "function"
+  ) {
+    return false;
+  }
+  try {
+    const pair = await subtle.generateKey(
+      { name: ML_KEM_ALGORITHM },
+      true,
+      ["encapsulateBits", "decapsulateBits"],
+    );
+    const publicKey = await subtle.exportKey("raw-public", pair.publicKey);
+    const seed = await subtle.exportKey("raw-seed", pair.privateKey);
+    return (
+      publicKey instanceof ArrayBuffer &&
+      seed instanceof ArrayBuffer &&
+      publicKey.byteLength === ML_KEM_PUBLIC_KEY_BYTES &&
+      seed.byteLength === ML_KEM_SEED_BYTES
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** Returns null when this browser cannot create ML-KEM keys. */
+export async function createKemKeyPair(): Promise<KemKeyPair | null> {
+  if (!(await mlKemSupported())) {
+    return null;
+  }
+  try {
+    const subtle = kemOperations();
+    const pair = await subtle.generateKey(
+      { name: ML_KEM_ALGORITHM },
+      true,
+      ["encapsulateBits", "decapsulateBits"],
+    );
+    const publicKey = await subtle.exportKey("raw-public", pair.publicKey);
+    const seed = await subtle.exportKey("raw-seed", pair.privateKey);
+    if (
+      !(publicKey instanceof ArrayBuffer) ||
+      !(seed instanceof ArrayBuffer) ||
+      publicKey.byteLength !== ML_KEM_PUBLIC_KEY_BYTES ||
+      seed.byteLength !== ML_KEM_SEED_BYTES
+    ) {
+      return null;
+    }
+    return {
+      publicKey: toBase64(new Uint8Array(publicKey)),
+      privateKey: toBase64(new Uint8Array(seed)),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function wrapAad(direction: WrapDirection): string {
+  return `${KEM_WRAP_DOMAIN}:${direction}`;
+}
+
+async function importKemPublicKey(publicKeyBase64: string): Promise<CryptoKey> {
+  return kemOperations().importKey(
+    "raw-public",
+    fromBase64(publicKeyBase64),
+    { name: ML_KEM_ALGORITHM },
+    true,
+    ["encapsulateBits"],
+  );
+}
+
+async function importKemPrivateKey(seedBase64: string): Promise<CryptoKey> {
+  return kemOperations().importKey(
+    "raw-seed",
+    fromBase64(seedBase64),
+    { name: ML_KEM_ALGORITHM },
+    true,
+    ["decapsulateBits"],
+  );
+}
+
+async function deriveWrapKey(
+  sharedSecret: ArrayBuffer,
+  direction: WrapDirection,
+): Promise<CryptoKey> {
+  const hkdfKey = await crypto.subtle.importKey(
+    "raw",
+    sharedSecret,
+    { name: "HKDF" },
+    false,
+    ["deriveBits"],
+  );
+  const bits = await crypto.subtle.deriveBits(
+    {
+      name: "HKDF",
+      hash: "SHA-256",
+      salt: new Uint8Array(0),
+      info: encoder.encode(wrapAad(direction)),
+    },
+    hkdfKey,
+    256,
+  );
+  return crypto.subtle.importKey("raw", bits, { name: "AES-GCM" }, false, [
+    "encrypt",
+    "decrypt",
+  ]);
+}
+
+async function wrapSecret(
+  publicKeyBase64: string,
+  secret: Uint8Array<ArrayBuffer>,
+  direction: WrapDirection,
+): Promise<KemWrappedKey> {
+  const subtle = kemOperations();
+  const publicKey = await importKemPublicKey(publicKeyBase64);
+  const encapsulated = await subtle.encapsulateBits(
+    { name: ML_KEM_ALGORITHM },
+    publicKey,
+  );
+  const key = await deriveWrapKey(encapsulated.sharedKey, direction);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const wrapped = await crypto.subtle.encrypt(
+    {
+      name: "AES-GCM",
+      iv,
+      additionalData: encoder.encode(wrapAad(direction)),
+    },
+    key,
+    secret,
+  );
+  return {
+    ciphertext: toBase64(new Uint8Array(encapsulated.ciphertext)),
+    iv: toBase64(iv),
+    wrapped: toBase64(new Uint8Array(wrapped)),
+  };
+}
+
+async function unwrapSecret(
+  privateSeedBase64: string,
+  wrapped: KemWrappedKey,
+  direction: WrapDirection,
+): Promise<Uint8Array<ArrayBuffer>> {
+  const subtle = kemOperations();
+  const privateKey = await importKemPrivateKey(privateSeedBase64);
+  const shared = await subtle.decapsulateBits(
+    { name: ML_KEM_ALGORITHM },
+    privateKey,
+    fromBase64(wrapped.ciphertext),
+  );
+  const key = await deriveWrapKey(shared, direction);
+  const secret = await crypto.subtle.decrypt(
+    {
+      name: "AES-GCM",
+      iv: fromBase64(wrapped.iv),
+      additionalData: encoder.encode(wrapAad(direction)),
+    },
+    key,
+    fromBase64(wrapped.wrapped),
+  );
+  const bytes = new Uint8Array(secret);
+  if (bytes.byteLength !== HYBRID_SECRET_BYTES) {
+    throw new Error("This game key has an unexpected length.");
+  }
+  return bytes;
+}
+
+function isWrappedKey(value: unknown): value is KemWrappedKey {
+  if (!isRecord(value)) {
+    return false;
+  }
+  return (
+    decodedByteLength(value.ciphertext) === ML_KEM_CIPHERTEXT_BYTES &&
+    decodedByteLength(value.iv) === 12 &&
+    (decodedByteLength(value.wrapped) ?? 0) >= 16
+  );
+}
+
+export function parseHybridKeyShare(value: string): HybridKeyShare | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(value);
+  } catch {
+    return null;
+  }
+  if (!isRecord(parsed)) {
+    return null;
+  }
+  if (parsed.v !== 1 || parsed.suite !== "mlkem768-ecdh256-v1") {
+    return null;
+  }
+  if (typeof parsed.owner !== "string" || !parsed.owner) {
+    return null;
+  }
+  if (!isWrappedKey(parsed.toOwner) || !isWrappedKey(parsed.toPeer)) {
+    return null;
+  }
+  return {
+    v: 1,
+    suite: "mlkem768-ecdh256-v1",
+    owner: parsed.owner,
+    toOwner: parsed.toOwner,
+    toPeer: parsed.toPeer,
+  };
+}
+
+function concatBytes(
+  first: Uint8Array<ArrayBuffer>,
+  second: Uint8Array<ArrayBuffer>,
+): Uint8Array<ArrayBuffer> {
+  const result = new Uint8Array(first.byteLength + second.byteLength);
+  result.set(first, 0);
+  result.set(second, first.byteLength);
+  return result;
+}
+
+/**
+ * Encapsulates a random 32-byte secret for both participants and returns the
+ * opaque metadata stored with the game. The secret is wrapped to the creator
+ * and to the peer, so either side can re-derive the game key later from its
+ * long-term ML-KEM key. ML-KEM ciphertexts are public; the wrapped secret is
+ * not recoverable without one of the two private KEM keys.
+ */
+export async function createHybridKeyShare(
+  owner: Pick<Identity, "publicKeyId" | "kem">,
+  peerKemPublicKey: string,
+): Promise<string | null> {
+  if (!owner.kem || !isKemPublicKey(owner.kem.publicKey) || !isKemPublicKey(peerKemPublicKey)) {
+    return null;
+  }
+  if (!(await mlKemSupported())) {
+    return null;
+  }
+  const secret = crypto.getRandomValues(new Uint8Array(HYBRID_SECRET_BYTES));
+  const toOwner = await wrapSecret(owner.kem.publicKey, secret, "owner");
+  const toPeer = await wrapSecret(peerKemPublicKey, secret, "peer");
+  const share: HybridKeyShare = {
+    v: 1,
+    suite: "mlkem768-ecdh256-v1",
+    owner: owner.publicKeyId,
+    toOwner,
+    toPeer,
+  };
+  return JSON.stringify(share);
+}
+
+export function hybridGameKeyInfo(gameId: string): string {
+  return `${HYBRID_KEM_DOMAIN}:${gameId}`;
+}
+
+/**
+ * Derives the hybrid game key from ECDH plus the ML-KEM-wrapped per-game
+ * secret. A tampered share fails closed: the wrong KEM private key produces a
+ * wrong wrapping key, so AES-GCM rejects it.
+ */
+export async function deriveHybridGameKey(
+  identity: Pick<Identity, "publicKeyId" | "privateJwk" | "kem">,
+  peerPublicJwk: JsonWebKey,
+  keyShare: string,
+  gameSaltBase64: string,
+  gameId: string,
+): Promise<CryptoKey> {
+  const share = parseHybridKeyShare(keyShare);
+  if (!share) {
+    throw new Error("This game's key is not readable.");
+  }
+  if (!identity.kem || !identity.kem.privateKey) {
+    throw new Error("This player code does not include the newer game key.");
+  }
+
+  const direction: WrapDirection =
+    share.owner === identity.publicKeyId ? "owner" : "peer";
+  const wrapped = direction === "owner" ? share.toOwner : share.toPeer;
+  const secret = await unwrapSecret(identity.kem.privateKey, wrapped, direction);
+  const ecdh = await deriveSharedSecret(identity.privateJwk, peerPublicJwk);
+  const hkdfKey = await crypto.subtle.importKey(
+    "raw",
+    concatBytes(ecdh, secret),
+    { name: "HKDF" },
+    false,
+    ["deriveBits"],
+  );
+  const bits = await crypto.subtle.deriveBits(
+    {
+      name: "HKDF",
+      hash: "SHA-256",
+      salt: fromBase64(gameSaltBase64),
+      info: encoder.encode(hybridGameKeyInfo(gameId)),
+    },
+    hkdfKey,
+    256,
+  );
+  return crypto.subtle.importKey("raw", bits, { name: "AES-GCM" }, false, [
+    "encrypt",
+    "decrypt",
+  ]);
 }
 
 export interface ContactShareEnvelope {
