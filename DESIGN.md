@@ -2,7 +2,7 @@
 
 Working title: **Tetractoe** (tetra + tic-tac-toe — four in a line).
 Status: first-release design, implemented.
-Last updated: 2026-11-21.
+Last updated: 2026-12-11.
 
 > The repository directory is currently `quarto`, but the product, package names, UI, and marketing must not use the name “Quarto” or “Tessera,” which are existing game/product names.
 
@@ -34,7 +34,7 @@ The game is asynchronous: players do not need to be online at the same time. Gam
 | Android | Installable PWA via Android Chrome first; Capacitor/Play Store later |
 | Views | Top-down default; optional 3D view |
 | Hosting | VPS behind Caddy in Docker Compose; local development on the developer machine |
-| Identity | Client-held P-256 keypair; no email/password |
+| Identity | Client-held P-256 signing keypair plus an optional ML-KEM-768 keypair; no email/password |
 | Invites | Signed invite links; the relay verifies the signed key and expiry on acceptance |
 | Game state | End-to-end encrypted relay; server cannot read state |
 | Validation | Client-side rules validation; server validates envelope integrity only |
@@ -203,17 +203,101 @@ Required UX:
 
 ## 7. End-to-end encrypted game state
 
+### Suite registry
+
+Every cryptographic choice is named by a stable suite ID. Identities and games
+carry the suite they use, so a future switch is a registry change rather than a
+migration project.
+
+| Kind | Suite ID | Primitives | Preference | Availability |
+|---|---|---|---|---|
+| Signing | `es256p-v1` | ECDSA P-256 + SHA-256 | 1 | Every supported browser |
+| Game KEM | `mlkem768-ecdh256-v1` | ECDH P-256 ‖ ML-KEM-768 wrapped secret → HKDF-SHA256 → AES-256-GCM | 1 | Chrome/Edge 155+, Node 24 relay; Firefox release and Safari stay classical until native ML-KEM ships |
+| Game KEM | `ecdh256-v1` | ECDH P-256 → HKDF-SHA256 → AES-256-GCM | 2 | Every supported browser |
+| Read-only | `tetralattice` domains | Pre-rename game keys | n/a | Existing games only |
+
+Suite IDs are part of the HKDF info strings, so a key derived for one suite can
+never be confused with another.
+
+### Identity v2
+
+- The signing key remains ECDSA P-256. Existing identities keep their exact
+  public key string and private key, so contacts, sessions, pair tokens, and old
+  games keep working when the record is upgraded in place.
+- A v2 identity may also carry a long-term ML-KEM-768 keypair. The private value
+  is stored and exported as a raw seed; the public key is advertised out of band
+  in signed invites, contact shares, game profiles, backups, and player codes.
+- The KEM key is generated only when the browser supports ML-KEM. Firefox
+  release and Safari continue with `ecdh256-v1` and advertise no KEM key.
+- Identity recovery must be current: restoring a pre-v2 backup creates a new
+  KEM keypair, so hybrid games created under the old KEM key become unreadable.
+  Contact and game data are unaffected.
+
 ### Key derivation
 
-Both players know each other’s public keys. For each game:
+Both players know each other’s signing public keys and, when advertised, their
+ML-KEM public keys. For each game:
 
-1. Derive a pairwise shared secret with ECDH.
-2. Derive a game key with HKDF using:
+1. Derive the classical pairwise secret with ECDH.
+2. Choose the first suite both peers support. If `mlkem768-ecdh256-v1` is
+   available, the creator generates a random 32-byte secret and wraps it to both
+   participants with ML-KEM-768. The two wrapped copies are stored as the game’s
+   opaque `keyShare` metadata, so either side can re-derive the key from its own
+   long-term KEM key without relying on hidden device state.
+3. Derive the game key with HKDF:
    - salt = random per-game `game_salt` (stored as metadata),
-   - info = `Tetractoe game v1|<gameId>`.
-3. Use the derived key for AES-GCM.
+   - input keying material = ECDH secret, or ECDH ‖ per-game secret for the
+     hybrid suite,
+   - info = `tetractoe:v3:kem:mlkem768-ecdh256-v1:<gameId>` for the hybrid suite,
+     `tetractoe:v1:<gameId>` for `ecdh256-v1`, and `tetralattice:v1:<gameId>` for
+     pre-rename games.
+4. Use the derived key for AES-256-GCM.
 
-The server stores `game_salt` but cannot derive the key without a private key.
+The relay stores `game_salt` and `keyShare` but cannot derive the key. It never
+parses `keyShare`. ML-KEM decapsulation of a tampered ciphertext returns a
+different secret rather than an error; the wrapped secret then fails AES-GCM
+authentication, so a tampered share is rejected. A game with a `keyShare` never
+falls back to a classical key; that would hide a stripped or altered share.
+
+Contact shares use the same negotiation. A version 2 share wraps a random secret
+to the recipient’s advertised ML-KEM key and mixes it into the ECDH-derived key;
+version 1 shares keep their original derivation. Web Push stays on P-256 because
+RFC 8291/8292 requires it; that layer is independent of board encryption.
+
+### Future suite switching
+
+To add or reorder a suite:
+
+1. Add its constants and primitives to `packages/crypto`, plus a registry entry
+   and preference position.
+2. Teach negotiation which peers support it. Game creation and rematches already
+   pick the first common KEM suite; signing suites are selected from the
+   identity record.
+3. If a signature suite changes, add it to the relay’s accepted-suite whitelist
+   and raise the envelope/profile signature schema cap to fit it. The relay only
+   verifies signatures; it never derives game keys.
+4. Keep old suites in the decrypt fallback forever. Old games keep their suite
+   through the stored domain, `keyShare`, or legacy genesis hash; no game or
+   identity migration is needed.
+
+**ML-DSA identities are deliberately deferred.** The P-256 signature stays the
+only accepted signing suite for now. It turns on by:
+
+1. *Default trigger:* Safari and Firefox release ship ML-DSA in WebCrypto. Add
+   the registry entry, relay whitelist, and a signature cap of roughly 6200
+   characters, then dual-sign new envelopes.
+2. *Early activation:* a vetted, pinned PQClean-WASM or `@noble/post-quantum`
+   implementation lazy-loaded only when native support is missing. It must pass
+   NIST ACVP known-answer vectors and prove browser-native ↔ polyfill ↔ Node
+   relay interoperability in CI. Do not hand-roll classical ECDSA; a single
+   biased-nonce leak there is catastrophic.
+3. Dual-sign only if the ML-DSA half is mandatory for identities that advertise
+   it. Otherwise a malicious relay could strip the extra signature and the layer
+   would be decorative. Cost: about 4.4 KB per signature and longer invites that
+   carry the ML-DSA public key.
+
+Key-at-rest passphrase wrapping remains deferred; the v2 identity record is the
+natural hook if that changes.
 
 ### Envelope
 
@@ -530,7 +614,8 @@ Accessibility is a primary requirement, not a polish step.
 
 - Unit tests for piece generation, legal turn transitions, all win lines, draw state.
 - Property tests for invariants.
-- Crypto tests: key derivation agreement, encrypt/decrypt, signature verification, tamper detection, hash-chain validation.
+- Crypto tests: key derivation agreement, encrypt/decrypt, signature verification, tamper detection, hash-chain validation, hybrid suite negotiation, tampered `keyShare` rejection, and old bundle/share compatibility.
+- Suite IDs and HKDF info strings are pinned by fixed-input tests.
 
 ### Server
 
@@ -582,6 +667,8 @@ The design described above is implemented:
 - P-256 identity, signed auth, signed invite links with creator-selected lifetimes, per-identity local contact book, identity backup/restore, and a compact copy/paste player code.
 - First-run onboarding with a generated word display name, custom name entry, identity import, and player-code restore.
 - E2EE game envelopes with ECDH/HKDF, AES-GCM, ECDSA signatures, and hash chaining.
+- Suite-tagged game keys with an ML-KEM-768 hybrid when both peers support it,
+  a classical fallback, and opaque `keyShare` metadata that the relay never parses.
 - Blind relay with SQLite; no plaintext game state is stored.
 - Live update hints over Server-Sent Events with a polling fallback for async match list and game sync.
 - Opt-in Web Push notifications with a service worker push handler, on-demand nudges, and game deep links.
@@ -604,6 +691,7 @@ Known gaps for later releases:
 - **Single-host capacity:** one VPS serves all players; plan capacity and backups.
 - **Browser crypto/storage:** XSS and storage eviction are real risks; use CSP, minimal dependencies, and persistent-storage requests.
 - **No server validation:** bugs can propagate; clients must validate and handle sync errors calmly.
-- **Metadata leakage:** the relay still sees participants, sequence, timing, and message sizes.
+- **Metadata leakage:** the relay still sees participants, sequence, timing, and message sizes. Hybrid games also store a larger opaque `keyShare` (about 3 KB of public ML-KEM material), which the relay cannot use to derive the key.
+- **KEM key continuity:** a hybrid game needs the long-term ML-KEM key that existed when it was created. Current backups and player codes carry it; restoring an older identity record creates a new KEM key and loses access to those newer hybrid games.
 - **Name:** “Tetractoe” is a working title; do a quick trademark/domain/SEO search before release.
 - **Push notifications:** Web Push relies on browser vendor push services. The payload is generic and contains only a game ID, but subscription endpoints and delivery metadata are visible to those services. Nudges reveal only that a participant asked for a turn reminder.

@@ -640,10 +640,25 @@ const cleanupTimer = setInterval(() => {
 }, 60 * 60 * 1000);
 cleanupTimer.unref();
 
+/**
+ * Signature suites the relay accepts. The wire identity is still the compact
+ * signing JWK string; this maps its shape to a suite so a future ML-DSA key
+ * only needs another entry here plus a signature-size cap bump.
+ */
+const ACCEPTED_SIG_SUITES = new Set(["es256p-v1"]);
+
+function sigSuiteForJwk(jwk: JsonWebKey): "es256p-v1" | null {
+  if (jwk.kty === "EC" && jwk.crv === "P-256" && jwk.x && jwk.y) {
+    return "es256p-v1";
+  }
+  return null;
+}
+
 function parsePubkey(value: string): JsonWebKey | null {
   try {
     const jwk = JSON.parse(value) as JsonWebKey;
-    if (jwk.kty !== "EC" || jwk.crv !== "P-256" || !jwk.x || !jwk.y) {
+    const suite = sigSuiteForJwk(jwk);
+    if (!suite || !ACCEPTED_SIG_SUITES.has(suite)) {
       return null;
     }
     if (publicKeyId(jwk) !== value) {
