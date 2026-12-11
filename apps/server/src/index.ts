@@ -16,7 +16,14 @@ import {
   verifyText,
 } from "@tetractoe/crypto";
 import { classifyCreation } from "./admission.js";
-import { EventHub, formatHeartbeat, formatRetry, DEFAULT_RETRY_MS, type GameEventKind } from "./events.js";
+import {
+  EventHub,
+  formatHeartbeat,
+  formatRetry,
+  DEFAULT_MAX_CONNECTIONS,
+  DEFAULT_RETRY_MS,
+  type GameEventKind,
+} from "./events.js";
 import { mintPairToken, verifyPairToken } from "./pairToken.js";
 import { createChallengeStore } from "./pow.js";
 import {
@@ -45,15 +52,12 @@ const SESSION_TTL = 1000 * 60 * 60 * 24 * 30;
 const NONCE_TTL = 1000 * 60 * 5;
 const NUDGE_AFTER_MS = 1000 * 60 * 60 * 6;
 const EVENT_HEARTBEAT_MS = 1000 * 30;
+const SSE_STATS_INTERVAL_MS = 1000 * 60;
 
 // Nudges are on-demand only. The relay keeps no reminder schedule or
 // preference, just a small in-memory set to prevent duplicate nudges for the
 // same turn while the process is running.
 const nudgedTurns = new Set<string>();
-
-// Live update streams are metadata-only hints. The client still pulls the
-// encrypted snapshot over the normal API, so the relay stays blind.
-const eventHub = new EventHub();
 
 function envDuration(name: string, fallback: number): number {
   const configured = Number(process.env[name]);
@@ -84,6 +88,28 @@ const INVITE_SLOTS = envInteger("INVITE_SLOTS", 3, 0);
 const POW_CHALLENGE_TTL = envDuration("POW_CHALLENGE_TTL", 1000 * 60 * 5);
 const MAX_PENDING_ONE_SIDED = envInteger("MAX_PENDING_ONE_SIDED", 10_000, 0);
 const MAX_OPEN_GAMES = envInteger("MAX_OPEN_GAMES", 50_000, 0);
+const MAX_SSE_CONNECTIONS = envInteger(
+  "MAX_SSE_CONNECTIONS",
+  DEFAULT_MAX_CONNECTIONS,
+  1,
+);
+// The web client starts its own retry backoff at 60 seconds. A matching header
+// keeps other clients and proxies aligned without exposing a second knob.
+const SSE_RETRY_AFTER_SECONDS = 60;
+
+// Live update streams are metadata-only hints. The client still pulls the
+// encrypted snapshot over the normal API, so the relay stays blind. The cap
+// sheds new streams instead of dropping established ones; clients then back
+// off and poll more slowly.
+const eventHub = new EventHub({ maxConnections: MAX_SSE_CONNECTIONS });
+let lastSseCapacityWarning = 0;
+app.log.info(
+  {
+    maxSseConnections: MAX_SSE_CONNECTIONS,
+    sseRetryAfterSeconds: SSE_RETRY_AFTER_SECONDS,
+  },
+  "SSE overload limits",
+);
 
 const POW_DIFFICULTIES = {
   cold: envInteger("POW_HEX_NEW_PAIR_COLD", 5, 0),
@@ -566,6 +592,28 @@ const eventHeartbeat = setInterval(() => {
 }, EVENT_HEARTBEAT_MS);
 eventHeartbeat.unref();
 
+// A periodic line in the relay log is enough to tune the cap from observed
+// headroom. It never runs when no streams are open.
+const sseStats = setInterval(() => {
+  const sseConnections = eventHub.total();
+  if (sseConnections === 0) {
+    return;
+  }
+  const memory = process.memoryUsage();
+  const fields = {
+    sseConnections,
+    maxSseConnections: MAX_SSE_CONNECTIONS,
+    rssMb: Math.round(memory.rss / (1024 * 1024)),
+    heapUsedMb: Math.round(memory.heapUsed / (1024 * 1024)),
+  };
+  if (sseConnections >= Math.ceil(MAX_SSE_CONNECTIONS * 0.8)) {
+    app.log.warn(fields, "SSE connections are near the configured cap");
+  } else {
+    app.log.info(fields, "SSE connections");
+  }
+}, SSE_STATS_INTERVAL_MS);
+sseStats.unref();
+
 const envelopeSchema = z.object({
   gameId: z.string().min(1).max(100),
   seq: z.number().int().positive(),
@@ -712,6 +760,25 @@ app.get("/api/events", async (request, reply) => {
   const token = request.cookies[SESSION_COOKIE];
   if (!pubkey || !token) {
     return reply.code(401).send({ error: "unauthorized" });
+  }
+
+  if (eventHub.atCapacity()) {
+    const now = Date.now();
+    if (now - lastSseCapacityWarning >= 60_000) {
+      lastSseCapacityWarning = now;
+      app.log.warn(
+        {
+          sseConnections: eventHub.total(),
+          maxSseConnections: MAX_SSE_CONNECTIONS,
+          rssBytes: process.memoryUsage().rss,
+        },
+        "SSE connection cap reached; new streams will poll",
+      );
+    }
+    return reply
+      .header("retry-after", String(SSE_RETRY_AFTER_SECONDS))
+      .code(503)
+      .send({ error: "live updates are temporarily unavailable" });
   }
 
   const connection = eventHub.add(

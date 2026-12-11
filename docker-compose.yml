@@ -7,6 +7,11 @@ services:
       dockerfile: Dockerfile
     image: tetractoe-relay:latest
     restart: unless-stopped
+    # Keep the OS from limiting live-update streams before the relay's own cap.
+    ulimits:
+      nofile:
+        soft: 65535
+        hard: 65535
     ports:
       # Bind to loopback by default so the relay can sit behind an HTTPS
       # reverse proxy. Set TETRACTOE_BIND_ADDRESS=0.0.0.0 only when the relay

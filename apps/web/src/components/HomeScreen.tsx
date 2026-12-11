@@ -56,7 +56,7 @@ import { CardSkeleton } from "./LoadingSkeleton";
 import { UnreadableGamesDialog } from "./UnreadableGamesDialog";
 import { DoneIcon, PlayIcon, RematchIcon } from "./ActionIcons";
 import { useDelayedFlag } from "../useDelayedFlag";
-import { realtime } from "../realtime";
+import { realtime, type RealtimeStatus } from "../realtime";
 import { useInstallPrompt } from "../installPrompt";
 import { resolvePeerNames, type GameWithRemoteName } from "../peerNames";
 import {
@@ -188,7 +188,9 @@ export function HomeScreen({
   contactsRef.current = contacts;
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [realtimeConnected, setRealtimeConnected] = useState(realtime.isConnected());
+  const [realtimeStatus, setRealtimeStatus] = useState<RealtimeStatus>(realtime.status());
+  const realtimeConnected = realtimeStatus === "connected";
+  const realtimeBackoff = realtimeStatus === "backoff";
   const [error, setError] = useState<string | null>(null);
   const [unreadableGameIds, setUnreadableGameIds] = useState<string[]>([]);
   const [inviteLink, setInviteLink] = useState<string | null>(null);
@@ -490,10 +492,7 @@ export function HomeScreen({
   const refreshRef = useRef(refresh);
   refreshRef.current = refresh;
 
-  useEffect(
-    () => realtime.onStatus((status) => setRealtimeConnected(status === "connected")),
-    [],
-  );
+  useEffect(() => realtime.onStatus(setRealtimeStatus), []);
 
   // Live hints only trigger a fetch when the list may actually have changed.
   // A resync (after reconnecting) always refreshes so missed events are caught.
@@ -701,7 +700,7 @@ export function HomeScreen({
     void start();
     const timer = window.setInterval(() => {
       void tick();
-    }, realtimeConnected ? 30000 : 10000);
+    }, realtimeConnected ? 30000 : realtimeBackoff ? 60000 : 10000);
     window.addEventListener("focus", tick);
 
     return () => {
@@ -710,7 +709,13 @@ export function HomeScreen({
       window.clearInterval(timer);
       window.removeEventListener("focus", tick);
     };
-  }, [gamesVersion, identity.publicKeyId, realtimeConnected, relayReady]);
+  }, [
+    gamesVersion,
+    identity.publicKeyId,
+    realtimeBackoff,
+    realtimeConnected,
+    relayReady,
+  ]);
 
   async function handleInvite() {
     setCopyStatus(null);

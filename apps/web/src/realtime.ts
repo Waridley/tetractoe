@@ -23,7 +23,7 @@ export interface ResyncHint {
 }
 
 export type RealtimeHint = GameHint | ResyncHint;
-export type RealtimeStatus = "connected" | "disconnected";
+export type RealtimeStatus = "connected" | "disconnected" | "backoff";
 
 /** The small part of EventSource the client uses, so tests can supply a fake. */
 export interface EventSourceLike {
@@ -34,9 +34,17 @@ export interface EventSourceLike {
 
 export type EventSourceFactory = (url: string) => EventSourceLike;
 
+export interface RealtimeClientOptions {
+  retryInitialMs?: number;
+  retryMaxMs?: number;
+  random?: () => number;
+}
+
 const CLOSED = 2;
 const EVENT_URL = "/api/events";
 const GAME_KINDS: GameHintKind[] = ["move", "offers", "meta"];
+const DEFAULT_RETRY_INITIAL_MS = 60_000;
+const DEFAULT_RETRY_MAX_MS = 5 * 60_000;
 
 function parseHint(data: unknown): GameHint | null {
   if (typeof data !== "string") {
@@ -84,6 +92,7 @@ export interface RealtimeClient {
   start(): void;
   stop(): void;
   isConnected(): boolean;
+  status(): RealtimeStatus;
   subscribe(listener: (hint: RealtimeHint) => void): () => void;
   subscribeGame(gameId: string, listener: (hint: RealtimeHint) => void): () => void;
   onStatus(listener: (status: RealtimeStatus) => void): () => void;
@@ -91,20 +100,29 @@ export interface RealtimeClient {
 
 export function createRealtimeClient(
   factory: EventSourceFactory = (url) => new EventSource(url),
+  options: RealtimeClientOptions = {},
 ): RealtimeClient {
   const listeners = new Set<(hint: RealtimeHint) => void>();
   const statusListeners = new Set<(status: RealtimeStatus) => void>();
+  const retryInitialMs = options.retryInitialMs ?? DEFAULT_RETRY_INITIAL_MS;
+  const retryMaxMs = Math.max(
+    retryInitialMs,
+    options.retryMaxMs ?? DEFAULT_RETRY_MAX_MS,
+  );
+  const random = options.random ?? Math.random;
   let source: EventSourceLike | null = null;
-  let connected = false;
+  let status: RealtimeStatus = "disconnected";
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  let retryDelayMs = retryInitialMs;
   // The browser reconnects on its own. The first open is a normal load; later
   // opens mean events may have been missed, so subscribers refresh once.
   let opened = false;
 
   function setStatus(next: RealtimeStatus) {
-    if (connected === (next === "connected")) {
+    if (status === next) {
       return;
     }
-    connected = next === "connected";
+    status = next;
     for (const listener of [...statusListeners]) {
       try {
         listener(next);
@@ -124,9 +142,36 @@ export function createRealtimeClient(
     }
   }
 
-  function start() {
+  function cancelRetry() {
+    if (retryTimer !== null) {
+      clearTimeout(retryTimer);
+      retryTimer = null;
+    }
+  }
+
+  /**
+   * The browser retries transient network errors itself. A closed stream is
+   * fatal (for example an expired session or a relay at its stream cap), so
+   * try again later with exponential backoff and jitter. Screens poll at a
+   * slower cadence while this is active, which avoids turning a capacity
+   * rejection into a polling flood.
+   */
+  function scheduleRetry() {
+    if (retryTimer !== null) {
+      return;
+    }
+    setStatus("backoff");
+    const delay = retryDelayMs / 2 + random() * (retryDelayMs / 2);
+    retryDelayMs = Math.min(retryDelayMs * 2, retryMaxMs);
+    retryTimer = setTimeout(() => {
+      retryTimer = null;
+      connect();
+    }, delay);
+  }
+
+  function connect() {
     // Keep an existing stream. A stream that has given up (a closed readyState)
-    // is replaced when the session is restored.
+    // is replaced by start() or by the retry timer.
     if (source && source.readyState !== CLOSED) {
       return;
     }
@@ -139,8 +184,13 @@ export function createRealtimeClient(
     source = stream;
 
     stream.addEventListener("open", () => {
+      if (source !== stream) {
+        return;
+      }
       const reconnect = opened;
       opened = true;
+      retryDelayMs = retryInitialMs;
+      cancelRetry();
       setStatus("connected");
       if (reconnect) {
         dispatch({ type: "resync" });
@@ -148,10 +198,22 @@ export function createRealtimeClient(
     });
 
     stream.addEventListener("error", () => {
+      if (source !== stream) {
+        return;
+      }
+      if (stream.readyState === CLOSED) {
+        source = null;
+        stream.close();
+        scheduleRetry();
+        return;
+      }
       setStatus("disconnected");
     });
 
     stream.addEventListener("game", (event) => {
+      if (source !== stream) {
+        return;
+      }
       const hint = parseHint((event as MessageEvent).data);
       if (hint) {
         dispatch(hint);
@@ -159,11 +221,19 @@ export function createRealtimeClient(
     });
   }
 
+  function start() {
+    cancelRetry();
+    retryDelayMs = retryInitialMs;
+    connect();
+  }
+
   function stop() {
+    cancelRetry();
     if (source) {
       source.close();
       source = null;
     }
+    retryDelayMs = retryInitialMs;
     setStatus("disconnected");
   }
 
@@ -190,7 +260,8 @@ export function createRealtimeClient(
   return {
     start,
     stop,
-    isConnected: () => connected,
+    isConnected: () => status === "connected",
+    status: () => status,
     subscribe,
     subscribeGame,
     onStatus,

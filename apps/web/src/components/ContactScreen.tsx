@@ -32,6 +32,7 @@ import {
   type GameStatsInput,
   type StatsStore,
 } from "../stats";
+import { realtime, type RealtimeStatus } from "../realtime";
 import { ContactActionDialog, type ContactActionKind } from "./ContactActionDialog";
 import { StatValue } from "./StatValue";
 import { ScreenStatus } from "./ScreenStatus";
@@ -97,6 +98,7 @@ export function ContactScreen({
   const [statsStore, setStatsStore] = useState<StatsStore | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [realtimeStatus, setRealtimeStatus] = useState<RealtimeStatus>(realtime.status());
   const [error, setError] = useState<string | null>(null);
   const [dialog, setDialog] = useState<ContactActionKind | null>(null);
   const [shareStatus, setShareStatus] = useState<string | null>(null);
@@ -298,13 +300,22 @@ export function ContactScreen({
       if (!cancelled) {
         void refresh();
       }
-    }, 10000);
+    }, realtimeStatus === "backoff" ? 60000 : 10000);
 
     return () => {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [applyGames, contact.pubkey, gamesVersion, identity.publicKeyId, refresh]);
+  }, [
+    applyGames,
+    contact.pubkey,
+    gamesVersion,
+    identity.publicKeyId,
+    realtimeStatus,
+    refresh,
+  ]);
+
+  useEffect(() => realtime.onStatus(setRealtimeStatus), []);
 
   const activeGame = games.find(isActiveGame) ?? null;
   const logGames = games

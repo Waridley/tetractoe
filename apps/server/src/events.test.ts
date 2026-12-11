@@ -62,6 +62,28 @@ describe("event hub", () => {
     expect(hub.add("bob", "token", third.send, third.close)).not.toBeNull();
   });
 
+  it("caps total streams without dropping streams that are already open", () => {
+    const hub = new EventHub({ maxPerPubkey: 10, maxConnections: 2 });
+    const alice = connection();
+    const bob = connection();
+    const carol = connection();
+
+    const first = hub.add("alice", "token", alice.send, alice.close);
+    const second = hub.add("bob", "token", bob.send, bob.close);
+    expect(first).not.toBeNull();
+    expect(second).not.toBeNull();
+    expect(hub.total()).toBe(2);
+    expect(hub.atCapacity()).toBe(true);
+    expect(hub.add("carol", "token", carol.send, carol.close)).toBeNull();
+
+    // Removing one established stream frees exactly one slot.
+    hub.remove(first!);
+    expect(hub.atCapacity()).toBe(false);
+    expect(hub.add("carol", "token", carol.send, carol.close)).not.toBeNull();
+    expect(hub.total()).toBe(2);
+    expect(hub.count("alice")).toBe(0);
+  });
+
   it("delivers a hint to every stream of both participants and ignores others", () => {
     const hub = new EventHub();
     const alice = connection();

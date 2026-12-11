@@ -131,6 +131,7 @@ npm run perf:soak -- --levels 10,100,1000 --phase 30 --game-interval 300 --moves
 - `POW_HEX_NEW_PAIR_COLD` / `POW_HEX_NEW_PAIR_ESTABLISHED` / `POW_HEX_STALE_PAIR` — leading-zero difficulty for new-game creation; defaults `5`, `3`, `3`
 - `POW_CHALLENGE_TTL` — how long a proof-of-work challenge stays valid; default 5 minutes
 - `MAX_PENDING_ONE_SIDED` / `MAX_OPEN_GAMES` — global open-game caps; defaults `10,000` and `50,000`
+- `MAX_SSE_CONNECTIONS` — maximum simultaneous live-update streams; default `2,000`. New streams beyond the cap receive `503` with `Retry-After: 60` and clients poll more slowly
 - `DB_MAX_PAGES` — hard SQLite page ceiling; default `100,000` pages (about 400 MB)
 - `NODE_ENV` — set to `production` for CSP and secure cookies
 - `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` — optional Web Push keys; if omitted, the relay generates and stores them in SQLite on first start
@@ -159,7 +160,7 @@ A convenience script builds the PWA, restarts the production relay, verifies it 
 ./scripts/deploy-local.sh
 ```
 
-Point the HTTPS reverse proxy at `http://127.0.0.1:3000`. Set `TETRACTOE_PUBLIC_URL` to the public HTTPS URL so the script prints it. For a Docker-based VPS deployment, see [Docker deployment](#docker-deployment).
+Point the HTTPS reverse proxy at `http://127.0.0.1:3000`. Set `TETRACTOE_PUBLIC_URL` to the public HTTPS URL so the script prints it. The script raises the relay's open-file limit to `65,535`; if you start the relay another way, raise it yourself (`ulimit -n 65535`) so live-update streams are not capped by the OS. For a Docker-based VPS deployment, see [Docker deployment](#docker-deployment).
 
 On Android, open the public HTTPS URL in Chrome, then use Chrome’s “Install app” or “Add to Home screen” action.
 
@@ -179,7 +180,7 @@ docker compose build
 docker compose up -d
 ```
 
-The Compose service publishes `127.0.0.1:3000` by default and stores the SQLite database at `/data/tetractoe.db` in the named volume `tetractoe-data`. The database survives container replacement as long as the volume is kept.
+The Compose service publishes `127.0.0.1:3000` by default and stores the SQLite database at `/data/tetractoe.db` in the named volume `tetractoe-data`. The database survives container replacement as long as the volume is kept. The service raises its open-file limit to `65,535` so live-update streams are not capped by the OS; give the HTTPS reverse proxy the same limit.
 
 Verify the deployment:
 
@@ -213,7 +214,7 @@ Docker publishes the relay on `127.0.0.1:3000` by default, so an HTTPS reverse p
 curl -fsS http://127.0.0.1:3000/api/health
 ```
 
-Configure the reverse proxy for the public hostname and TLS certificate, and keep `COOKIE_SECURE=true`. Do not expose the container directly to the public internet without HTTPS, auth, and rate limiting.
+Configure the reverse proxy for the public hostname and TLS certificate, and keep `COOKIE_SECURE=true`. Give the proxy the same open-file limit (`65535`) as the relay: use `ulimits` if it runs in a container, or `LimitNOFILE=65535` in its systemd unit if it runs on the host. Do not expose the container directly to the public internet without HTTPS, auth, and rate limiting.
 
 ### Updating and data
 

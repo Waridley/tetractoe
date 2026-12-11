@@ -256,7 +256,7 @@ The server does not inspect plaintext, validate moves, or determine winners.
 
 - Fetch the newest encrypted snapshots; older move snapshots are not retained by the relay.
 - While the app is open, a metadata-only update hint arrives over Server-Sent Events; the client then fetches the snapshot through the normal API. Hints carry only a game ID and its sequence/closed state, never ciphertext.
-- The stream is optional. If it cannot be opened or gives up, the match list and game screen fall back to short polling; while the stream is held, polling continues at a slower safety cadence.
+- The stream is optional. A global connection cap sheds new streams under load instead of dropping established ones. Rejected or failed streams make the client back off with jitter and fall back to slower polling, so capacity pressure does not turn into a polling flood; while the stream is held, polling continues at a slower safety cadence.
 - Append every decrypted state to the device’s local game history.
 - Decrypt with the derived game key.
 - Validate signatures and hash chain; use the local history as the previous state when the relay returns only the newest snapshot.
@@ -327,11 +327,11 @@ the game closes or is purged. Moves by the creator never free their own slots.
 ### Live updates
 
 - `GET /api/events` — an authenticated Server-Sent Events stream. After a move, rematch, match response, or game close, the relay sends a metadata-only hint (`kind`, `gameId`, `lastSeq`, `updatedAt`, `closedAt`). The client then fetches the encrypted snapshot from the normal API. Hints never carry ciphertext or decrypted state.
-- Streams are capped per identity because multiple devices may share one identity. Heartbeats keep them alive and close streams whose session has expired.
+- Streams are capped per identity because multiple devices may share one identity, and globally so the relay can shed new streams while keeping established ones open. A rejected stream receives `503` with `Retry-After`; clients back off with jitter and poll more slowly. Heartbeats keep streams alive and close streams whose session has expired.
 
 ### Notifications
 
-- The match list and game screen receive live update hints over Server-Sent Events while the app is open. Polling remains the fallback when the stream is unavailable, so sync still works without it.
+- The match list and game screen receive live update hints over Server-Sent Events while the app is open. Polling remains the fallback when the stream is unavailable, so sync still works without it; while the client is backing off from a failed or shed stream, that polling slows to a minute.
 - After the first remote move sent from a device, the game offers to enable notifications. Accepting asks the browser for notification permission, stores the push subscription, and turns notifications on for that device; declining leaves them off and the offer is not repeated.
 - Opt-in Web Push subscriptions are tied to participant public keys. The relay sends the other participant a generic notification containing only a game ID; board state and names are never sent.
 - Notifications have no server-side schedule or preference. The relay stores only the push subscriptions needed to deliver them.

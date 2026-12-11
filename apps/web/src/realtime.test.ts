@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createRealtimeClient, type EventSourceLike } from "./realtime";
 
 class FakeSource implements EventSourceLike {
@@ -134,13 +134,86 @@ describe("realtime client", () => {
     streams[0].open();
     streams[0].giveUp();
     expect(client.isConnected()).toBe(false);
+    expect(client.status()).toBe("backoff");
 
     // A closed stream is replaced when the session is restored.
     client.start();
     expect(streams).toHaveLength(2);
     streams[1].open();
     expect(client.isConnected()).toBe(true);
-    expect(statuses).toEqual(["connected", "disconnected", "connected"]);
+    expect(statuses).toEqual(["connected", "backoff", "connected"]);
+  });
+
+  it("retries a fatal stream failure with exponential backoff", () => {
+    vi.useFakeTimers();
+    let client: ReturnType<typeof createRealtimeClient> | null = null;
+    try {
+      const streams: FakeSource[] = [];
+      client = createRealtimeClient(
+        () => {
+          const source = new FakeSource();
+          streams.push(source);
+          return source;
+        },
+        { retryInitialMs: 1000, retryMaxMs: 8000, random: () => 1 },
+      );
+      const statuses: string[] = [];
+      client.onStatus((status) => statuses.push(status));
+
+      client.start();
+      streams[0].open();
+      streams[0].giveUp();
+      expect(client.status()).toBe("backoff");
+      expect(streams).toHaveLength(1);
+
+      vi.advanceTimersByTime(999);
+      expect(streams).toHaveLength(1);
+      vi.advanceTimersByTime(1);
+      expect(streams).toHaveLength(2);
+
+      // The next failure waits twice as long before another attempt.
+      streams[1].giveUp();
+      vi.advanceTimersByTime(1999);
+      expect(streams).toHaveLength(2);
+      vi.advanceTimersByTime(1);
+      expect(streams).toHaveLength(3);
+
+      streams[2].open();
+      expect(client.status()).toBe("connected");
+      expect(statuses).toEqual(["connected", "backoff", "connected"]);
+    } finally {
+      client?.stop();
+      vi.useRealTimers();
+    }
+  });
+
+  it("cancels a pending retry when stopped", () => {
+    vi.useFakeTimers();
+    let client: ReturnType<typeof createRealtimeClient> | null = null;
+    try {
+      const streams: FakeSource[] = [];
+      client = createRealtimeClient(
+        () => {
+          const source = new FakeSource();
+          streams.push(source);
+          return source;
+        },
+        { retryInitialMs: 1000, retryMaxMs: 8000, random: () => 1 },
+      );
+
+      client.start();
+      streams[0].open();
+      streams[0].giveUp();
+      expect(client.status()).toBe("backoff");
+
+      client.stop();
+      vi.advanceTimersByTime(60_000);
+      expect(streams).toHaveLength(1);
+      expect(client.status()).toBe("disconnected");
+    } finally {
+      client?.stop();
+      vi.useRealTimers();
+    }
   });
 
   it("unsubscribes listeners and closes the stream on stop", () => {

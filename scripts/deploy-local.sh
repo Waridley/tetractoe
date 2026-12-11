@@ -6,6 +6,11 @@ PORT="${PORT:-3000}"
 BASE_URL="http://127.0.0.1:${PORT}"
 LOG_FILE="${TETRACTOE_RELAY_LOG:-/tmp/tetractoe-relay.log}"
 
+# Live-update streams are long-lived sockets. Raise the soft limit for this
+# process when the host allows it; otherwise MAX_SSE_CONNECTIONS remains the
+# effective cap.
+ulimit -n 65535 2>/dev/null || echo "warning: could not raise the open-file limit; live-update capacity may be lower." >&2
+
 npm run build
 
 relay_healthy() {

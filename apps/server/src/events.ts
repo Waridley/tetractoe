@@ -28,9 +28,12 @@ export interface SseConnection {
 export interface EventHubOptions {
   /** Maximum concurrent streams per identity. */
   maxPerPubkey?: number;
+  /** Maximum concurrent streams across all identities. */
+  maxConnections?: number;
 }
 
 const DEFAULT_MAX_PER_PUBKEY = 5;
+export const DEFAULT_MAX_CONNECTIONS = 2000;
 export const DEFAULT_RETRY_MS = 3000;
 
 export function formatGameEvent(hint: GameEventHint): string {
@@ -48,18 +51,28 @@ export function formatRetry(retryMs: number = DEFAULT_RETRY_MS): string {
 export class EventHub {
   private readonly connections = new Map<string, Set<SseConnection>>();
   private readonly maxPerPubkey: number;
+  private readonly maxConnections: number;
+  private totalConnections = 0;
 
   constructor(options: EventHubOptions = {}) {
     this.maxPerPubkey = options.maxPerPubkey ?? DEFAULT_MAX_PER_PUBKEY;
+    this.maxConnections = options.maxConnections ?? DEFAULT_MAX_CONNECTIONS;
   }
 
-  /** Register a stream. Returns null when the identity already holds the maximum. */
+  /**
+   * Register a stream. Returns null when the identity or the relay has reached
+   * its stream limit. Existing streams are never dropped to make room.
+   */
   add(
     pubkey: string,
     token: string,
     send: (chunk: string) => void,
     close: () => void,
   ): SseConnection | null {
+    if (this.atCapacity()) {
+      return null;
+    }
+
     const existing = this.connections.get(pubkey);
     if (existing && existing.size >= this.maxPerPubkey) {
       return null;
@@ -71,6 +84,7 @@ export class EventHub {
     } else {
       this.connections.set(pubkey, new Set([connection]));
     }
+    this.totalConnections += 1;
     return connection;
   }
 
@@ -79,7 +93,10 @@ export class EventHub {
     if (!existing) {
       return;
     }
-    existing.delete(connection);
+    if (!existing.delete(connection)) {
+      return;
+    }
+    this.totalConnections -= 1;
     if (existing.size === 0) {
       this.connections.delete(connection.pubkey);
     }
@@ -87,6 +104,14 @@ export class EventHub {
 
   count(pubkey: string): number {
     return this.connections.get(pubkey)?.size ?? 0;
+  }
+
+  total(): number {
+    return this.totalConnections;
+  }
+
+  atCapacity(): boolean {
+    return this.totalConnections >= this.maxConnections;
   }
 
   /**
@@ -149,5 +174,6 @@ export class EventHub {
       }
     }
     this.connections.clear();
+    this.totalConnections = 0;
   }
 }
