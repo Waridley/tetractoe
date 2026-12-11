@@ -11,15 +11,28 @@ import {
   type Player,
 } from "@tetractoe/rules";
 import {
+  AUTOMA_DIFFICULTIES,
   chooseAutomaMove,
   choosePracticeFirstPlayer,
+  DEFAULT_AUTOMA_DIFFICULTY,
   nextPracticeFirstPlayer,
+  normalizeAutomaDifficulty,
+  type AutomaDifficulty,
 } from "../automa";
 import { GameView } from "./GameView";
 import type { Theme, ViewMode } from "../types";
 
 const AUTOMA_PLAYER = 1 as const;
 const HUMAN_PLAYER = 0 as const;
+const DIFFICULTY_KEY = "tetractoe.practice.difficulty";
+
+function loadDifficulty(): AutomaDifficulty {
+  try {
+    return normalizeAutomaDifficulty(localStorage.getItem(DIFFICULTY_KEY));
+  } catch {
+    return DEFAULT_AUTOMA_DIFFICULTY;
+  }
+}
 
 interface AutomaGameScreenProps {
   viewMode: ViewMode;
@@ -91,6 +104,15 @@ export function AutomaGameScreen({
   const [hint, setHint] = useState<string | null>(null);
   const [automaMessage, setAutomaMessage] = useState<string | null>(null);
   const [automaThinking, setAutomaThinking] = useState(false);
+  const [difficulty, setDifficulty] = useState<AutomaDifficulty>(loadDifficulty);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(DIFFICULTY_KEY, difficulty);
+    } catch {
+      // The chosen difficulty still applies for this visit.
+    }
+  }, [difficulty]);
 
   useEffect(() => {
     if (state.status !== "active" || state.turn !== AUTOMA_PLAYER) {
@@ -103,7 +125,7 @@ export function AutomaGameScreen({
 
     const timer = window.setTimeout(() => {
       try {
-        const move = chooseAutomaMove(state);
+        const move = chooseAutomaMove(state, difficulty);
         const placedPiece = state.currentPiece;
         const next = applyMove(state, move);
 
@@ -147,7 +169,7 @@ export function AutomaGameScreen({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [state]);
+  }, [state, difficulty]);
 
   function resetGame() {
     const nextFirstPlayer = nextPracticeFirstPlayer(state, firstPlayer);
@@ -240,6 +262,27 @@ export function AutomaGameScreen({
           New game
         </button>
       </div>
+
+      <div className="setting-row">
+        <label htmlFor="automa-difficulty">Difficulty</label>
+        <select
+          id="automa-difficulty"
+          value={difficulty}
+          aria-describedby="automa-difficulty-hint"
+          onChange={(event) =>
+            setDifficulty(normalizeAutomaDifficulty(event.currentTarget.value))
+          }
+        >
+          {AUTOMA_DIFFICULTIES.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+      </div>
+      <p className="hint" id="automa-difficulty-hint">
+        {AUTOMA_DIFFICULTIES.find((option) => option.value === difficulty)?.description}
+      </p>
 
       <p className="muted">
         {firstPlayer === HUMAN_PLAYER

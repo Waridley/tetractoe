@@ -15,6 +15,9 @@ export default defineConfig({
   // run concurrently against the shared relay. Keeping this on cuts the
   // feedback loop from minutes to roughly the slowest single test.
   fullyParallel: true,
+  // The relay and dev servers are shared, and several specs open more than one
+  // browser. Four workers stays fast while avoiding timing flakes under load.
+  workers: 4,
   use: {
     baseURL: webUrl,
     trace: "on-first-retry",

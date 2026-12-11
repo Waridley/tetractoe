@@ -14,12 +14,73 @@ import {
 const AUTOMA_PLAYER = 1 as const;
 const HUMAN_PLAYER = 0 as const;
 const WIN_SCORE = 1_000_000;
-const MAX_SEARCH_DEPTH = 3;
-const NODE_BUDGET = 200_000;
+const BALANCED_MAX_DEPTH = 3;
+const BALANCED_NODE_BUDGET = 200_000;
+
+export type AutomaDifficulty = "easy" | "balanced" | "hard";
+
+export const DEFAULT_AUTOMA_DIFFICULTY: AutomaDifficulty = "balanced";
+
+export const AUTOMA_DIFFICULTIES: ReadonlyArray<{
+  value: AutomaDifficulty;
+  label: string;
+  description: string;
+}> = [
+  {
+    value: "easy",
+    label: "Easy",
+    description: "A forgiving opponent that leaves chances open.",
+  },
+  {
+    value: "balanced",
+    label: "Balanced",
+    description: "A steady opponent with a careful eye.",
+  },
+  {
+    value: "hard",
+    label: "Hard",
+    description: "A sharp opponent that thinks further ahead.",
+  },
+];
+
+interface DifficultyProfile {
+  maxDepth: number;
+  nodeBudget: number;
+  timeBudgetMs: number;
+  randomMoveChance: number;
+}
+
+const DIFFICULTY_PROFILES: Record<AutomaDifficulty, DifficultyProfile> = {
+  easy: {
+    maxDepth: 1,
+    nodeBudget: 25_000,
+    timeBudgetMs: 60,
+    randomMoveChance: 0.4,
+  },
+  balanced: {
+    maxDepth: BALANCED_MAX_DEPTH,
+    nodeBudget: BALANCED_NODE_BUDGET,
+    timeBudgetMs: 350,
+    randomMoveChance: 0,
+  },
+  hard: {
+    maxDepth: 4,
+    nodeBudget: 600_000,
+    timeBudgetMs: 500,
+    randomMoveChance: 0,
+  },
+};
+
+export function normalizeAutomaDifficulty(value: unknown): AutomaDifficulty {
+  return value === "easy" || value === "balanced" || value === "hard"
+    ? value
+    : DEFAULT_AUTOMA_DIFFICULTY;
+}
 
 interface SearchContext {
   nodes: number;
   budget: number;
+  deadline: number;
   aborted: boolean;
 }
 
@@ -143,7 +204,10 @@ function minimax(
   context: SearchContext,
 ): number {
   context.nodes += 1;
-  if (context.nodes > context.budget) {
+  if (
+    context.nodes > context.budget ||
+    ((context.nodes & 511) === 0 && Date.now() > context.deadline)
+  ) {
     context.aborted = true;
     return 0;
   }
@@ -245,9 +309,14 @@ export function nextPracticeFirstPlayer(
  * Pick the Automa's next move. The Automa is player index 1. When it opens the
  * game it hands a piece over; otherwise it places the piece it was handed.
  * Search deepens while the game narrows; if the node budget runs out, the best
- * result from the previous completed depth is used.
+ * result from the previous completed depth is used. Lower difficulties search
+ * less far and sometimes choose another legal move.
  */
-export function chooseAutomaMove(state: GameState): Move {
+export function chooseAutomaMove(
+  state: GameState,
+  difficulty: AutomaDifficulty = DEFAULT_AUTOMA_DIFFICULTY,
+  random: () => number = Math.random,
+): Move {
   if (state.status !== "active") {
     throw new Error("The game is not active");
   }
@@ -268,18 +337,36 @@ export function chooseAutomaMove(state: GameState): Move {
     }
   }
 
+  const profile = DIFFICULTY_PROFILES[normalizeAutomaDifficulty(difficulty)];
+  if (profile.randomMoveChance > 0 && random() < profile.randomMoveChance) {
+    const index = Math.min(
+      moves.length - 1,
+      Math.max(0, Math.floor(random() * moves.length)),
+    );
+    return moves[index];
+  }
+
   let bestMove = moves[0];
-  // The opening position has a wide tree; a full third ply would exceed the
+  // The opening position has a wide tree; a full extra ply would exceed the
   // node budget, so only deepen when the board has narrowed enough.
-  const maxDepth =
-    moves.length * moves.length * moves.length <= NODE_BUDGET
-      ? MAX_SEARCH_DEPTH
-      : 2;
+  let maxDepth = profile.maxDepth;
+  while (maxDepth > 1 && moves.length ** maxDepth > profile.nodeBudget) {
+    maxDepth -= 1;
+  }
+
+  // The opening handoff has few moves but a wide tree behind it, so never
+  // spend the extra ply there.
+  if (maxDepth > 3 && state.currentPiece === null) {
+    maxDepth = 3;
+  }
+
+  const deadline = Date.now() + profile.timeBudgetMs;
 
   for (let depth = 1; depth <= maxDepth; depth += 1) {
     const context: SearchContext = {
       nodes: 0,
-      budget: NODE_BUDGET,
+      budget: profile.nodeBudget,
+      deadline,
       aborted: false,
     };
     const result = searchRoot(state, depth, context);

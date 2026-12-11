@@ -3,9 +3,16 @@ import {
   applyMove,
   createInitialState,
   findWinningLine,
+  legalMoves,
   type GameState,
 } from "@tetractoe/rules";
-import { chooseAutomaMove, choosePracticeFirstPlayer, nextPracticeFirstPlayer } from "./automa";
+import {
+  chooseAutomaMove,
+  choosePracticeFirstPlayer,
+  nextPracticeFirstPlayer,
+  normalizeAutomaDifficulty,
+  type AutomaDifficulty,
+} from "./automa";
 
 function stateWith(
   board: Array<number | null>,
@@ -101,6 +108,84 @@ describe("Automa opponent", () => {
     const after = applyMove(game, move);
     expect(after.turn).toBe(0);
     expect(after.currentPiece).toBe(move.handoff);
+  });
+});
+
+describe("Automa difficulty", () => {
+  it("normalizes stored difficulty values", () => {
+    expect(normalizeAutomaDifficulty("easy")).toBe("easy");
+    expect(normalizeAutomaDifficulty("balanced")).toBe("balanced");
+    expect(normalizeAutomaDifficulty("hard")).toBe("hard");
+    expect(normalizeAutomaDifficulty("impossible")).toBe("balanced");
+    expect(normalizeAutomaDifficulty(null)).toBe("balanced");
+  });
+
+  it("takes an immediate win at every difficulty", () => {
+    const board: Array<number | null> = Array.from({ length: 16 }, () => null);
+    board[0] = 2;
+    board[1] = 3;
+    board[2] = 6;
+    const state = stateWith(board, 7, 1, 3);
+
+    for (const difficulty of ["easy", "balanced", "hard"] as const) {
+      expect(chooseAutomaMove(state, difficulty, () => 0.99)).toEqual({
+        place: 3,
+        handoff: null,
+      });
+    }
+  });
+
+  it("keeps a legal move for every difficulty", () => {
+    const game = applyMove(createInitialState(), { place: null, handoff: 4 });
+    const legal = legalMoves(game);
+
+    for (const difficulty of ["easy", "balanced", "hard"] as const) {
+      const move = chooseAutomaMove(game, difficulty, () => 0.99);
+      expect(
+        legal.some(
+          (candidate) =>
+            candidate.place === move.place && candidate.handoff === move.handoff,
+        ),
+      ).toBe(true);
+    }
+  });
+
+  it("sometimes chooses a different legal move on easy", () => {
+    const game = applyMove(createInitialState(), { place: null, handoff: 4 });
+    const legal = legalMoves(game);
+    const move = chooseAutomaMove(game, "easy", () => 0);
+
+    expect(
+      legal.some(
+        (candidate) =>
+          candidate.place === move.place && candidate.handoff === move.handoff,
+      ),
+    ).toBe(true);
+  });
+
+  it("keeps the balanced opponent from handing over an immediate win", () => {
+    const board: Array<number | null> = Array.from({ length: 16 }, () => null);
+    board[0] = 2;
+    board[1] = 3;
+    board[2] = 6;
+    board[4] = 0;
+    board[5] = 5;
+    board[6] = 7;
+    const state = stateWith(board, 9, 1, 6);
+
+    for (const difficulty of ["balanced", "hard"] as AutomaDifficulty[]) {
+      const move = chooseAutomaMove(state, difficulty, () => 0.99);
+      const next = applyMove(state, move);
+      const humanBoard = [...next.board];
+      for (let place = 0; place < 16; place += 1) {
+        if (humanBoard[place] !== null || next.currentPiece === null) {
+          continue;
+        }
+        humanBoard[place] = next.currentPiece;
+        expect(findWinningLine(humanBoard)).toBeNull();
+        humanBoard[place] = null;
+      }
+    }
   });
 });
 

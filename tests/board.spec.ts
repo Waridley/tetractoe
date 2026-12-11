@@ -533,6 +533,40 @@ test("practice against the Automa is a separate mode and it replies automaticall
   expect(errors).toEqual([]);
 });
 
+test("practice against the Automa offers difficulty choices and remembers them", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+
+  await openPage(page, "/");
+  await page.getByRole("button", { name: "Vs. Automa" }).click();
+  await expect(page.getByRole("heading", { name: "Practice vs. Automa" })).toBeVisible();
+
+  const difficulty = page.getByLabel("Difficulty");
+  await expect(difficulty).toHaveValue("balanced");
+  await expect(page.getByText("A steady opponent with a careful eye.")).toBeVisible();
+
+  await difficulty.selectOption("easy");
+  await expect(difficulty).toHaveValue("easy");
+  await expect(
+    page.getByText("A forgiving opponent that leaves chances open."),
+  ).toBeVisible();
+
+  await difficulty.selectOption("hard");
+  await expect(difficulty).toHaveValue("hard");
+  await expect(
+    page.getByText("A sharp opponent that thinks further ahead."),
+  ).toBeVisible();
+
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Practice vs. Automa" })).toBeVisible();
+  await expect(page.getByLabel("Difficulty")).toHaveValue("hard");
+  expect(await runAxe(page)).toEqual([]);
+
+  expect(errors).toEqual([]);
+});
+
 test("practice against the Automa can open the game", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
