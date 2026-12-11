@@ -549,7 +549,16 @@ test("async status rows reserve their space and keep content stable", async ({ p
   const grid = statsSection.locator(".stats-grid");
   const statsStatus = statsSection.locator(".screen-status");
   await expect(grid).toBeVisible();
-  const gridBefore = await grid.boundingBox();
+  // The grid swaps from the loading skeleton to the loaded values. Under
+  // parallel load a single bounding-box read can land between the two
+  // elements and return null, so retry until the grid has a box again.
+  let gridBefore = await grid.boundingBox();
+  await expect
+    .poll(async () => {
+      gridBefore ??= await grid.boundingBox();
+      return gridBefore !== null;
+    })
+    .toBe(true);
   const statusBefore = await statsStatus.boundingBox();
 
   await expect(statsStatus).toContainText("Statistics are up to date.", {

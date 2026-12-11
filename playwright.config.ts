@@ -36,7 +36,9 @@ export default defineConfig({
       timeout: 120_000,
     },
     {
-      command: `npm --workspace apps/web run preview -- --host 127.0.0.1 --port ${previewPort} --strictPort`,
+      // Vite preview falls back to the dev server proxy configuration, so it
+      // needs the isolated relay target too instead of the default port 3000.
+      command: `API_PROXY_TARGET=${relayUrl} npm --workspace apps/web run preview -- --host 127.0.0.1 --port ${previewPort} --strictPort`,
       url: `http://127.0.0.1:${previewPort}/`,
       reuseExistingServer: false,
       timeout: 120_000,
