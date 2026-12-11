@@ -680,7 +680,6 @@ const profileSchema = z.object({
 });
 
 const pushEndpointSchema = z
-  .string()
   .url()
   .max(1000)
   .refine((value) => value.startsWith("https://"), "push endpoint must be HTTPS");
