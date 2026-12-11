@@ -33,6 +33,44 @@ export interface AdmissionDecision {
   difficulty: number;
 }
 
+export interface CapacityLimits {
+  /** Soft cap: at or above this many open games, new-pair creations are refused. */
+  openGames: number;
+  /** Hard cap: at or above this many open games, every new row is refused. */
+  openGamesHard: number;
+  pendingOneSided: number;
+}
+
+export interface CapacityPressure {
+  openGames: number;
+  pendingOneSided: number;
+}
+
+/**
+ * Decides whether a creation that would write a new game row is refused for
+ * capacity. Reusing an existing open game writes nothing and never gets here.
+ * The soft cap sheds only new-pair invitations, so retained pairs and rematches
+ * keep working; the hard cap sheds everything so the carve-out cannot grow the
+ * table without bound.
+ */
+export function shouldRejectCreation(
+  decision: { chargeInvite: boolean; requiresPow: boolean },
+  pressure: CapacityPressure,
+  limits: CapacityLimits,
+): boolean {
+  if (pressure.openGames >= limits.openGamesHard) {
+    return true;
+  }
+  if (pressure.openGames >= limits.openGames) {
+    return decision.chargeInvite;
+  }
+  if (pressure.pendingOneSided >= limits.pendingOneSided) {
+    // Preserve capacity for established pairs; reject new/charged creations first.
+    return decision.chargeInvite || decision.requiresPow;
+  }
+  return false;
+}
+
 /**
  * Classifies a new-game request from server-checkable metadata only. The relay
  * checks who is on each side, whether the pair has ever played, and whether the

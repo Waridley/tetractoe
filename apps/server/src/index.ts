@@ -15,7 +15,7 @@ import {
   verifyEnvelope,
   verifyText,
 } from "@tetractoe/crypto";
-import { classifyCreation } from "./admission.js";
+import { classifyCreation, shouldRejectCreation } from "./admission.js";
 import {
   EventHub,
   formatHeartbeat,
@@ -119,6 +119,13 @@ const INVITE_SLOTS = envInteger("INVITE_SLOTS", 3, 0);
 const POW_CHALLENGE_TTL = envDuration("POW_CHALLENGE_TTL", 1000 * 60 * 5);
 const MAX_PENDING_ONE_SIDED = envInteger("MAX_PENDING_ONE_SIDED", 10_000, 0);
 const MAX_OPEN_GAMES = envInteger("MAX_OPEN_GAMES", 50_000, 0);
+// The soft cap above sheds only new-pair invitations. The hard cap bounds the
+// retained-pair carve-out; rematches and flowing pairs keep working until here.
+const MAX_OPEN_GAMES_HARD = envInteger(
+  "MAX_OPEN_GAMES_HARD",
+  MAX_OPEN_GAMES * 2,
+  0,
+);
 const MAX_SSE_CONNECTIONS = envInteger(
   "MAX_SSE_CONNECTIONS",
   DEFAULT_MAX_CONNECTIONS,
@@ -435,14 +442,23 @@ async function verifyInviteProof(
 }
 
 function capacityReachedFor(decision: { chargeInvite: boolean; requiresPow: boolean }): boolean {
-  if (openGameCount() >= MAX_OPEN_GAMES) {
-    return true;
+  return shouldRejectCreation(
+    decision,
+    { openGames: openGameCount(), pendingOneSided: pendingOneSidedCount() },
+    {
+      openGames: MAX_OPEN_GAMES,
+      openGamesHard: MAX_OPEN_GAMES_HARD,
+      pendingOneSided: MAX_PENDING_ONE_SIDED,
+    },
+  );
+}
+
+/** Thrown when a creation would push the relay past its open-game capacity. */
+class CapacityReachedError extends Error {
+  constructor() {
+    super("game capacity reached");
+    this.name = "CapacityReachedError";
   }
-  if (pendingOneSidedCount() >= MAX_PENDING_ONE_SIDED) {
-    // Preserve capacity for established pairs; reject new/charged creations first.
-    return decision.chargeInvite || decision.requiresPow;
-  }
-  return false;
 }
 
 function matchBlockedReply(
@@ -700,6 +716,11 @@ app.setErrorHandler((error, _request, reply) => {
   if (error instanceof z.ZodError) {
     return reply.code(400).send({ error: "invalid request", details: error.issues });
   }
+  if (error instanceof CapacityReachedError) {
+    return reply.code(503).send({
+      error: "The game service is busy right now. Try again later.",
+    });
+  }
   const code = (error as { code?: unknown }).code;
   if (
     code === "SQLITE_FULL" ||
@@ -899,15 +920,27 @@ interface GameCreation {
   existing: boolean;
 }
 
+/**
+ * Creates a game between the pair, or returns the pair's existing open game.
+ * Capacity is decided inside the write transaction, after the reuse check and
+ * before the insert, so concurrent creations cannot race past the cap.
+ *
+ * `supersedeGameId` closes an older game in the same transaction. Rematches use
+ * it so the reuse lookup cannot return the game being replaced, and so a
+ * capacity rejection leaves the old game open instead of closing it with no
+ * replacement.
+ */
 async function createOrReuseGame(
   playerA: string,
   playerB: string,
   createdBy: string,
-  inviteCharged: boolean,
+  decision: { chargeInvite: boolean; requiresPow: boolean },
+  supersedeGameId?: string,
 ): Promise<GameCreation> {
   const gameSalt = randomBase64(32);
   const gameId = randomUUID();
   const genesis = await genesisHash(gameId);
+  const now = new Date().toISOString();
 
   db.exec("BEGIN IMMEDIATE");
   try {
@@ -915,18 +948,34 @@ async function createOrReuseGame(
       .prepare(
         `SELECT * FROM games
          WHERE closed_at IS NULL
+           AND (? IS NULL OR id != ?)
            AND ((player_a = ? AND player_b = ?) OR (player_a = ? AND player_b = ?))
          ORDER BY updated_at DESC, created_at DESC
          LIMIT 1`,
       )
-      .get(playerA, playerB, playerB, playerA) as unknown as GameRow | undefined;
+      .get(
+        supersedeGameId ?? null,
+        supersedeGameId ?? null,
+        playerA,
+        playerB,
+        playerB,
+        playerA,
+      ) as unknown as GameRow | undefined;
 
     if (existing) {
+      if (supersedeGameId) {
+        db.prepare("UPDATE games SET closed_at = COALESCE(closed_at, ?) WHERE id = ?").run(
+          now,
+          supersedeGameId,
+        );
+      }
       db.exec("COMMIT");
       return { row: existing, existing: true };
     }
 
-    const now = new Date().toISOString();
+    if (capacityReachedFor(decision)) {
+      throw new CapacityReachedError();
+    }
 
     db.prepare(
       `INSERT INTO games (
@@ -945,8 +994,15 @@ async function createOrReuseGame(
       now,
       genesis,
       createdBy,
-      inviteCharged ? 1 : 0,
+      decision.chargeInvite ? 1 : 0,
     );
+
+    if (supersedeGameId) {
+      db.prepare("UPDATE games SET closed_at = COALESCE(closed_at, ?) WHERE id = ?").run(
+        now,
+        supersedeGameId,
+      );
+    }
 
     const row = db.prepare("SELECT * FROM games WHERE id = ?").get(gameId) as unknown as GameRow;
     db.exec("COMMIT");
@@ -1041,12 +1097,6 @@ app.post("/api/games", async (request, reply) => {
     });
   }
 
-  if (capacityReachedFor(decision)) {
-    return reply.code(503).send({
-      error: "The game service is busy right now. Try again later.",
-    });
-  }
-
   if (decision.chargeInvite && outstandingInvites(pubkey) >= INVITE_SLOTS) {
     return reply.code(429).send({
       error:
@@ -1085,7 +1135,7 @@ app.post("/api/games", async (request, reply) => {
     playerA,
     playerB,
     pubkey,
-    decision.chargeInvite,
+    decision,
   );
 
   if (!existing) {
@@ -1489,15 +1539,16 @@ app.post("/api/games/:id/rematch", async (request, reply) => {
     }
 
     // Create the rematch game immediately so the other player can accept by
-    // sending a move instead of pressing an explicit accept button.
+    // sending a move instead of pressing an explicit accept button. The old
+    // game is closed inside the same transaction as the insert.
     const now = new Date().toISOString();
-    db.prepare("UPDATE games SET closed_at = COALESCE(closed_at, ?) WHERE id = ?").run(now, params.id);
     const secondPlayer = body.firstPlayer === game.player_a ? game.player_b : game.player_a;
     const { row: created } = await createOrReuseGame(
       body.firstPlayer,
       secondPlayer,
       pubkey,
-      false,
+      { chargeInvite: false, requiresPow: false },
+      params.id,
     );
     const inserted = db.prepare(
       `INSERT INTO rematch_requests (game_id, requested_by, first_player, status, new_game_id, created_at, updated_at)
@@ -1545,13 +1596,13 @@ app.post("/api/games/:id/rematch", async (request, reply) => {
   let newGameId = rematch.new_game_id;
   if (!newGameId) {
     // Compatibility with a request created before the game was started eagerly.
-    db.prepare("UPDATE games SET closed_at = COALESCE(closed_at, ?) WHERE id = ?").run(now, params.id);
     const secondPlayer = rematch.first_player === game.player_a ? game.player_b : game.player_a;
     const { row: created } = await createOrReuseGame(
       rematch.first_player,
       secondPlayer,
       pubkey,
-      false,
+      { chargeInvite: false, requiresPow: false },
+      params.id,
     );
     newGameId = created.id;
   }

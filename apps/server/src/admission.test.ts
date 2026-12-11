@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classifyCreation } from "./admission";
+import { classifyCreation, shouldRejectCreation } from "./admission";
 
 const DIFFICULTIES = { cold: 5, established: 3, stale: 3 };
 
@@ -92,5 +92,44 @@ describe("creation tier classification", () => {
     expect(decision.tier).toBe("new-pair-established");
     expect(decision.difficulty).toBe(DIFFICULTIES.established);
     expect(decision.chargeInvite).toBe(true);
+  });
+});
+
+describe("creation capacity", () => {
+  const LIMITS = { openGames: 100, openGamesHard: 200, pendingOneSided: 50 };
+  const CHARGED = { chargeInvite: true, requiresPow: true };
+  const TRUSTED = { chargeInvite: false, requiresPow: false };
+  const STALE_TOKEN = { chargeInvite: false, requiresPow: true };
+
+  const under = { openGames: 0, pendingOneSided: 0 };
+
+  it("accepts every tier below the soft cap", () => {
+    for (const decision of [CHARGED, TRUSTED, STALE_TOKEN]) {
+      expect(shouldRejectCreation(decision, under, LIMITS)).toBe(false);
+    }
+  });
+
+  it("starts shedding new-pair creations exactly at the soft cap", () => {
+    const atCap = { openGames: 100, pendingOneSided: 0 };
+    expect(shouldRejectCreation(CHARGED, atCap, LIMITS)).toBe(true);
+    expect(shouldRejectCreation(TRUSTED, atCap, LIMITS)).toBe(false);
+    expect(shouldRejectCreation(STALE_TOKEN, atCap, LIMITS)).toBe(false);
+    expect(shouldRejectCreation(CHARGED, { openGames: 99, pendingOneSided: 0 }, LIMITS)).toBe(
+      false,
+    );
+  });
+
+  it("sheds every new row at the hard cap, including retained pairs and rematches", () => {
+    const atHard = { openGames: 200, pendingOneSided: 0 };
+    expect(shouldRejectCreation(CHARGED, atHard, LIMITS)).toBe(true);
+    expect(shouldRejectCreation(TRUSTED, atHard, LIMITS)).toBe(true);
+    expect(shouldRejectCreation(STALE_TOKEN, atHard, LIMITS)).toBe(true);
+  });
+
+  it("preserves established pairs when pending one-sided games fill up", () => {
+    const pendingFull = { openGames: 0, pendingOneSided: 50 };
+    expect(shouldRejectCreation(CHARGED, pendingFull, LIMITS)).toBe(true);
+    expect(shouldRejectCreation(STALE_TOKEN, pendingFull, LIMITS)).toBe(true);
+    expect(shouldRejectCreation(TRUSTED, pendingFull, LIMITS)).toBe(false);
   });
 });

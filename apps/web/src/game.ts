@@ -49,6 +49,24 @@ export function playerIndexFor(game: GameMeta, myPubkey: string): 0 | 1 {
   throw new Error("You are not a participant in this game");
 }
 
+function participantIndex(game: GameMeta, pubkey: string): 0 | 1 | null {
+  if (game.playerA === pubkey) {
+    return 0;
+  }
+  if (game.playerB === pubkey) {
+    return 1;
+  }
+  return null;
+}
+
+function latestLocalSeq(localHistory: GameState[] | undefined): number {
+  let latest = -1;
+  for (const state of localHistory ?? []) {
+    latest = Math.max(latest, state.seq);
+  }
+  return latest;
+}
+
 interface GameKey {
   key: CryptoKey;
   legacy: boolean;
@@ -117,6 +135,11 @@ export async function loadGameState(
   const game = detail.game;
 
   if (detail.moves.length === 0) {
+    // The relay only omits moves for a game that has none. A non-zero lastSeq
+    // with no moves is a rollback or a stripped response; keep the saved copy.
+    if (game.lastSeq > 0) {
+      throw new Error("This game copy is out of sync. Showing your saved copy.");
+    }
     const initial = createInitialState();
     return {
       state: initial,
@@ -167,6 +190,11 @@ export async function loadGameState(
       throw new Error("Move signature is invalid");
     }
 
+    const actorIndex = participantIndex(game, move.actorPubkey);
+    if (actorIndex === null) {
+      throw new Error("Move was sent by a player outside this game");
+    }
+
     const decryptedRaw = (await decrypt(
       move.ciphertext,
       move.iv,
@@ -179,6 +207,24 @@ export async function loadGameState(
       peerNudgeNotifications = decryptedRaw.nudgeNotifications;
     }
     const decrypted: GameState = { ...decryptedRaw, forfeitBy: decryptedRaw.forfeitBy ?? null };
+
+    if (decrypted.status === "forfeit") {
+      // Resigning is legal at any turn, but the forfeit must name the player who
+      // actually sent the move. Otherwise either player could sign a loss onto
+      // the other's record.
+      if (decrypted.forfeitBy !== actorIndex) {
+        throw new Error("Move was sent by the wrong player");
+      }
+    } else if (previous) {
+      // The relay is blind, so the client binds the authenticated actor to the
+      // turn the rules expect. A device with no local prefix cannot check the
+      // one link it joins at (same caveat as prevHash); the check closes from
+      // the next move onward.
+      const entitled = move.seq === 1 ? 0 : previous.turn;
+      if (actorIndex !== entitled) {
+        throw new Error("Move was sent by the wrong player");
+      }
+    }
 
     if (previous) {
       if (!validateTransition(previous, decrypted)) {
@@ -194,6 +240,14 @@ export async function loadGameState(
   }
 
   const state = previous as GameState;
+
+  // The relay returns the newest snapshot plus the game's own lastSeq. Honest
+  // responses agree with local history; a shorter or mismatched tail means the
+  // relay rolled back or spliced state, so the saved copy stays authoritative.
+  if (state.seq < latestLocalSeq(localHistory) || state.seq !== game.lastSeq) {
+    throw new Error("This game copy is out of sync. Showing your saved copy.");
+  }
+
   return {
     state,
     latestEnvelope: detail.moves[detail.moves.length - 1],
