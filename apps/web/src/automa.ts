@@ -45,7 +45,7 @@ export const AUTOMA_DIFFICULTIES: ReadonlyArray<{
     value: "perfect",
     label: "Perfect",
     description:
-      "Searches the whole game for the best move with no time limit. Early moves can take a very long time.",
+      "Searches the whole game for the best move with no time limit. Early moves can take a very long time; switching difficulty stops the search.",
   },
 ];
 
@@ -102,6 +102,7 @@ interface SearchContext {
   budget: number;
   deadline: number;
   aborted: boolean;
+  ordered: boolean;
 }
 
 function terminalScore(state: GameState, depth: number): number | null {
@@ -241,12 +242,16 @@ function minimax(
     return evaluate(state);
   }
 
-  const moves = legalMoves(state);
-  if (moves.length === 0) {
+  const legal = legalMoves(state);
+  if (legal.length === 0) {
     return evaluate(state);
   }
 
   const maximize = state.turn === AUTOMA_PLAYER;
+  const moves =
+    context.ordered && depth > 1
+      ? orderedMoves(state, legal, maximize)
+      : legal;
   let best = maximize ? Number.NEGATIVE_INFINITY : Number.POSITIVE_INFINITY;
 
   for (const move of moves) {
@@ -321,8 +326,42 @@ function searchComplete(state: GameState): Move {
     budget: Number.POSITIVE_INFINITY,
     deadline: Number.POSITIVE_INFINITY,
     aborted: false,
+    ordered: true,
   };
   return searchRoot(state, remainingPlies(state), context).move;
+}
+
+export interface PerfectRootScore {
+  move: Move;
+  score: number;
+}
+
+/**
+ * Score one root move with a complete search. The parallel search splits the
+ * root moves across workers and combines these exact scores.
+ */
+export function scorePerfectRootMove(
+  state: GameState,
+  move: Move,
+): PerfectRootScore {
+  const next = applyMove(state, move);
+  const context: SearchContext = {
+    nodes: 0,
+    budget: Number.POSITIVE_INFINITY,
+    deadline: Number.POSITIVE_INFINITY,
+    aborted: false,
+    ordered: true,
+  };
+  return {
+    move,
+    score: minimax(
+      next,
+      remainingPlies(next),
+      Number.NEGATIVE_INFINITY,
+      Number.POSITIVE_INFINITY,
+      context,
+    ),
+  };
 }
 
 /** Choose who opens a fresh practice game. */
@@ -415,6 +454,7 @@ export function chooseAutomaMove(
       budget: profile.nodeBudget,
       deadline,
       aborted: false,
+      ordered: false,
     };
     const result = searchRoot(state, depth, context);
 
