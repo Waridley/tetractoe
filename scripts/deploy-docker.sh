@@ -44,12 +44,7 @@ fi
 echo "Relay is healthy at ${BASE_URL}."
 echo
 
-if command -v tailscale >/dev/null 2>&1; then
-  tailscale serve status || true
-  echo
-  echo "If an existing Tailscale Serve/Funnel rule already proxies to 127.0.0.1:${PORT},"
-  echo "the Docker relay is published there without changing the exposure mode."
-  echo "The tailnet URL is the one shown by the Tailscale status output above."
-else
-  echo "tailscale is not installed; expose ${BASE_URL} through your HTTPS reverse proxy."
+echo "Expose ${BASE_URL} through your HTTPS reverse proxy to publish the app."
+if [ -n "${TETRACTOE_PUBLIC_URL:-}" ]; then
+  echo "Public URL: ${TETRACTOE_PUBLIC_URL}"
 fi

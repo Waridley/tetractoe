@@ -33,7 +33,7 @@ The game is asynchronous: players do not need to be online at the same time. Gam
 | Client | React + TypeScript PWA built with Vite |
 | Android | Installable PWA via Android Chrome first; Capacitor/Play Store later |
 | Views | Top-down default; optional 3D view |
-| Hosting | Tailnet for development; public VPS planned for release |
+| Hosting | VPS behind an HTTPS reverse proxy; local development on the developer machine |
 | Identity | Client-held P-256 keypair; no email/password |
 | Invites | Signed invite links; the relay verifies the signed key and expiry on acceptance |
 | Game state | End-to-end encrypted relay; server cannot read state |
@@ -57,7 +57,7 @@ The game is asynchronous: players do not need to be online at the same time. Gam
 
 ### Non-goals (MVP)
 
-- Public matchmaking or non-tailnet players.
+- Public matchmaking across independent deployments.
 - Native APK or Play Store distribution.
 - Chat, spectators, rankings, tournaments.
 - Server-side rule validation.
@@ -498,7 +498,7 @@ Accessibility is a primary requirement, not a polish step.
 - Contact cards announce the display name, plus a short player-ID suffix when names collide.
 - Error and retry states announced in a live region.
 
-## 12. PWA and Tailnet deployment
+## 12. PWA and production deployment
 
 ### PWA
 
@@ -508,15 +508,13 @@ Accessibility is a primary requirement, not a polish step.
 - Async games require network.
 - Request persistent storage and warn about key loss.
 
-### Tailnet MVP
+### Production MVP
 
-- Relay binds to `127.0.0.1:3000` on `x570`.
-- `tailscale serve --bg 3000` exposes HTTPS at the MagicDNS name.
-- Android device installs PWA while Tailscale is active.
-- No NAT traversal, port forwarding, cloud hosting, or DNS setup.
-- MVP is tailnet-only. Non-tailnet players require `tailscale funnel`, which makes the relay public.
-- Tailnet ACLs should still restrict access.
-- Tailscale is transport, not identity; keep keypair signatures.
+- Relay binds to `127.0.0.1:3000` on the VPS behind an HTTPS reverse proxy.
+- The reverse proxy terminates TLS and serves the public hostname.
+- Android device installs the PWA over HTTPS.
+- No native app store packaging is required.
+- Transport is HTTPS, not identity; keep keypair signatures.
 
 ### Later Android packaging
 
@@ -561,12 +559,12 @@ Accessibility is a primary requirement, not a polish step.
 5. **3D view** — lazy-loaded WebGL board, accessible DOM overlay, top-down fallback, reduced motion.
 6. **Encrypted relay** — games, encrypted moves, signatures, hash chain.
 7. **Async sync** — match list, live update hints (SSE), polling fallback, conflict recovery.
-8. **Tailnet deployment** — SQLite, `tailscale serve`, Android PWA test.
+8. **VPS deployment** — SQLite, HTTPS reverse proxy, Android PWA test.
 9. **Accessibility audit** — scaling, contrast, keyboard, screen reader.
 
 ## 15. MVP acceptance criteria
 
-- A tailnet Android phone and a desktop can complete a full asynchronous game.
+- An Android phone and a desktop can complete a full asynchronous game.
 - The server database contains no readable game state.
 - Both clients decrypt, validate, and agree on the result.
 - Keyboard-only and screen-reader playthroughs are possible.
@@ -592,7 +590,7 @@ The MVP described above is implemented:
 
 Known gaps for post-MVP:
 
-- Tailnet Serve activation requires `sudo` on this machine.
+- The reverse proxy and TLS certificate are managed outside the application.
 - Native APK/Play Store packaging is not implemented.
 - Contact names are local, but encrypted per-game display-name profiles exchange the current name between players.
 - True device-linking/QR recovery is not implemented; backup/restore and the copy/paste player code are the recovery and multi-device transfer paths.
@@ -602,7 +600,7 @@ Known gaps for post-MVP:
 ## 17. Risks and open questions
 
 - **Key loss:** decentralized identity has no central recovery. Recovery/device-linking UX must be excellent.
-- **Tailnet-only reach:** outside players require Funnel or public hosting.
+- **Single-host capacity:** one VPS serves all players; plan capacity and backups.
 - **Browser crypto/storage:** XSS and storage eviction are real risks; use CSP, minimal dependencies, and persistent-storage requests.
 - **No server validation:** bugs can propagate; clients must validate and handle sync errors calmly.
 - **Metadata leakage:** the relay still sees participants, sequence, timing, and message sizes.

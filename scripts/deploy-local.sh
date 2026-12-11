@@ -8,11 +8,6 @@ LOG_FILE="${TETRACTOE_RELAY_LOG:-/tmp/tetractoe-relay.log}"
 
 npm run build
 
-if ! command -v tailscale >/dev/null 2>&1; then
-  echo "tailscale is not installed or not on PATH." >&2
-  exit 1
-fi
-
 relay_healthy() {
   curl -fsS "${BASE_URL}/api/health" >/dev/null 2>&1
 }
@@ -76,17 +71,11 @@ if ! curl -fsS -o /dev/null "${BASE_URL}/"; then
   exit 1
 fi
 
-HOST="${TAILSCALE_HOST:-$(tailscale status --json | node -e 'const data = JSON.parse(require("node:fs").readFileSync(0, "utf8")); process.stdout.write(data.Self.DNSName.replace(/\.$/, ""));')}"
-
-SERVE_STATUS="$(tailscale serve status 2>/dev/null || true)"
-if grep -qF "proxy http://127.0.0.1:${PORT}" <<<"${SERVE_STATUS}"; then
-  echo "Tailscale already exposes port ${PORT}; leaving the existing exposure mode unchanged."
-else
-  sudo tailscale funnel --bg "${PORT}"
-fi
-tailscale funnel status
-
 echo
 echo "Local test URL: ${BASE_URL}"
-echo "Tetractoe is available at https://${HOST}"
-echo "Open that URL on the Android phone with Tailscale active, then install the PWA."
+if [ -n "${TETRACTOE_PUBLIC_URL:-}" ]; then
+  echo "Tetractoe is available at ${TETRACTOE_PUBLIC_URL}"
+else
+  echo "Point your HTTPS reverse proxy at http://127.0.0.1:${PORT} to publish the app."
+fi
+echo "Open the public HTTPS URL on Android Chrome, then use \"Install app\" or \"Add to Home screen\"."

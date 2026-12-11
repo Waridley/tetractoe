@@ -8,9 +8,9 @@ services:
     image: tetractoe-relay:latest
     restart: unless-stopped
     ports:
-      # Bind to loopback by default so the relay can sit behind Tailscale
-      # Serve/Funnel or a local reverse proxy. Set TETRACTOE_BIND_ADDRESS=0.0.0.0
-      # only when the relay must be reachable directly from other hosts.
+      # Bind to loopback by default so the relay can sit behind an HTTPS
+      # reverse proxy. Set TETRACTOE_BIND_ADDRESS=0.0.0.0 only when the relay
+      # must be reachable directly from other hosts.
       - "${TETRACTOE_BIND_ADDRESS:-127.0.0.1}:${TETRACTOE_PORT:-3000}:3000"
     environment:
       NODE_ENV: production

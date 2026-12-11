@@ -32,15 +32,14 @@ The repository directory is named `quarto`, but the product name is **Tetractoe*
 - Sanctuary theme by default; system high-contrast preference is honored with a matching light or dark high-contrast theme.
 - PWA manifest and service worker.
 - Opt-in Web Push notifications, including move alerts and on-demand nudges; notifications open the matching game.
-- Tailnet-friendly relay deployment.
+- Native and Docker relay deployment options.
 
 ## Requirements
 
 - Node.js 24 or later.
 - npm.
-- Tailscale for the MVP deployment (already present on this machine).
-- Android Chrome with Tailscale active, if using the Android PWA.
 - Docker Engine with Docker Compose v2.24 or later for the Docker deployment. Node and npm are not required on the Docker host.
+- A VPS or other host with an HTTPS reverse proxy for production.
 
 No Android SDK or JDK is needed for the PWA.
 
@@ -143,53 +142,30 @@ Load it explicitly if desired:
 node --env-file=.env ./node_modules/.bin/tsx apps/server/src/index.ts
 ```
 
-## Production / Tailnet deployment
+## Production deployment
 
-Build the PWA:
+The production deployment runs on a VPS behind an HTTPS reverse proxy. The relay binds to `127.0.0.1:3000` by default and should not be exposed directly.
+
+Build the PWA and start the relay:
 
 ```bash
 npm run build
-```
-
-Start the relay on the local machine:
-
-```bash
 NODE_ENV=production npm start
 ```
 
-The relay listens on `127.0.0.1:3000` by default. Expose it only inside the tailnet:
+A convenience script builds the PWA, restarts the production relay, verifies it is serving the app, and prints the local URL:
 
 ```bash
-sudo tailscale serve --bg 3000
+./scripts/deploy-local.sh
 ```
 
-If `sudo` is not desired, enable operator access once:
+Point the HTTPS reverse proxy at `http://127.0.0.1:3000`. Set `TETRACTOE_PUBLIC_URL` to the public HTTPS URL so the script prints it. For a Docker-based VPS deployment, see [Docker deployment](#docker-deployment).
 
-```bash
-sudo tailscale set --operator=$USER
-```
+On Android, open the public HTTPS URL in Chrome, then use Chrome’s “Install app” or “Add to Home screen” action.
 
-Then `tailscale serve --bg 3000` works without root.
+### HTTPS and public access
 
-The app is then reachable at the MagicDNS name, for example:
-
-```
-https://x570.gecko-anaconda.ts.net
-```
-
-A convenience script builds the PWA, starts the production relay, verifies it is serving the app, and configures Tailscale to expose it:
-
-```bash
-./scripts/deploy-tailnet.sh
-```
-
-The script restarts the relay so it uses the current code. It leaves an existing Tailscale exposure configured for port `3000` in place; otherwise `sudo` may prompt when configuring Funnel.
-
-On Android, install Tailscale, open that URL in Chrome, then use Chrome’s “Install app” or “Add to Home screen” action. No NAT traversal, port forwarding, cloud hosting, or public DNS is involved.
-
-### Public access
-
-For players outside the tailnet, use `tailscale funnel` or a public reverse proxy. That makes the relay public; the E2EE state remains unreadable by the server, but auth and rate limiting still matter.
+Terminate TLS at the reverse proxy and forward requests to the relay over loopback. Keep `COOKIE_SECURE=true`; set it to `false` only for local plain-HTTP testing. Do not expose the relay directly to the public internet without HTTPS, auth, and rate limiting.
 
 ## Docker deployment
 
@@ -222,22 +198,22 @@ If the native relay is already running on port `3000`, stop it before starting t
 
 `docker.env.example` is the container-oriented counterpart to `.env.example`. Copy it to `.env` and adjust the values that matter for the deployment:
 
-- Keep `COOKIE_SECURE=true` behind Tailscale Serve/Funnel or any HTTPS reverse proxy. Set it to `false` only for local plain-HTTP testing.
+- Keep `COOKIE_SECURE=true` behind an HTTPS reverse proxy. Set it to `false` only for local plain-HTTP testing.
 - Retention, invite, capacity, proof-of-work, and push settings work the same as the native relay.
 - If `PAIR_TOKEN_SECRET` or `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` are omitted, the relay generates them and stores them in the SQLite volume. Replacing the volume changes these values, invalidating existing pair tokens and push subscriptions.
 - Compose always sets `HOST=0.0.0.0`, `PORT=3000`, `DB_PATH=/data/tetractoe.db`, and `WEB_DIST=/app/apps/web/dist` inside the container.
 
 To publish the relay on a different host port, set `TETRACTOE_PORT`. To expose it directly to other hosts instead of loopback, set `TETRACTOE_BIND_ADDRESS=0.0.0.0`; do that only when an HTTPS reverse proxy or firewall already fronts it.
 
-### Tailnet exposure
+### Reverse proxy and HTTPS
 
-Docker does not change the Tailscale exposure mode. If an existing Serve or Funnel rule already proxies `https://<host>` to `127.0.0.1:3000`, the Compose default publishes the container at exactly that address and the existing deployment continues to work:
+Docker publishes the relay on `127.0.0.1:3000` by default, so an HTTPS reverse proxy on the same host can forward the public hostname to it. Confirm the relay is healthy before configuring the proxy:
 
 ```bash
-tailscale serve status
+curl -fsS http://127.0.0.1:3000/api/health
 ```
 
-If the rule is not already configured, configure Serve or Funnel for port `3000` as described in the tailnet section above. Do not expose the container directly to the public internet without HTTPS, auth, and rate limiting.
+Configure the reverse proxy for the public hostname and TLS certificate, and keep `COOKIE_SECURE=true`. Do not expose the container directly to the public internet without HTTPS, auth, and rate limiting.
 
 ### Updating and data
 
@@ -260,7 +236,7 @@ docker compose up -d
 - Notification payloads contain only a generic title/body and a game ID; board state and names are never sent. Each device substitutes the opponent display name it has already decrypted and cached locally.
 - Sessions are stored in SQLite so they survive relay restarts.
 - The relay stores its VAPID keys and one pair-token signing secret as configuration, not player data. Rotating the pair-token secret invalidates existing tokens; clients then fall back to retained game history or a fresh invite.
-- Transport is HTTPS via Tailscale Serve in production.
+- Transport is HTTPS through the production reverse proxy.
 - An attacker with the database sees ciphertext and metadata only.
 - A downloaded identity backup file contains the private key, contacts, and any archived games cached only on that device. Treat it as a secret recovery file.
 - A player code contains only the private key, display name, and creation time. It is a bearer secret; anyone with it can play as that identity. It carries no contacts or games, so contacts recover from games the relay still retains.
@@ -272,7 +248,7 @@ docker compose up -d
 
 ## Current limitations
 
-- Tailnet-only multiplayer for the MVP.
+- Single-VPS hosting for the MVP; no horizontal scaling.
 - Notifications are opt-in per device and require Web Push support from the browser. The browser's push service sees the subscription endpoint and generic notification metadata. The match list still polls while the app is open.
 - No native APK or Play Store build.
 - No global matchmaking, chat, spectators, or rankings.

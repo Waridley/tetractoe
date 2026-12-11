@@ -124,7 +124,7 @@ function capitalize(word: string): string {
 
 /**
  * Generated display names are deliberately human-readable: a random adjective
- * and animal noun, in the spirit of Reddit and Tailnet naming schemes. The key
+ * and animal noun, in the spirit of familiar human-readable naming schemes. The key
  * fingerprint remains the unambiguous internal identifier; display names are
  * local labels and are not guaranteed to be unique.
  */

@@ -13,7 +13,7 @@ A change is complete only after:
 3. The production relay is running the current code.
 4. The result is committed.
 5. If a remote is configured, the commit is pushed.
-6. The tailnet deployment is updated and verified.
+6. The VPS deployment is updated and verified.
 7. The final response reports the commands run, test results, commit hash, and production URL.
 
 ## Required commands after every change
@@ -69,11 +69,7 @@ curl -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3000/
 
 The health endpoint should return `{"ok":true}` and the app root should return `200`.
 
-The tailnet URL is:
-
-```text
-https://x570.gecko-anaconda.ts.net
-```
+The production app is served over HTTPS from the VPS. Its public URL is the hostname configured on that host and in the HTTPS reverse proxy.
 
 ## Commit and push
 
@@ -104,39 +100,30 @@ Do not force-push or rewrite history unless explicitly requested.
 
 Preserve unrelated user work. If the working tree contains changes unrelated to the current task, leave them untouched unless the user asks you to include them.
 
-## Publish with Tailscale
+## Deploy to the VPS
 
-After tests, build, commit, and push, verify the relay is running and publish the current build:
-
-```bash
-tailscale serve status
-```
-
-If the intended deployment is tailnet-only Serve, use:
+After tests, build, commit, and push, pull the commit on the VPS and run:
 
 ```bash
-./scripts/deploy-tailnet.sh
+./scripts/deploy-docker.sh
 ```
 
-The script builds the PWA, checks that the relay is healthy, and runs:
+The script builds the image, starts the relay, and waits for the health endpoint and app root to respond. It publishes the relay on `127.0.0.1:3000` by default; the HTTPS reverse proxy on the VPS should forward the public hostname to that address. Set `TETRACTOE_PUBLIC_URL` to the public HTTPS URL to include it in the script output.
+
+Verify the public deployment:
 
 ```bash
-sudo tailscale serve --bg 3000
+curl -fsS https://<public-host>/api/health
+curl -fsS -o /dev/null -w '%{http_code}\n' https://<public-host>/
 ```
 
-If Serve is already configured, do not reconfigure it unnecessarily. Check `tailscale serve status` and preserve the existing exposure mode. Do not switch between tailnet-only Serve and public Funnel unless the user explicitly asks for that change.
-
-The app is reachable through the configured Tailscale HTTPS endpoint:
-
-```text
-https://x570.gecko-anaconda.ts.net
-```
+Keep the reverse proxy TLS configuration and `COOKIE_SECURE=true` intact. Do not expose the relay directly to the public internet without HTTPS.
 
 ## UI copy
 
 Write player-facing copy: the text shown in the interface, such as buttons, headings, hints, and messages. Do not expose implementation details or security mechanisms in the interface. Players care about playing the game, not how it is built or protected.
 
-Avoid terms such as relay, server, encryption, decryption, ciphertext, keys, PWA, Web Crypto, IndexedDB, local storage, cached, sync, signed, and Tailnet. Encryption is an anti-MitM and anti-cheat safeguard, not a selling point players need to understand.
+Avoid terms such as relay, server, encryption, decryption, ciphertext, keys, PWA, Web Crypto, IndexedDB, local storage, cached, sync, and signed. Encryption is an anti-MitM and anti-cheat safeguard, not a selling point players need to understand.
 
 Prefer plain outcomes: "you're offline", "saved games", "invite link", "move notifications", "connecting". Name the browser only when the player must act on a browser setting or permission prompt.
 
