@@ -1535,6 +1535,11 @@ p {
   font-size: 0.9rem;
 }
 
+.automa-warning {
+  padding-left: 0.6rem;
+  border-left: 3px solid var(--muted);
+}
+
 .join-card {
   margin-top: 1.5rem;
   padding: 1rem;

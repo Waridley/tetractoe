@@ -540,6 +540,9 @@ test("practice against the Automa offers difficulty choices and remembers them",
   page.on("pageerror", (error) => errors.push(error.message));
 
   await openPage(page, "/");
+  await page.evaluate(() => {
+    Math.random = () => 0.25;
+  });
   await page.getByRole("button", { name: "Vs. Automa" }).click();
   await expect(page.getByRole("heading", { name: "Practice vs. Automa" })).toBeVisible();
 
@@ -558,6 +561,15 @@ test("practice against the Automa offers difficulty choices and remembers them",
   await expect(
     page.getByText("A sharp opponent that thinks further ahead."),
   ).toBeVisible();
+
+  await difficulty.selectOption("perfect");
+  await expect(difficulty).toHaveValue("perfect");
+  await expect(page.getByText(/with no time limit/)).toBeVisible();
+  await expect(page.getByText(/Early moves can take a very long time/)).toBeVisible();
+
+  await difficulty.selectOption("hard");
+  await expect(difficulty).toHaveValue("hard");
+  await expect(page.getByText(/with no time limit/)).toHaveCount(0);
 
   await page.reload();
   await expect(page.getByRole("heading", { name: "Practice vs. Automa" })).toBeVisible();

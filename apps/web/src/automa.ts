@@ -17,7 +17,7 @@ const WIN_SCORE = 1_000_000;
 const BALANCED_MAX_DEPTH = 3;
 const BALANCED_NODE_BUDGET = 200_000;
 
-export type AutomaDifficulty = "easy" | "balanced" | "hard";
+export type AutomaDifficulty = "easy" | "balanced" | "hard" | "perfect";
 
 export const DEFAULT_AUTOMA_DIFFICULTY: AutomaDifficulty = "balanced";
 
@@ -41,6 +41,12 @@ export const AUTOMA_DIFFICULTIES: ReadonlyArray<{
     label: "Hard",
     description: "A sharp opponent that thinks further ahead.",
   },
+  {
+    value: "perfect",
+    label: "Perfect",
+    description:
+      "Searches the whole game for the best move with no time limit. Early moves can take a very long time.",
+  },
 ];
 
 interface DifficultyProfile {
@@ -48,6 +54,7 @@ interface DifficultyProfile {
   nodeBudget: number;
   timeBudgetMs: number;
   randomMoveChance: number;
+  complete: boolean;
 }
 
 const DIFFICULTY_PROFILES: Record<AutomaDifficulty, DifficultyProfile> = {
@@ -56,23 +63,36 @@ const DIFFICULTY_PROFILES: Record<AutomaDifficulty, DifficultyProfile> = {
     nodeBudget: 25_000,
     timeBudgetMs: 60,
     randomMoveChance: 0.4,
+    complete: false,
   },
   balanced: {
     maxDepth: BALANCED_MAX_DEPTH,
     nodeBudget: BALANCED_NODE_BUDGET,
     timeBudgetMs: 350,
     randomMoveChance: 0,
+    complete: false,
   },
   hard: {
     maxDepth: 4,
     nodeBudget: 600_000,
     timeBudgetMs: 500,
     randomMoveChance: 0,
+    complete: false,
+  },
+  perfect: {
+    maxDepth: 0,
+    nodeBudget: Number.POSITIVE_INFINITY,
+    timeBudgetMs: Number.POSITIVE_INFINITY,
+    randomMoveChance: 0,
+    complete: true,
   },
 };
 
 export function normalizeAutomaDifficulty(value: unknown): AutomaDifficulty {
-  return value === "easy" || value === "balanced" || value === "hard"
+  return value === "easy" ||
+    value === "balanced" ||
+    value === "hard" ||
+    value === "perfect"
     ? value
     : DEFAULT_AUTOMA_DIFFICULTY;
 }
@@ -282,6 +302,29 @@ function searchRoot(state: GameState, depth: number, context: SearchContext): Ro
   return { move: bestMove, score: bestScore };
 }
 
+function remainingPlies(state: GameState): number {
+  const empty = state.board.reduce<number>(
+    (count, piece) => count + (piece === null ? 1 : 0),
+    0,
+  );
+  return empty + (state.currentPiece === null ? 1 : 0);
+}
+
+/**
+ * Search every continuation to the end of the game. This has no depth, node,
+ * or time limit, so it returns an optimal move but can run for a very long
+ * time on an open board.
+ */
+function searchComplete(state: GameState): Move {
+  const context: SearchContext = {
+    nodes: 0,
+    budget: Number.POSITIVE_INFINITY,
+    deadline: Number.POSITIVE_INFINITY,
+    aborted: false,
+  };
+  return searchRoot(state, remainingPlies(state), context).move;
+}
+
 /** Choose who opens a fresh practice game. */
 export function choosePracticeFirstPlayer(
   random: () => number = Math.random,
@@ -338,6 +381,10 @@ export function chooseAutomaMove(
   }
 
   const profile = DIFFICULTY_PROFILES[normalizeAutomaDifficulty(difficulty)];
+  if (profile.complete) {
+    return searchComplete(state);
+  }
+
   if (profile.randomMoveChance > 0 && random() < profile.randomMoveChance) {
     const index = Math.min(
       moves.length - 1,

@@ -8,6 +8,7 @@ import {
   winningAttributeValue,
   winningLineLocation,
   type GameState,
+  type Move,
   type Player,
 } from "@tetractoe/rules";
 import {
@@ -19,6 +20,7 @@ import {
   normalizeAutomaDifficulty,
   type AutomaDifficulty,
 } from "../automa";
+import { choosePerfectMove } from "../automaWorker";
 import { GameView } from "./GameView";
 import type { Theme, ViewMode } from "../types";
 
@@ -121,17 +123,17 @@ export function AutomaGameScreen({
     }
 
     let cancelled = false;
+    const controller = new AbortController();
     setAutomaThinking(true);
 
-    const timer = window.setTimeout(() => {
+    function finish(move: Move) {
+      if (cancelled) {
+        return;
+      }
+
       try {
-        const move = chooseAutomaMove(state, difficulty);
         const placedPiece = state.currentPiece;
         const next = applyMove(state, move);
-
-        if (cancelled) {
-          return;
-        }
 
         setState(next);
         setHint(null);
@@ -155,18 +157,36 @@ export function AutomaGameScreen({
           );
         }
       } catch (error) {
-        if (!cancelled) {
-          setHint(error instanceof Error ? error.message : "The Automa could not move.");
-        }
+        setHint(error instanceof Error ? error.message : "The Automa could not move.");
       } finally {
-        if (!cancelled) {
-          setAutomaThinking(false);
-        }
+        setAutomaThinking(false);
+      }
+    }
+
+    function fail(error: unknown) {
+      if (cancelled) {
+        return;
+      }
+      setHint(error instanceof Error ? error.message : "The Automa could not move.");
+      setAutomaThinking(false);
+    }
+
+    const timer = window.setTimeout(() => {
+      if (difficulty === "perfect") {
+        void choosePerfectMove(state, controller.signal).then(finish).catch(fail);
+        return;
+      }
+
+      try {
+        finish(chooseAutomaMove(state, difficulty));
+      } catch (error) {
+        fail(error);
       }
     }, 120);
 
     return () => {
       cancelled = true;
+      controller.abort();
       window.clearTimeout(timer);
     };
   }, [state, difficulty]);
@@ -280,7 +300,10 @@ export function AutomaGameScreen({
           ))}
         </select>
       </div>
-      <p className="hint" id="automa-difficulty-hint">
+      <p
+        className={`hint${difficulty === "perfect" ? " automa-warning" : ""}`}
+        id="automa-difficulty-hint"
+      >
         {AUTOMA_DIFFICULTIES.find((option) => option.value === difficulty)?.description}
       </p>
 

@@ -116,6 +116,7 @@ describe("Automa difficulty", () => {
     expect(normalizeAutomaDifficulty("easy")).toBe("easy");
     expect(normalizeAutomaDifficulty("balanced")).toBe("balanced");
     expect(normalizeAutomaDifficulty("hard")).toBe("hard");
+    expect(normalizeAutomaDifficulty("perfect")).toBe("perfect");
     expect(normalizeAutomaDifficulty("impossible")).toBe("balanced");
     expect(normalizeAutomaDifficulty(null)).toBe("balanced");
   });
@@ -127,12 +128,26 @@ describe("Automa difficulty", () => {
     board[2] = 6;
     const state = stateWith(board, 7, 1, 3);
 
-    for (const difficulty of ["easy", "balanced", "hard"] as const) {
+    for (const difficulty of ["easy", "balanced", "hard", "perfect"] as const) {
       expect(chooseAutomaMove(state, difficulty, () => 0.99)).toEqual({
         place: 3,
         handoff: null,
       });
     }
+  });
+
+  it("solves a small endgame exactly on perfect", () => {
+    // This full board is a draw. Clearing the last two squares leaves the
+    // Automa one move that draws and one that lets the human win.
+    const board: Array<number | null> = [
+      2, 0, 8, 5, 15, 14, 1, 10, 4, 6, 9, 13, 12, 11, null, null,
+    ];
+    const state = stateWith(board, 7, 1, 33);
+
+    expect(chooseAutomaMove(state, "perfect")).toEqual({
+      place: 14,
+      handoff: 3,
+    });
   });
 
   it("keeps a legal move for every difficulty", () => {
