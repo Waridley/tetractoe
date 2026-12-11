@@ -54,7 +54,7 @@ export const AUTOMA_DIFFICULTIES: ReadonlyArray<{
   },
   {
     value: "perfect",
-    label: "Perfect",
+    label: "⚠️Perfect",
     description:
       "Plays a random opening, then searches the whole game for the best move with no time limit. Early moves can take a very long time; switching difficulty stops the search.",
   },
