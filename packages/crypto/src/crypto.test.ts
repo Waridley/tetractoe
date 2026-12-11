@@ -315,6 +315,22 @@ describe("hybrid ML-KEM game keys", () => {
     );
   });
 
+  it("adds a KEM key to an existing v2 record when support appears", async () => {
+    if (!(await mlKemSupported())) {
+      return;
+    }
+    const identity = await createIdentity();
+    const withoutKem = {
+      ...identity,
+      kem: undefined,
+      kemSuites: ["ecdh256-v1" as const],
+    };
+    const upgraded = await upgradeIdentity(withoutKem);
+    expect(upgraded.kem).toBeDefined();
+    expect(upgraded.kemSuites?.[0]).toBe("mlkem768-ecdh256-v1");
+    expect(upgraded.publicKeyId).toBe(identity.publicKeyId);
+  });
+
   it("keeps the signing public key stable when upgrading an identity", async () => {
     const identity = await createIdentity();
     const legacy = {

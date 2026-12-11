@@ -162,19 +162,23 @@ export async function createIdentity(): Promise<Identity> {
  * contacts, sessions, pair tokens, and old games keep working.
  */
 export async function upgradeIdentity<T extends Identity>(identity: T): Promise<T> {
-  if (
+  const hasKem = Boolean(
+    identity.kem &&
+      isKemPublicKey(identity.kem.publicKey) &&
+      isKemPrivateKey(identity.kem.privateKey),
+  );
+  const upgradedRecord =
     identity.v === 2 &&
     isSigSuite(identity.sigSuite) &&
     Array.isArray(identity.kemSuites) &&
-    identity.kemSuites.length > 0
-  ) {
+    identity.kemSuites.length > 0;
+  // An identity first seen in a browser without ML-KEM keeps its v2 record;
+  // retry the keypair on later boots so a browser update upgrades it in place.
+  if (upgradedRecord && (hasKem || !(await mlKemSupported()))) {
     return identity;
   }
 
-  const kem =
-    identity.kem && isKemPublicKey(identity.kem.publicKey)
-      ? identity.kem
-      : await createKemKeyPair();
+  const kem = hasKem ? identity.kem : await createKemKeyPair();
   return {
     ...identity,
     v: 2,
