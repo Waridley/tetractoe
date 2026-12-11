@@ -87,8 +87,21 @@ const SSE_STATS_INTERVAL_MS = 1000 * 60;
 
 // Nudges are on-demand only. The relay keeps no reminder schedule or
 // preference, just a small in-memory set to prevent duplicate nudges for the
-// same turn while the process is running.
-const nudgedTurns = new Set<string>();
+// same turn while the process is running. The map is FIFO-capped so a long
+// uptime cannot grow it without bound.
+const NUDGED_TURNS_CAP = 10_000;
+const nudgedTurns = new Map<string, true>();
+
+function rememberNudgedTurn(key: string): void {
+  nudgedTurns.set(key, true);
+  while (nudgedTurns.size > NUDGED_TURNS_CAP) {
+    const oldest = nudgedTurns.keys().next().value;
+    if (oldest === undefined) {
+      break;
+    }
+    nudgedTurns.delete(oldest);
+  }
+}
 
 function envDuration(name: string, fallback: number): number {
   const configured = Number(process.env[name]);
@@ -477,7 +490,8 @@ purgeOneSidedGames();
 purgeExpiredRestrictions();
 pruneMoveHistory();
 
-const cleanupTimer = setInterval(() => {
+/** Cheap in-memory pruning, safe to run often. */
+function sweepInMemoryCaches(): void {
   const now = Date.now();
   for (const [nonce, record] of nonces) {
     if (record.expires < now) {
@@ -496,6 +510,15 @@ const cleanupTimer = setInterval(() => {
   }
   powChallenges.cleanup(now);
   db.prepare("DELETE FROM sessions WHERE expires <= ?").run(now);
+}
+
+// Expiring nonces, rate buckets, and sessions are cheap to prune and bound the
+// process's memory between the heavier hourly database purges.
+const sweepTimer = setInterval(sweepInMemoryCaches, 60 * 1000);
+sweepTimer.unref();
+
+const cleanupTimer = setInterval(() => {
+  sweepInMemoryCaches();
   purgeClosedGames();
   purgeOneSidedGames();
   purgeExpiredRestrictions();
@@ -1391,7 +1414,7 @@ app.post("/api/games/:id/nudge", async (request, reply) => {
   if (nudgedTurns.has(nudgeKey)) {
     return reply.code(409).send({ error: "You already sent a nudge for this move." });
   }
-  nudgedTurns.add(nudgeKey);
+  rememberNudgedTurn(nudgeKey);
 
   void notifyOtherParticipant(
     game,
@@ -1993,5 +2016,22 @@ if (existsSync(webDist)) {
 
 const port = Number(process.env.PORT ?? 3000);
 const host = process.env.HOST ?? "127.0.0.1";
+
+// A bare `npm start` on a public interface would serve plain HTTP without CSP,
+// HSTS, or secure cookies. Refuse unless the operator explicitly opts in.
+const loopbackHosts = new Set(["127.0.0.1", "::1", "localhost"]);
+if (!loopbackHosts.has(host) && process.env.NODE_ENV !== "production") {
+  if (process.env.ALLOW_INSECURE_BIND !== "true") {
+    throw new Error(
+      `Refusing to bind ${host} outside production: CSP, HSTS, and secure cookies are off. ` +
+        "Set NODE_ENV=production, bind 127.0.0.1, or set ALLOW_INSECURE_BIND=true to override.",
+    );
+  }
+  app.log.warn(
+    { host },
+    "Binding a non-loopback address without NODE_ENV=production; CSP, HSTS, and secure cookies are off.",
+  );
+}
+
 await app.listen({ port, host });
 app.log.info(`Tetractoe relay listening on http://${host}:${port}`);

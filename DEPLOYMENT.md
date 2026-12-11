@@ -35,7 +35,9 @@ npm install
 - `MAX_INVITE_TTL_MS` — longest invite link lifetime the relay accepts; default 90 days
 - `POW_HEX_NEW_PAIR_COLD` / `POW_HEX_NEW_PAIR_ESTABLISHED` / `POW_HEX_STALE_PAIR` — leading-zero difficulty for new-game creation; defaults `5`, `3`, `3`
 - `POW_CHALLENGE_TTL` — how long a proof-of-work challenge stays valid; default 5 minutes
-- `MAX_PENDING_ONE_SIDED` / `MAX_OPEN_GAMES` — global open-game caps; defaults `10,000` and `50,000`
+- `MAX_PENDING_ONE_SIDED` / `MAX_OPEN_GAMES` — global open-game caps; defaults `10,000` and `50,000`. At `MAX_OPEN_GAMES`, new-pair invitations are refused while retained pairs and rematches keep working
+- `MAX_OPEN_GAMES_HARD` — every new game row is refused at this many open games, bounding the retained-pair carve-out; default is twice `MAX_OPEN_GAMES`
+- `ALLOW_INSECURE_BIND` — the relay refuses a non-loopback `HOST` unless `NODE_ENV=production`; set `true` only for a deliberately plain-HTTP local setup
 - `MAX_SSE_CONNECTIONS` — maximum simultaneous live-update streams; default `2,000`. New streams beyond the cap receive `503` with `Retry-After: 60` and clients poll more slowly
 - `DB_MAX_PAGES` — hard SQLite page ceiling; default `100,000` pages (about 400 MB)
 - `NODE_ENV` — set to `production` for CSP and secure cookies
@@ -142,3 +144,12 @@ docker compose up -d
 ```
 
 `docker compose down` stops the services but preserves the named volumes. `docker compose down -v` deletes the database, generated relay secrets, and Caddy certificates, so use it only when discarding all data. Back up the volume contents rather than copying a live SQLite file while the relay is writing to it.
+
+### Backups
+
+Snapshots in `apps/server/data/backups/` are **secret-bearing**: they contain the SQLite database, including sessions, the VAPID private key, pair-token secret, and every stored ciphertext envelope. Treat them like the live database:
+
+- Keep backups outside a shared or synced folder, and never commit them (the data directory is already ignored by git and Docker).
+- Delete verification copies after restoring, and restrict file permissions to the relay user.
+- A backup cannot decrypt game content, but it can impersonate the relay toward players (send pushes, serve stored state). If a snapshot leaks, rotate `PAIR_TOKEN_SECRET` and the VAPID keys.
+
