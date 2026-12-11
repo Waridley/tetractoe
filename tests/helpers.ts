@@ -184,7 +184,12 @@ export async function installNotificationStubs(context: BrowserContext) {
       endpoint: "https://push.example.test/subscription",
       toJSON: () => ({
         endpoint: "https://push.example.test/subscription",
-        keys: { p256dh: "test-p256dh", auth: "test-auth" },
+        // Valid base64url lengths: 65-byte P-256 point, 16-byte auth secret.
+        keys: {
+          p256dh:
+            "BAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-P0A",
+          auth: "__79_Pv6-fj39vX08_Lx8A",
+        },
       }),
       unsubscribe: async () => true,
     };

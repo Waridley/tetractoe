@@ -121,3 +121,31 @@ function decision(
 ): AdmissionDecision {
   return { tier, allowed, requiresInvite, chargeInvite, requiresPow, difficulty };
 }
+
+/**
+ * Applies the phase-2 alert policy to a classified creation. At level 2 the
+ * retained-pair tier has to pay moderate work and stale tokens use the cold
+ * difficulty. Pass `retainedPair: true` only when the retained-pair branch was
+ * actually chosen (no pair token was presented). Lower levels change nothing.
+ */
+export function applyAlertPolicy(
+  decision: AdmissionDecision,
+  facts: { retainedPair: boolean },
+  difficulties: DifficultyConfig,
+  level: number,
+): AdmissionDecision {
+  if (level < 2) {
+    return decision;
+  }
+  if (facts.retainedPair && decision.tier === "trusted-fresh") {
+    return {
+      ...decision,
+      requiresPow: true,
+      difficulty: Math.max(decision.difficulty, 3),
+    };
+  }
+  if (decision.tier === "trusted-stale") {
+    return { ...decision, difficulty: difficulties.cold };
+  }
+  return decision;
+}

@@ -2,7 +2,9 @@ import Fastify, { type FastifyRequest } from "fastify";
 import cookie from "@fastify/cookie";
 import staticPlugin from "@fastify/static";
 import { existsSync } from "node:fs";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
+import { isIP } from "node:net";
+import { lookup } from "node:dns/promises";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { generateVAPIDKeys, sendNotification, setVapidDetails, WebPushError } from "web-push";
@@ -15,7 +17,9 @@ import {
   verifyEnvelope,
   verifyText,
 } from "@tetractoe/crypto";
-import { classifyCreation, shouldRejectCreation } from "./admission.js";
+import { applyAlertPolicy, classifyCreation, shouldRejectCreation } from "./admission.js";
+import { AlertController } from "./alert.js";
+import { base64UrlByteLength, excessToEvict, isPrivateAddress } from "./net.js";
 import {
   EventHub,
   formatHeartbeat,
@@ -144,6 +148,14 @@ const MAX_SSE_CONNECTIONS = envInteger(
   DEFAULT_MAX_CONNECTIONS,
   1,
 );
+// Per-identity storage caps. Multiple devices keep working; unbounded row
+// creation from one identity does not.
+const SESSIONS_PER_PUBKEY = envInteger("SESSIONS_PER_PUBKEY", 5, 1);
+const PUSH_SUBSCRIPTIONS_PER_PUBKEY = envInteger(
+  "PUSH_SUBSCRIPTIONS_PER_PUBKEY",
+  10,
+  1,
+);
 // The web client starts its own retry backoff at 60 seconds. A matching header
 // keeps other clients and proxies aligned without exposing a second knob.
 const SSE_RETRY_AFTER_SECONDS = 60;
@@ -233,6 +245,58 @@ const nonces = new Map<string, { pubkey: string; expires: number }>();
 const rateBuckets = new Map<string, { count: number; reset: number }>();
 const pubkeyRateBuckets = new Map<string, { count: number; reset: number }>();
 const powChallenges = createChallengeStore(POW_CHALLENGE_TTL);
+
+// Adaptive alert level. The override file lives beside the database by default;
+// the relay polls it on the 60-second sweep tick.
+const ALERT_LEVEL_FILE =
+  process.env.ALERT_LEVEL_FILE?.trim() ||
+  resolve(dirname(resolve(process.env.DB_PATH ?? "data/tetractoe.db")), "alert-level");
+const alert = new AlertController({
+  thresholds: {
+    maxOpenGames: MAX_OPEN_GAMES,
+    maxOpenGamesHard: MAX_OPEN_GAMES_HARD,
+    maxPendingOneSided: MAX_PENDING_ONE_SIDED,
+    maxSseConnections: MAX_SSE_CONNECTIONS,
+    sessionGrowthPerMinute: envInteger("ALERT_SESSION_GROWTH_PER_MINUTE", 2000, 1),
+    sessionGrowthTicks: envInteger("ALERT_SESSION_GROWTH_TICKS", 5, 1),
+    distinctAuthPubkeysPerIp: envInteger("ALERT_AUTH_PUBKEYS_PER_IP", 50, 1),
+    downgradeTicks: envInteger("ALERT_DOWNGRADE_TICKS", 10, 1),
+  },
+  filePath: ALERT_LEVEL_FILE,
+  log: app.log,
+});
+
+// One address authenticating many distinct identities is the Sybil signature.
+// The map is cleared on every sweep tick so it cannot grow across ticks.
+const authIdentitiesByIp = new Map<string, Set<string>>();
+const AUTH_IDENTITY_SET_CAP = 10_000;
+
+function noteAuthIdentity(ip: string, pubkey: string): void {
+  let identities = authIdentitiesByIp.get(ip);
+  if (!identities) {
+    identities = new Set();
+    authIdentitiesByIp.set(ip, identities);
+  }
+  if (identities.size < AUTH_IDENTITY_SET_CAP) {
+    identities.add(pubkey);
+  }
+}
+
+function takeAuthIdentityPressure(): number {
+  let maximum = 0;
+  for (const identities of authIdentitiesByIp.values()) {
+    maximum = Math.max(maximum, identities.size);
+  }
+  authIdentitiesByIp.clear();
+  return maximum;
+}
+
+function sessionCount(): number {
+  const row = db.prepare("SELECT COUNT(*) AS count FROM sessions").get() as unknown as {
+    count: number;
+  };
+  return row.count;
+}
 
 // IP buckets are a backstop for unauthenticated endpoints only. Authenticated
 // actions are limited per identity so VPN users are not penalized for sharing
@@ -455,6 +519,10 @@ async function verifyInviteProof(
 }
 
 function capacityReachedFor(decision: { chargeInvite: boolean; requiresPow: boolean }): boolean {
+  // Alert levels 4-5 shed creations even when the static caps are not full.
+  if (alert.creationBlocked(decision)) {
+    return true;
+  }
   return shouldRejectCreation(
     decision,
     { openGames: openGameCount(), pendingOneSided: pendingOneSidedCount() },
@@ -464,6 +532,33 @@ function capacityReachedFor(decision: { chargeInvite: boolean; requiresPow: bool
       pendingOneSided: MAX_PENDING_ONE_SIDED,
     },
   );
+}
+
+/** Creation difficulties with the current alert level's extra work applied. */
+function creationPowDifficulties() {
+  return {
+    cold: POW_DIFFICULTIES.cold + alert.difficultyOffset("cold"),
+    established: POW_DIFFICULTIES.established + alert.difficultyOffset("established"),
+    stale: POW_DIFFICULTIES.stale + alert.difficultyOffset("stale"),
+  };
+}
+
+const AUTH_POW_DIFFICULTY = 3;
+
+/** Mints a 428 challenge reply for an endpoint that needs preparation work. */
+function powChallengeReply(
+  reply: { code: (status: number) => { send: (body: unknown) => void } },
+  actor: string,
+  difficulty: number,
+  message: string,
+) {
+  const challenge = powChallenges.mint(actor, actor, difficulty);
+  return reply.code(428).send({
+    error: message,
+    challenge: challenge.challenge,
+    difficulty: challenge.difficulty,
+    expiresAt: challenge.expiresAt,
+  });
 }
 
 /** Thrown when a creation would push the relay past its open-game capacity. */
@@ -513,8 +608,23 @@ function sweepInMemoryCaches(): void {
 }
 
 // Expiring nonces, rate buckets, and sessions are cheap to prune and bound the
-// process's memory between the heavier hourly database purges.
-const sweepTimer = setInterval(sweepInMemoryCaches, 60 * 1000);
+// process's memory between the heavier hourly database purges. The same tick
+// samples pressure signals and polls the manual alert-level file.
+function sampleAlert(): void {
+  alert.tick({
+    openGames: openGameCount(),
+    pendingOneSided: pendingOneSidedCount(),
+    sseConnections: eventHub.total(),
+    sessionCount: sessionCount(),
+    maxDistinctAuthPubkeysPerIp: takeAuthIdentityPressure(),
+  });
+}
+
+sampleAlert();
+const sweepTimer = setInterval(() => {
+  sweepInMemoryCaches();
+  sampleAlert();
+}, 60 * 1000);
 sweepTimer.unref();
 
 const cleanupTimer = setInterval(() => {
@@ -702,6 +812,11 @@ const profileSchema = z.object({
   signature: z.string().min(1).max(500),
 });
 
+const powProofSchema = z.object({
+  challenge: z.string().min(1).max(200),
+  nonce: z.string().min(1).max(100),
+});
+
 const pushEndpointSchema = z
   .url()
   .max(1000)
@@ -713,7 +828,44 @@ const pushSubscriptionSchema = z.object({
     p256dh: z.string().min(1).max(500),
     auth: z.string().min(1).max(500),
   }),
+  pow: powProofSchema.optional(),
 });
+
+function validPushKeys(keys: { p256dh: string; auth: string }): boolean {
+  return base64UrlByteLength(keys.p256dh) === 65 && base64UrlByteLength(keys.auth) === 16;
+}
+
+/**
+ * Rejects push endpoints that point at the relay's own network. Hostnames are
+ * resolved here; an unresolvable name is allowed because web-push fails closed
+ * at send time. The DNS-rebinding residual is documented in DEPLOYMENT.md.
+ */
+async function pushEndpointProblem(endpoint: string): Promise<string | null> {
+  let hostname: string;
+  try {
+    hostname = new URL(endpoint).hostname;
+  } catch {
+    return "invalid push endpoint";
+  }
+  const bare = hostname.startsWith("[") && hostname.endsWith("]")
+    ? hostname.slice(1, -1)
+    : hostname;
+  if (isPrivateAddress(bare)) {
+    return "push endpoint is not allowed";
+  }
+  if (isIP(bare) !== 0) {
+    return null;
+  }
+  try {
+    const addresses = await lookup(bare, { all: true });
+    if (addresses.some(({ address }) => isPrivateAddress(address))) {
+      return "push endpoint is not allowed";
+    }
+  } catch {
+    // Unresolvable right now; a later send fails closed.
+  }
+  return null;
+}
 
 app.addHook("onSend", async (request, reply, payload) => {
   reply.header("X-Content-Type-Options", "nosniff");
@@ -760,12 +912,41 @@ app.setErrorHandler((error, _request, reply) => {
 app.get("/api/health", async () => ({ ok: true }));
 
 app.post("/api/auth/challenge", async (request, reply) => {
-  if (!rateLimit(request, "auth", 120)) {
+  if (!rateLimit(request, "auth", alert.authRateLimit())) {
     return reply.code(429).send({ error: "too many auth attempts" });
   }
-  const body = z.object({ pubkey: z.string().min(1).max(500) }).parse(request.body);
+  const body = z
+    .object({
+      pubkey: z.string().min(1).max(500),
+      pow: powProofSchema.optional(),
+    })
+    .parse(request.body);
   if (!parsePubkey(body.pubkey)) {
     return reply.code(400).send({ error: "invalid public key" });
+  }
+
+  noteAuthIdentity(request.ip, body.pubkey);
+
+  // At level 3+, minting a session costs work. The client solves the challenge
+  // and retries transparently.
+  if (alert.authPowRequired()) {
+    const verified =
+      body.pow &&
+      powChallenges.consume(
+        body.pow.challenge,
+        body.pubkey,
+        body.pubkey,
+        AUTH_POW_DIFFICULTY,
+        body.pow.nonce,
+      );
+    if (!verified) {
+      return powChallengeReply(
+        reply,
+        body.pubkey,
+        AUTH_POW_DIFFICULTY,
+        "Connecting takes a moment. Retrying automatically.",
+      );
+    }
   }
 
   const nonce = randomBase64(32);
@@ -774,7 +955,7 @@ app.post("/api/auth/challenge", async (request, reply) => {
 });
 
 app.post("/api/auth/session", async (request, reply) => {
-  if (!rateLimit(request, "session", 120)) {
+  if (!rateLimit(request, "session", alert.authRateLimit())) {
     return reply.code(429).send({ error: "too many auth attempts" });
   }
   const body = z
@@ -784,6 +965,8 @@ app.post("/api/auth/session", async (request, reply) => {
       signature: z.string().min(1).max(500),
     })
     .parse(request.body);
+
+  noteAuthIdentity(request.ip, body.pubkey);
 
   const record = nonces.get(body.nonce);
   if (!record || record.pubkey !== body.pubkey || record.expires < Date.now()) {
@@ -796,6 +979,20 @@ app.post("/api/auth/session", async (request, reply) => {
   }
 
   nonces.delete(body.nonce);
+
+  // Cap sessions per identity, evicting the soonest to expire. Multiple devices
+  // keep working; the table can no longer grow without bound per identity.
+  const current = db
+    .prepare("SELECT COUNT(*) AS count FROM sessions WHERE pubkey = ?")
+    .get(body.pubkey) as unknown as { count: number };
+  const excess = excessToEvict(current.count, SESSIONS_PER_PUBKEY);
+  if (excess > 0) {
+    db.prepare(
+      `DELETE FROM sessions WHERE token IN (
+         SELECT token FROM sessions WHERE pubkey = ? ORDER BY expires ASC LIMIT ?
+       )`,
+    ).run(body.pubkey, excess);
+  }
 
   const token = randomBase64(32);
   db.prepare("INSERT INTO sessions (token, pubkey, expires) VALUES (?, ?, ?)").run(
@@ -901,7 +1098,60 @@ app.post("/api/push/subscriptions", async (request, reply) => {
   }
 
   const subscription = pushSubscriptionSchema.parse(request.body);
+
+  // Level 3+ requires work before registering a subscription, which also caps
+  // the outbound-request fan-out an identity can create.
+  if (alert.authPowRequired()) {
+    const verified =
+      subscription.pow &&
+      powChallenges.consume(
+        subscription.pow.challenge,
+        pubkey,
+        pubkey,
+        AUTH_POW_DIFFICULTY,
+        subscription.pow.nonce,
+      );
+    if (!verified) {
+      return powChallengeReply(
+        reply,
+        pubkey,
+        AUTH_POW_DIFFICULTY,
+        "Connecting takes a moment. Retrying automatically.",
+      );
+    }
+  }
+
+  if (!validPushKeys(subscription.keys)) {
+    return reply.code(400).send({ error: "invalid push subscription" });
+  }
+  const endpointProblem = await pushEndpointProblem(subscription.endpoint);
+  if (endpointProblem) {
+    return reply.code(400).send({ error: endpointProblem });
+  }
+
   const now = new Date().toISOString();
+
+  // The endpoint is the primary key, so updating an existing subscription adds
+  // no row. Otherwise evict the least recently updated subscription.
+  const existing = db
+    .prepare("SELECT 1 FROM push_subscriptions WHERE endpoint = ? AND pubkey = ?")
+    .get(subscription.endpoint, pubkey);
+  const countRow = db
+    .prepare("SELECT COUNT(*) AS count FROM push_subscriptions WHERE pubkey = ?")
+    .get(pubkey) as unknown as { count: number };
+  const excess = excessToEvict(
+    countRow.count,
+    PUSH_SUBSCRIPTIONS_PER_PUBKEY,
+    existing ? 0 : 1,
+  );
+  if (excess > 0) {
+    db.prepare(
+      `DELETE FROM push_subscriptions WHERE endpoint IN (
+         SELECT endpoint FROM push_subscriptions WHERE pubkey = ?
+         ORDER BY updated_at ASC LIMIT ?
+       )`,
+    ).run(pubkey, excess);
+  }
 
   db.prepare(
     `INSERT INTO push_subscriptions (endpoint, pubkey, p256dh, auth, created_at, updated_at)
@@ -1041,11 +1291,6 @@ const inviteProofSchema = z.object({
   sig: z.string().min(1).max(500),
 });
 
-const powProofSchema = z.object({
-  challenge: z.string().min(1).max(200),
-  nonce: z.string().min(1).max(100),
-});
-
 const createGameSchema = z.object({
   peerPubkey: z.string().min(1).max(500),
   firstPlayer: z.string().min(1).max(500).optional(),
@@ -1099,18 +1344,26 @@ app.post("/api/games", async (request, reply) => {
   );
   const inviteValid = await verifyInviteProof(body.invite, body.peerPubkey);
 
-  const decision = classifyCreation(
-    {
-      blocked: false,
-      openGameExists: false,
-      pairTokenFresh: pairToken.valid && pairToken.fresh,
-      pairTokenStale: pairToken.valid && !pairToken.fresh,
-      retainedPair: retainedPair(playerA, playerB),
-      inviteValid,
-      actorEstablished: establishedPlayer(pubkey),
-      peerEstablished: establishedPlayer(body.peerPubkey),
-    },
-    POW_DIFFICULTIES,
+  const retained = retainedPair(playerA, playerB);
+  const retainedChoice = retained && !pairToken.valid;
+  const difficulties = creationPowDifficulties();
+  const decision = applyAlertPolicy(
+    classifyCreation(
+      {
+        blocked: false,
+        openGameExists: false,
+        pairTokenFresh: pairToken.valid && pairToken.fresh,
+        pairTokenStale: pairToken.valid && !pairToken.fresh,
+        retainedPair: retained,
+        inviteValid,
+        actorEstablished: establishedPlayer(pubkey),
+        peerEstablished: establishedPlayer(body.peerPubkey),
+      },
+      difficulties,
+    ),
+    { retainedPair: retainedChoice },
+    difficulties,
+    alert.level(),
   );
 
   if (!decision.allowed) {
@@ -1217,18 +1470,26 @@ app.post("/api/pow/challenge", async (request, reply) => {
     body.peerPubkey,
   );
   const inviteValid = await verifyInviteProof(body.invite, body.peerPubkey);
-  const decision = classifyCreation(
-    {
-      blocked: false,
-      openGameExists: Boolean(openGame),
-      pairTokenFresh: pairToken.valid && pairToken.fresh,
-      pairTokenStale: pairToken.valid && !pairToken.fresh,
-      retainedPair: retainedPair(pubkey, body.peerPubkey),
-      inviteValid,
-      actorEstablished: establishedPlayer(pubkey),
-      peerEstablished: establishedPlayer(body.peerPubkey),
-    },
-    POW_DIFFICULTIES,
+  const retained = retainedPair(pubkey, body.peerPubkey);
+  const retainedChoice = retained && !pairToken.valid;
+  const difficulties = creationPowDifficulties();
+  const decision = applyAlertPolicy(
+    classifyCreation(
+      {
+        blocked: false,
+        openGameExists: Boolean(openGame),
+        pairTokenFresh: pairToken.valid && pairToken.fresh,
+        pairTokenStale: pairToken.valid && !pairToken.fresh,
+        retainedPair: retained,
+        inviteValid,
+        actorEstablished: establishedPlayer(pubkey),
+        peerEstablished: establishedPlayer(body.peerPubkey),
+      },
+      difficulties,
+    ),
+    { retainedPair: retainedChoice },
+    difficulties,
+    alert.level(),
   );
 
   if (!decision.allowed) {

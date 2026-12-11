@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classifyCreation, shouldRejectCreation } from "./admission";
+import { applyAlertPolicy, classifyCreation, shouldRejectCreation } from "./admission";
 
 const DIFFICULTIES = { cold: 5, established: 3, stale: 3 };
 
@@ -131,5 +131,53 @@ describe("creation capacity", () => {
     expect(shouldRejectCreation(CHARGED, pendingFull, LIMITS)).toBe(true);
     expect(shouldRejectCreation(STALE_TOKEN, pendingFull, LIMITS)).toBe(true);
     expect(shouldRejectCreation(TRUSTED, pendingFull, LIMITS)).toBe(false);
+  });
+});
+
+describe("alert policy adjustments", () => {
+  const DIFFICULTIES = { cold: 8, established: 5, stale: 3 };
+
+  it("leaves decisions untouched below level two", () => {
+    const decision = classifyCreation({ ...BASE, retainedPair: true }, DIFFICULTIES);
+    expect(applyAlertPolicy(decision, { retainedPair: true }, DIFFICULTIES, 1)).toBe(
+      decision,
+    );
+  });
+
+  it("charges moderate work for a retained pair at level two", () => {
+    const decision = classifyCreation({ ...BASE, retainedPair: true }, DIFFICULTIES);
+    const adjusted = applyAlertPolicy(
+      decision,
+      { retainedPair: true },
+      DIFFICULTIES,
+      2,
+    );
+    expect(adjusted.tier).toBe("trusted-fresh");
+    expect(adjusted.requiresPow).toBe(true);
+    expect(adjusted.difficulty).toBe(3);
+  });
+
+  it("uses the cold difficulty for a stale token at level two", () => {
+    const decision = classifyCreation({ ...BASE, pairTokenStale: true }, DIFFICULTIES);
+    const adjusted = applyAlertPolicy(decision, { retainedPair: false }, DIFFICULTIES, 2);
+    expect(adjusted.tier).toBe("trusted-stale");
+    expect(adjusted.difficulty).toBe(DIFFICULTIES.cold);
+  });
+
+  it("does not charge work for a fresh or stale pair token", () => {
+    const fresh = classifyCreation({ ...BASE, pairTokenFresh: true }, DIFFICULTIES);
+    expect(
+      applyAlertPolicy(fresh, { retainedPair: false }, DIFFICULTIES, 2).requiresPow,
+    ).toBe(false);
+
+    const stale = classifyCreation({ ...BASE, pairTokenStale: true }, DIFFICULTIES);
+    const adjustedStale = applyAlertPolicy(
+      stale,
+      { retainedPair: false },
+      DIFFICULTIES,
+      2,
+    );
+    expect(adjustedStale.requiresPow).toBe(true);
+    expect(adjustedStale.difficulty).toBe(DIFFICULTIES.cold);
   });
 });

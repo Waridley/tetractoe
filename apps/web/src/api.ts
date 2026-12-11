@@ -139,6 +139,42 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return body as T;
 }
 
+/**
+ * Sends a POST body that may need a one-time proof of work. The relay answers
+ * 428 with the challenge parameters; solve them in a worker and retry once.
+ */
+async function requestWithPow<T>(
+  path: string,
+  buildBody: (pow?: { challenge: string; nonce: string }) => Record<string, unknown>,
+  options: { signal?: AbortSignal } = {},
+): Promise<T> {
+  const send = (pow?: { challenge: string; nonce: string }) =>
+    request<T>(path, {
+      method: "POST",
+      body: JSON.stringify(buildBody(pow)),
+      signal: options.signal,
+    });
+
+  try {
+    return await send();
+  } catch (caught) {
+    if (caught instanceof ApiError && caught.status === 428) {
+      const body = caught.body as { challenge?: unknown; difficulty?: unknown } | null;
+      if (
+        body &&
+        typeof body.challenge === "string" &&
+        typeof body.difficulty === "number"
+      ) {
+        const nonce = await solvePow(body.challenge, body.difficulty, {
+          signal: options.signal,
+        });
+        return send({ challenge: body.challenge, nonce });
+      }
+    }
+    throw caught;
+  }
+}
+
 export async function ensureSession(identity: {
   publicKeyId: string;
   privateJwk: JsonWebKey;
@@ -148,10 +184,10 @@ export async function ensureSession(identity: {
     return { pubkey: me.pubkey };
   }
 
-  const challenge = await request<{ nonce: string }>("/api/auth/challenge", {
-    method: "POST",
-    body: JSON.stringify({ pubkey: identity.publicKeyId }),
-  });
+  const challenge = await requestWithPow<{ nonce: string }>("/api/auth/challenge", (pow) => ({
+    pubkey: identity.publicKeyId,
+    ...(pow ? { pow } : {}),
+  }));
 
   const signature = await signText(identity.privateJwk, challenge.nonce);
 
@@ -201,37 +237,12 @@ export async function createGame(
     payload.invite = options.inviteProof;
   }
 
-  try {
-    const data = await request<{ game: GameMeta }>("/api/games", {
-      method: "POST",
-      body: JSON.stringify(payload),
-      signal: options.signal,
-    });
-    return data.game;
-  } catch (caught) {
-    // The relay answers 428 when the game needs preparation, and hands back the
-    // challenge parameters. Solve them in a worker and retry once.
-    if (caught instanceof ApiError && caught.status === 428) {
-      const body = caught.body as { challenge?: unknown; difficulty?: unknown } | null;
-      if (
-        body &&
-        typeof body.challenge === "string" &&
-        typeof body.difficulty === "number"
-      ) {
-        const nonce = await solvePow(body.challenge, body.difficulty, {
-          signal: options.signal,
-        });
-        payload.pow = { challenge: body.challenge, nonce };
-        const data = await request<{ game: GameMeta }>("/api/games", {
-          method: "POST",
-          body: JSON.stringify(payload),
-          signal: options.signal,
-        });
-        return data.game;
-      }
-    }
-    throw caught;
-  }
+  const data = await requestWithPow<{ game: GameMeta }>(
+    "/api/games",
+    (pow) => ({ ...payload, ...(pow ? { pow } : {}) }),
+    { signal: options.signal },
+  );
+  return data.game;
 }
 
 export async function getGameOffers(gameId: string): Promise<GameOffers> {
@@ -357,10 +368,10 @@ export async function getPushConfig(): Promise<PushConfig> {
 }
 
 export async function registerPushSubscription(subscription: PushSubscriptionPayload): Promise<void> {
-  await request<{ subscribed: boolean }>("/api/push/subscriptions", {
-    method: "POST",
-    body: JSON.stringify(subscription),
-  });
+  await requestWithPow<{ subscribed: boolean }>("/api/push/subscriptions", (pow) => ({
+    ...subscription,
+    ...(pow ? { pow } : {}),
+  }));
 }
 
 export async function deletePushSubscription(endpoint: string): Promise<void> {

@@ -39,6 +39,10 @@ npm install
 - `MAX_OPEN_GAMES_HARD` — every new game row is refused at this many open games, bounding the retained-pair carve-out; default is twice `MAX_OPEN_GAMES`
 - `ALLOW_INSECURE_BIND` — the relay refuses a non-loopback `HOST` unless `NODE_ENV=production`; set `true` only for a deliberately plain-HTTP local setup
 - `MAX_SSE_CONNECTIONS` — maximum simultaneous live-update streams; default `2,000`. New streams beyond the cap receive `503` with `Retry-After: 60` and clients poll more slowly
+- `SESSIONS_PER_PUBKEY` — sign-in sessions kept per identity; the soonest to expire is evicted first; default `5`
+- `PUSH_SUBSCRIPTIONS_PER_PUBKEY` — push subscriptions kept per identity; the least recently updated is evicted first; default `10`
+- `ALERT_LEVEL_FILE` — watched override file for adaptive alert levels; default `<database directory>/alert-level`
+- `ALERT_SESSION_GROWTH_PER_MINUTE` / `ALERT_SESSION_GROWTH_TICKS` / `ALERT_AUTH_PUBKEYS_PER_IP` / `ALERT_DOWNGRADE_TICKS` — heuristic tuning; normally leave unset
 - `DB_MAX_PAGES` — hard SQLite page ceiling; default `100,000` pages (about 400 MB)
 - `NODE_ENV` — set to `production` for CSP and secure cookies
 - `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` — optional Web Push keys; if omitted, the relay generates and stores them in SQLite on first start
@@ -133,6 +137,38 @@ Caddy is part of the Compose stack. It terminates TLS, proxies to the relay over
 The relay trusts only the Compose network for `X-Forwarded-For`, so its per-IP limits see the real client address rather than Caddy's container address. Do not set `TRUST_PROXY=true` on a relay that is directly reachable from the internet.
 
 If you replace Caddy with another reverse proxy, point `TRUST_PROXY` at that proxy's address or CIDR, give it an open-file limit of `65535`, and keep `COOKIE_SECURE=true`. Do not expose the relay directly to the public internet without HTTPS, auth, and rate limiting.
+
+### Adaptive alert levels
+
+The relay can shed new work under load or abuse without taking existing games offline. Levels `0`-`5` raise progressively; the relay samples pressure every 60 seconds.
+
+| Level | Effect |
+|---|---|
+| 0 | Normal behavior |
+| 1 | New-game proof of work gets harder (cold +3 hex digits, established +2) |
+| 2 | Retained pairs need moderate work; stale pair tokens use the cold difficulty |
+| 3 | Sign-in and push registration need work; per-IP auth limit tightens to 15/min |
+| 4 | New-pair invitations return "busy"; existing pairs and rematches still work |
+| 5 | Every new game row returns "busy"; reusing an open game still works |
+
+Levels `0`-`2` may be raised automatically by the heuristics (open-game pressure, pending one-sided games, live-stream saturation, sustained session growth, or one address authenticating many identities). Automatic levels step back down one level after ten consecutive safe minutes. Levels `3`-`5` are always manual.
+
+Set a level from the Docker host over SSH:
+
+```bash
+./scripts/set-alert-level.sh 3
+./scripts/set-alert-level.sh auto
+```
+
+The file lives at `/data/alert-level` in the container (`ALERT_LEVEL_FILE` overrides the host-side path for native runs). An integer `0`-`5` pins the level; `auto` or removing the file returns control to the heuristics. Changes apply within one sweep tick.
+
+Reads, moves, nudges, live updates, and push sends are **never** gated. At every level, existing games remain fully playable; the relay only refuses to mint new rows.
+
+### Push endpoint egress
+
+Push registration rejects endpoints whose host is a private, loopback, or link-local IP, and resolves hostnames to reject any that point inside the network. The relay cannot fully stop DNS rebinding because `web-push` resolves the endpoint again at send time. As defense in depth, restrict the relay container's outbound access to reachable push-service hosts where the network allows it.
+
+Docker Compose does not currently implement such an egress ACL; use a host firewall or an egress proxy if that residual matters for your deployment.
 
 ### Updating and data
 

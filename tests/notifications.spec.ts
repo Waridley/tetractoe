@@ -31,7 +31,12 @@ test("push config and subscription endpoints work for an authenticated session",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         endpoint: subscriptionEndpoint,
-        keys: { p256dh: "test-p256dh", auth: "test-auth" },
+        keys: {
+          // 65-byte P-256 point and 16-byte auth secret, base64url encoded.
+          p256dh:
+            "BAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-P0A",
+          auth: "__79_Pv6-fj39vX08_Lx8A",
+        },
       }),
     });
     return { status: response.status, body: await response.json() };
