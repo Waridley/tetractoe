@@ -265,3 +265,8 @@ The vast majority of the work was done with DeepSeek-V4.1-Flash-1017 running in 
 
 This project was so small in scope and relatively unimportant that it would simply not have existed prior to LLM's. Feel free to ignore it. I freely admit I do not know as much JS or Node as I do Rust or even Java, and haven't read much of the code myself. The code is public because I do not feel any entitlement to keeping it to myself. I've done my best to utilize AI as ethically as I could given the scope of the project. AI is a tool, and Capitalism is wielding it like a weapon, but I am at least glad it was able to help me make an accessible Quarto clone that my fianceé and I can play when we're not physically together.
 
+## License
+
+Tetractoe is © 2026 Waridley and is licensed under the [European Union Public Licence v. 1.2](https://joinup.ec.europa.eu/collection/eupl/eupl-text-eupl-12) (EUPL-1.2). The full license text is in [LICENSE](LICENSE).
+
+The EUPL is a copyleft license. It is compatible with several other open-source licenses, including AGPL-3.0, GPL-3.0, MPL-2.0, and LGPL-3.0; the appendix of the license lists them all.
