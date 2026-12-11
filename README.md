@@ -1,5 +1,7 @@
 # Tetractoe
 
+[![CI](https://github.com/Waridley/tetractoe/actions/workflows/ci.yml/badge.svg)](https://github.com/Waridley/tetractoe/actions/workflows/ci.yml)
+
 An asynchronous, encrypted, two-player four-in-a-line strategy game built as a PWA for Android and desktop browsers.
 
 ## Requirements
@@ -40,6 +42,12 @@ npm run build
 ```
 
 The Playwright suite starts an isolated relay on port `3100` with its own database (`apps/server/data/e2e.db`), plus a dedicated web dev server, then tests the invite flow, asynchronous sync, a full game to a winning line, keyboard play, narrow-screen scaling, rematches, and WCAG checks with axe-core. Specs are grouped by area under `tests/` and run in parallel; each test creates its own player identity and browser context against the shared relay. A stale production build is rebuilt automatically before the PWA check. The relay runs with low proof-of-work difficulty in tests so flows stay fast. Tests never touch the production database.
+
+## Continuous integration
+
+GitHub Actions runs the same checks on every push to `main` and every pull request. The `check` job installs the workspace, typechecks all packages, runs the Vitest suite, and builds the production PWA. The `e2e` job installs Chromium and runs the full Playwright suite against its own isolated relay and database. Failing end-to-end runs upload the Playwright report and traces for seven days.
+
+The workflow lives in `.github/workflows/ci.yml`.
 
 ### Manual performance stress test
 
