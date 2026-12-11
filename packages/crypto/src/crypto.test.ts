@@ -333,3 +333,93 @@ describe("hybrid ML-KEM game keys", () => {
     }
   });
 });
+
+describe("hybrid contact shares", () => {
+  it("wraps the share secret to the recipient's ML-KEM key", async () => {
+    if (!(await mlKemSupported())) {
+      return;
+    }
+    const alice = await createIdentity();
+    const bob = await createIdentity();
+    const payload = { games: [{ id: "game-1" }], stats: [{ wins: 1 }] };
+
+    const envelope = await encryptContactShare(
+      alice.privateJwk,
+      alice.publicKeyId,
+      "Alice",
+      bob.publicKeyId,
+      bob.publicJwk,
+      payload,
+      bob.kem!.publicKey,
+    );
+    expect(envelope.version).toBe(2);
+    expect(envelope.suite).toBe("mlkem768-ecdh256-v1");
+    expect(
+      await decryptContactShare(
+        envelope,
+        bob.privateJwk,
+        bob.publicKeyId,
+        alice.publicJwk,
+        bob.kem,
+      ),
+    ).toEqual(payload);
+  });
+
+  it("refuses a hybrid share without the recipient's KEM key", async () => {
+    if (!(await mlKemSupported())) {
+      return;
+    }
+    const alice = await createIdentity();
+    const bob = await createIdentity();
+    const envelope = await encryptContactShare(
+      alice.privateJwk,
+      alice.publicKeyId,
+      "Alice",
+      bob.publicKeyId,
+      bob.publicJwk,
+      { games: [] },
+      bob.kem!.publicKey,
+    );
+
+    await expect(
+      decryptContactShare(
+        envelope,
+        bob.privateJwk,
+        bob.publicKeyId,
+        alice.publicJwk,
+      ),
+    ).rejects.toThrow(/newer game key/);
+  });
+
+  it("rejects a tampered wrapped secret", async () => {
+    if (!(await mlKemSupported())) {
+      return;
+    }
+    const alice = await createIdentity();
+    const bob = await createIdentity();
+    const envelope = await encryptContactShare(
+      alice.privateJwk,
+      alice.publicKeyId,
+      "Alice",
+      bob.publicKeyId,
+      bob.publicJwk,
+      { games: [] },
+      bob.kem!.publicKey,
+    );
+    const wrapped = fromBase64(envelope.kem!.wrapped);
+    wrapped[0] ^= 1;
+
+    await expect(
+      decryptContactShare(
+        {
+          ...envelope,
+          kem: { ...envelope.kem!, wrapped: toBase64(wrapped) },
+        },
+        bob.privateJwk,
+        bob.publicKeyId,
+        alice.publicJwk,
+        bob.kem,
+      ),
+    ).rejects.toThrow();
+  });
+});

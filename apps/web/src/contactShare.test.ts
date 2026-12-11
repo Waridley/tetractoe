@@ -28,11 +28,13 @@ async function identities() {
     pubkey: alice.publicKeyId,
     name: "Alice",
     fingerprint: alice.fingerprint,
+    ...(alice.kem ? { kem: alice.kem.publicKey } : {}),
   };
   const bobContact: Contact = {
     pubkey: bob.publicKeyId,
     name: "Bob",
     fingerprint: bob.fingerprint,
+    ...(bob.kem ? { kem: bob.kem.publicKey } : {}),
   };
   return { alice, bob, aliceIdentity, bobIdentity, aliceContact, bobContact };
 }
@@ -139,6 +141,11 @@ describe("contact sharing", () => {
       { owner: alice.publicKeyId, games: {}, savedAt: "2026-01-01T00:00:00Z" },
     );
     const envelope = await createContactShareEnvelope(aliceIdentity, bobContact, payload);
+
+    if (alice.kem && bob.kem) {
+      expect(envelope.version).toBe(2);
+      expect(envelope.suite).toBe("mlkem768-ecdh256-v1");
+    }
 
     const read = await readContactShareFile(JSON.stringify(envelope), bobIdentity);
     expect(read.encrypted).toBe(true);

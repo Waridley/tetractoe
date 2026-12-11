@@ -783,7 +783,7 @@ export async function deriveHybridGameKey(
 }
 
 export interface ContactShareEnvelope {
-  version: 1;
+  version: 1 | 2;
   kind: "tetractoe-contact-share";
   senderPubkey: string;
   senderName: string;
@@ -792,13 +792,23 @@ export interface ContactShareEnvelope {
   salt: string;
   iv: string;
   ciphertext: string;
+  /** Present on version 2 hybrid shares. */
+  suite?: "mlkem768-ecdh256-v1";
+  kem?: KemWrappedKey;
   signature: string;
 }
 
 const CONTACT_SHARE_DOMAIN = "tetractoe:v1:contact-share";
+const CONTACT_SHARE_HYBRID_DOMAIN =
+  "tetractoe:v3:contact-share:mlkem768-ecdh256-v1";
 
-function contactShareInfo(senderPubkey: string, recipientPubkey: string): string {
-  return `${CONTACT_SHARE_DOMAIN}:${senderPubkey}:${recipientPubkey}`;
+function contactShareInfo(
+  senderPubkey: string,
+  recipientPubkey: string,
+  hybrid = false,
+): string {
+  const domain = hybrid ? CONTACT_SHARE_HYBRID_DOMAIN : CONTACT_SHARE_DOMAIN;
+  return `${domain}:${senderPubkey}:${recipientPubkey}`;
 }
 
 function contactShareAad(envelope: Pick<ContactShareEnvelope, "version" | "kind" | "senderPubkey" | "recipientPubkey" | "createdAt">): string {
@@ -817,9 +827,11 @@ async function deriveContactShareKey(
   saltBase64: string,
   senderPubkey: string,
   recipientPubkey: string,
+  hybridSecret?: Uint8Array<ArrayBuffer>,
 ): Promise<CryptoKey> {
   const shared = await deriveSharedSecret(privateJwk, peerPublicJwk);
-  const hkdfKey = await crypto.subtle.importKey("raw", shared, { name: "HKDF" }, false, [
+  const input = hybridSecret ? concatBytes(shared, hybridSecret) : shared;
+  const hkdfKey = await crypto.subtle.importKey("raw", input, { name: "HKDF" }, false, [
     "deriveBits",
   ]);
   const bits = await crypto.subtle.deriveBits(
@@ -827,7 +839,9 @@ async function deriveContactShareKey(
       name: "HKDF",
       hash: "SHA-256",
       salt: fromBase64(saltBase64),
-      info: encoder.encode(contactShareInfo(senderPubkey, recipientPubkey)),
+      info: encoder.encode(
+        contactShareInfo(senderPubkey, recipientPubkey, Boolean(hybridSecret)),
+      ),
     },
     hkdfKey,
     256,
@@ -848,15 +862,32 @@ export async function encryptContactShare(
   recipientPubkey: string,
   recipientPublicJwk: JsonWebKey,
   payload: unknown,
+  recipientKemPublicKey?: string | null,
 ): Promise<ContactShareEnvelope> {
   const salt = randomBase64();
   const createdAt = new Date().toISOString();
+
+  // One-way export: only the recipient needs to re-derive the key. A single
+  // ML-KEM wrap transports a random secret alongside the ECDH secret.
+  const hybrid =
+    Boolean(recipientKemPublicKey) &&
+    isKemPublicKey(recipientKemPublicKey) &&
+    (await mlKemSupported());
+  let kem: KemWrappedKey | undefined;
+  let hybridSecret: Uint8Array<ArrayBuffer> | undefined;
+  if (hybrid) {
+    hybridSecret = crypto.getRandomValues(new Uint8Array(HYBRID_SECRET_BYTES));
+    kem = await wrapSecret(recipientKemPublicKey!, hybridSecret, "recipient");
+  }
+
+  const version: 1 | 2 = hybrid ? 2 : 1;
   const key = await deriveContactShareKey(
     privateJwk,
     recipientPublicJwk,
     salt,
     senderPubkey,
     recipientPubkey,
+    hybridSecret,
   );
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const ciphertext = await crypto.subtle.encrypt(
@@ -865,7 +896,7 @@ export async function encryptContactShare(
       iv,
       additionalData: encoder.encode(
         contactShareAad({
-          version: 1,
+          version,
           kind: "tetractoe-contact-share",
           senderPubkey,
           recipientPubkey,
@@ -878,7 +909,7 @@ export async function encryptContactShare(
   );
 
   const unsigned = {
-    version: 1 as const,
+    version,
     kind: "tetractoe-contact-share" as const,
     senderPubkey,
     senderName,
@@ -887,6 +918,9 @@ export async function encryptContactShare(
     salt,
     iv: toBase64(new Uint8Array(iv)),
     ciphertext: toBase64(new Uint8Array(ciphertext)),
+    ...(hybrid && kem
+      ? { suite: "mlkem768-ecdh256-v1" as const, kem }
+      : {}),
   };
   const signature = await signText(privateJwk, canonicalJson(unsigned));
   return { ...unsigned, signature };
@@ -897,6 +931,7 @@ export async function decryptContactShare(
   privateJwk: JsonWebKey,
   recipientPubkey: string,
   senderPublicJwk: JsonWebKey,
+  recipientKem?: KemKeyPair,
 ): Promise<unknown> {
   if (envelope.recipientPubkey !== recipientPubkey) {
     throw new Error("This game history was sent to a different player.");
@@ -907,12 +942,29 @@ export async function decryptContactShare(
     throw new Error("This game history could not be verified.");
   }
 
+  const hybrid =
+    envelope.version === 2 &&
+    envelope.suite === "mlkem768-ecdh256-v1" &&
+    isWrappedKey(envelope.kem);
+  let hybridSecret: Uint8Array<ArrayBuffer> | undefined;
+  if (hybrid) {
+    if (!recipientKem || !isKemPrivateKey(recipientKem.privateKey)) {
+      throw new Error("This player code does not include the newer game key.");
+    }
+    hybridSecret = await unwrapSecret(
+      recipientKem.privateKey,
+      envelope.kem!,
+      "recipient",
+    );
+  }
+
   const key = await deriveContactShareKey(
     privateJwk,
     senderPublicJwk,
     envelope.salt,
     envelope.senderPubkey,
     envelope.recipientPubkey,
+    hybridSecret,
   );
   const plaintext = await crypto.subtle.decrypt(
     {

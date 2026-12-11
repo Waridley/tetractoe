@@ -415,6 +415,7 @@ export async function createContactShareEnvelope(
     contact.pubkey,
     JSON.parse(contact.pubkey) as JsonWebKey,
     payload,
+    contact.kem,
   );
 }
 
@@ -445,6 +446,7 @@ export async function readContactShareFile(
       identity.privateJwk,
       identity.publicKeyId,
       senderPublicJwk,
+      identity.kem,
     );
     const payload = await parseContactSharePayload(decrypted);
     if (payload.sender.publicKeyId !== envelope.senderPubkey) {
