@@ -6,6 +6,12 @@
 // game has ended, the worker decrypts the final move with the identity this
 // device already stores, so the notification can show the result without the
 // relay learning it.
+//
+// Accepted residual: a compromised relay can still choose when to send a push
+// and can mislabel a nudge as a move, bypassing the local nudge preference.
+// That is inherent to Web Push in a blind-relay model. It cannot forge result
+// text or arbitrary notification copy, which are derived from signed envelopes
+// and local data only.
 
 const NOTIFICATION_DB_NAME = "tetractoe-notifications";
 const NOTIFICATION_DB_VERSION = 1;
@@ -258,6 +264,32 @@ async function decryptState(ciphertext, iv, gameKey, aad) {
   return JSON.parse(decoder.decode(plaintext));
 }
 
+function envelopePayload(envelope) {
+  return canonicalJson({
+    gameId: envelope.gameId,
+    seq: envelope.seq,
+    actorPubkey: envelope.actorPubkey,
+    ciphertext: envelope.ciphertext,
+    iv: envelope.iv,
+    prevHash: envelope.prevHash,
+  });
+}
+
+/** Same check the app performs: the move must carry a valid actor signature. */
+async function verifyEnvelope(envelope, actorJwk) {
+  try {
+    const key = await importPublicJwk(actorJwk, "ECDSA");
+    return await crypto.subtle.verify(
+      { name: "ECDSA", hash: "SHA-256" },
+      key,
+      fromBase64(envelope.signature),
+      encoder.encode(envelopePayload(envelope)),
+    );
+  } catch {
+    return false;
+  }
+}
+
 async function legacyGenesisHash(gameId) {
   return sha256Base64(`tetralattice:genesis:${gameId}`);
 }
@@ -371,7 +403,27 @@ async function lookupRemoteGameResult(gameId, peerName) {
   }
 
   try {
-    const state = await decryptLatestState(game, identity, peerJwk, moves[moves.length - 1]);
+    const latest = moves[moves.length - 1];
+    // The relay can replay or splice stored envelopes. Trust a result only for
+    // the game's current sequence and only when the move carries a genuine
+    // signature from one of the two participants.
+    if (
+      latest.seq !== game.lastSeq ||
+      (latest.actorPubkey !== game.playerA && latest.actorPubkey !== game.playerB)
+    ) {
+      return null;
+    }
+    let actorJwk = null;
+    try {
+      actorJwk = JSON.parse(latest.actorPubkey);
+    } catch {
+      return null;
+    }
+    if (!(await verifyEnvelope(latest, actorJwk))) {
+      return null;
+    }
+
+    const state = await decryptLatestState(game, identity, peerJwk, latest);
     return resultForState(state, myIndex, peerName);
   } catch {
     return null;
@@ -389,11 +441,6 @@ function gameUrl(gameId) {
 }
 
 function buildNotificationContent(payload, peerName, result) {
-  const fallbackTitle = typeof payload.title === "string" ? payload.title : "Tetractoe";
-  const fallbackBody =
-    typeof payload.body === "string"
-      ? payload.body
-      : "Open the game to see the latest move or result.";
   const isNudge = payload.kind === "nudge";
 
   if (result) {
@@ -407,8 +454,11 @@ function buildNotificationContent(payload, peerName, result) {
     };
   }
 
+  // Titles and bodies come from local data only. A compromised relay can choose
+  // *when* a push arrives and can mislabel a nudge as a move, but it cannot put
+  // arbitrary text on this device's notification.
   if (!peerName) {
-    return { title: fallbackTitle, body: fallbackBody };
+    return { title: "Tetractoe", body: "Tap to open the game." };
   }
 
   return {
