@@ -1,6 +1,6 @@
 # Tetractoe
 
-An asynchronous, encrypted, two-player four-in-a-line strategy game. This is an MVP built as a PWA and designed for Android and desktop browsers.
+An asynchronous, encrypted, two-player four-in-a-line strategy game built as a PWA for Android and desktop browsers.
 
 The repository directory is named `quarto`, but the product name is **Tetractoe** to avoid trademark and SEO collisions.
 
@@ -248,7 +248,7 @@ docker compose up -d
 
 ## Current limitations
 
-- Single-VPS hosting for the MVP; no horizontal scaling.
+- Single-VPS hosting; no horizontal scaling.
 - Notifications are opt-in per device and require Web Push support from the browser. The browser's push service sees the subscription endpoint and generic notification metadata. The match list still polls while the app is open.
 - No native APK or Play Store build.
 - No global matchmaking, chat, spectators, or rankings.

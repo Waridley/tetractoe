@@ -1,7 +1,7 @@
 # Tetractoe — Design Document
 
 Working title: **Tetractoe** (tetra + tic-tac-toe — four in a line).
-Status: MVP design, pre-implementation.
+Status: first-release design, implemented.
 Last updated: 2026-11-21.
 
 > The repository directory is currently `quarto`, but the product, package names, UI, and marketing must not use the name “Quarto” or “Tessera,” which are existing game/product names.
@@ -38,7 +38,7 @@ The game is asynchronous: players do not need to be online at the same time. Gam
 | Invites | Signed invite links; the relay verifies the signed key and expiry on acceptance |
 | Game state | End-to-end encrypted relay; server cannot read state |
 | Validation | Client-side rules validation; server validates envelope integrity only |
-| Storage | SQLite for MVP; Postgres later if needed |
+| Storage | SQLite for the first release; Postgres later if needed |
 | Notifications | Live update hints over Server-Sent Events with polling fallback, plus opt-in Web Push notifications and on-demand nudges |
 
 ## 3. Goals and non-goals
@@ -53,9 +53,9 @@ The game is asynchronous: players do not need to be online at the same time. Gam
 - Screen-reader and keyboard playability.
 - Server cannot read game state.
 - Players can reconnect and rematch indefinitely through a contact book.
-- No dependence on public hosting, NAT traversal, or cloud identity providers for the MVP.
+- No dependence on public hosting, NAT traversal, or cloud identity providers for the first release.
 
-### Non-goals (MVP)
+### Non-goals
 
 - Public matchmaking across independent deployments.
 - Native APK or Play Store distribution.
@@ -508,7 +508,7 @@ Accessibility is a primary requirement, not a polish step.
 - Async games require network.
 - Request persistent storage and warn about key loss.
 
-### Production MVP
+### Production
 
 - Relay binds to `127.0.0.1:3000` on the VPS behind an HTTPS reverse proxy.
 - The reverse proxy terminates TLS and serves the public hostname.
@@ -562,7 +562,7 @@ Accessibility is a primary requirement, not a polish step.
 8. **VPS deployment** — SQLite, HTTPS reverse proxy, Android PWA test.
 9. **Accessibility audit** — scaling, contrast, keyboard, screen reader.
 
-## 15. MVP acceptance criteria
+## 15. Acceptance criteria
 
 - An Android phone and a desktop can complete a full asynchronous game.
 - The server database contains no readable game state.
@@ -574,7 +574,7 @@ Accessibility is a primary requirement, not a polish step.
 
 ## 16. Implementation status
 
-The MVP described above is implemented:
+The design described above is implemented:
 
 - Rules engine with opening handoff, placement, handoff, win/draw detection, offline game mode, and a local Automa practice opponent.
 - P-256 identity, signed auth, signed invite links with creator-selected lifetimes, per-identity local contact book, identity backup/restore, and a compact copy/paste player code.
@@ -588,7 +588,7 @@ The MVP described above is implemented:
 - Production CSP and security headers.
 - Unit tests and Playwright E2E/WCAG tests.
 
-Known gaps for post-MVP:
+Known gaps for later releases:
 
 - The reverse proxy and TLS certificate are managed outside the application.
 - Native APK/Play Store packaging is not implemented.
