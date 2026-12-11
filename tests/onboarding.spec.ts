@@ -275,7 +275,7 @@ test("identity backup restores the same player on another device", async ({ brow
 
   await pageA.getByRole("button", { name: "Settings", exact: true }).click();
   const backup = await downloadPlayerBackup(pageA);
-  expect(backup.text).toContain('"version": 2');
+  expect(backup.text).toContain('"version": 3');
   expect(backup.text).toContain('"games"');
 
   const { context: contextC, page: pageC } = await newMobilePage(browser);

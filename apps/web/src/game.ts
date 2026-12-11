@@ -17,6 +17,7 @@ import {
   encryptState,
   envelopeAad,
   hashEnvelope,
+  isKemPublicKey,
   legacyGenesisHash,
   signEnvelope,
   signText,
@@ -311,7 +312,12 @@ export async function createProfileEnvelope(
   // peer treats it as a mismatch and repairs from their own data.
   const statsDigest = await peerStatsDigest(identity.publicKeyId, peerPubkey).catch(() => "");
   const { ciphertext, iv } = await encryptState(
-    { displayName: identity.displayName, statsDigest },
+    {
+      displayName: identity.displayName,
+      statsDigest,
+      // Public key material only; the profile is already end-to-end encrypted.
+      kem: identity.kem?.publicKey ?? null,
+    },
     gameKey,
     profileAad(game.id, actorPubkey),
   );
@@ -324,6 +330,8 @@ export async function createProfileEnvelope(
 export interface PeerProfile {
   displayName: string | null;
   statsDigest: string | null;
+  /** Advertised ML-KEM-768 public key, when the peer supports it. */
+  kem: string | null;
 }
 
 export async function loadPeerProfile(
@@ -333,7 +341,7 @@ export async function loadPeerProfile(
 ): Promise<PeerProfile> {
   const profile = detail.profiles.find((item) => item.actorPubkey === peerPubkey);
   if (!profile) {
-    return { displayName: null, statsDigest: null };
+    return { displayName: null, statsDigest: null, kem: null };
   }
   if (profile.gameId !== detail.game.id) {
     throw new Error("Display name profile belongs to a different game");
@@ -355,7 +363,7 @@ export async function loadPeerProfile(
     profile.ciphertext,
     profile.iv,
     profileAad(profile.gameId, profile.actorPubkey),
-  )) as { displayName?: unknown; statsDigest?: unknown };
+  )) as { displayName?: unknown; statsDigest?: unknown; kem?: unknown };
 
   if (typeof decrypted.displayName !== "string" || !decrypted.displayName.trim()) {
     throw new Error("Display name profile is invalid");
@@ -366,6 +374,7 @@ export async function loadPeerProfile(
       typeof decrypted.statsDigest === "string" && decrypted.statsDigest
         ? decrypted.statsDigest
         : null,
+    kem: isKemPublicKey(decrypted.kem) ? decrypted.kem : null,
   };
 }
 

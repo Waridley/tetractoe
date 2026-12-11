@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createIdentity } from "@tetractoe/crypto";
+import { canonicalJson, createIdentity, signText } from "@tetractoe/crypto";
 import { createInvite, inviteProof, verifyInvite } from "./invite";
 import type { StoredIdentity } from "./storage";
 
@@ -54,7 +54,40 @@ describe("invite links", () => {
       pk: invite.pk,
       exp: invite.exp,
       sig: invite.sig,
+      ...(invite.kem ? { kem: invite.kem } : {}),
     });
+  });
+
+  it("advertises the ML-KEM public key inside the signature", async () => {
+    const identity = await alice();
+    if (!identity.kem) {
+      return;
+    }
+    const invite = await createInvite(identity);
+    expect(invite.kem).toBe(identity.kem.publicKey);
+    expect((await verifyInvite(invite)).kem).toBe(identity.kem.publicKey);
+
+    const first = invite.kem![0] === "A" ? "B" : "A";
+    const tampered = { ...invite, kem: first + invite.kem!.slice(1) };
+    await expect(verifyInvite(tampered)).rejects.toThrow(/invalid signature/);
+  });
+
+  it("still accepts invites signed without a KEM public key", async () => {
+    const identity = await alice();
+    const exp = Date.now() + 60_000;
+    const sig = await signText(
+      identity.privateJwk,
+      canonicalJson({ pk: identity.publicKeyId, exp }),
+    );
+    const invite = {
+      pk: identity.publicKeyId,
+      name: "Alice",
+      exp,
+      sig,
+    };
+    const verified = await verifyInvite(invite);
+    expect(verified.pk).toBe(identity.publicKeyId);
+    expect(verified.kem).toBeUndefined();
   });
 
   it("uses the requested lifetime", async () => {

@@ -1,14 +1,23 @@
 import {
   fingerprintFromJwk,
+  isKemPrivateKey,
+  isKemPublicKey,
+  isKemSuite,
+  isSigSuite,
   publicKeyId,
   signText,
+  upgradeIdentity,
+  verifyKemKeyPair,
   verifyText,
+  type KemKeyPair,
+  type KemSuiteId,
+  type SigSuiteId,
 } from "@tetractoe/crypto";
 import type { StoredIdentity } from "./storage";
 
 export const PLAYER_CODE_PREFIX = "TTP1.";
 const PLAYER_CODE_KIND = "tetractoe-player";
-const PLAYER_CODE_VERSION = 1;
+const PLAYER_CODE_VERSION = 2;
 const PLAYER_CODE_TEST_TEXT = "tetractoe-player-code";
 const MAX_DISPLAY_NAME_LENGTH = 60;
 
@@ -18,6 +27,9 @@ interface PlayerCodePayload {
   privateJwk: JsonWebKey;
   displayName: string;
   createdAt?: string;
+  sigSuite?: SigSuiteId;
+  kemSuites?: KemSuiteId[];
+  kem?: KemKeyPair;
 }
 
 const encoder = new TextEncoder();
@@ -63,6 +75,24 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
+function parseKemKeyPair(value: unknown): KemKeyPair | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  if (!isKemPublicKey(value.publicKey) || !isKemPrivateKey(value.privateKey)) {
+    return null;
+  }
+  return { publicKey: value.publicKey, privateKey: value.privateKey };
+}
+
+function parseKemSuites(value: unknown): KemSuiteId[] | undefined {
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
+  const suites = value.filter(isKemSuite);
+  return suites.length > 0 ? suites : undefined;
+}
+
 function isP256PrivateJwk(value: unknown): value is JsonWebKey {
   if (!isRecord(value)) {
     return false;
@@ -90,6 +120,9 @@ export function createPlayerCode(identity: StoredIdentity): string {
     privateJwk: compactPrivateJwk(identity.privateJwk),
     displayName: identity.displayName,
     createdAt: identity.createdAt,
+    sigSuite: identity.sigSuite,
+    kemSuites: identity.kemSuites,
+    kem: identity.kem,
   };
   return `${PLAYER_CODE_PREFIX}${toBase64Url(JSON.stringify(payload))}`;
 }
@@ -255,11 +288,21 @@ export async function parsePlayerCode(input: string): Promise<StoredIdentity> {
   if (!isRecord(payload)) {
     throw new Error("This player code is not valid.");
   }
-  if (payload.v !== PLAYER_CODE_VERSION || payload.kind !== PLAYER_CODE_KIND) {
+  if (
+    (payload.v !== 1 && payload.v !== PLAYER_CODE_VERSION) ||
+    payload.kind !== PLAYER_CODE_KIND
+  ) {
     throw new Error("This player code is not valid.");
   }
   if (!isP256PrivateJwk(payload.privateJwk)) {
     throw new Error("This player code is incomplete.");
+  }
+  const kem = payload.kem === undefined ? null : parseKemKeyPair(payload.kem);
+  if (payload.kem !== undefined && !kem) {
+    throw new Error("This player code is incomplete.");
+  }
+  if (kem && !(await verifyKemKeyPair(kem))) {
+    throw new Error("This player code is not valid.");
   }
 
   const privateJwk = payload.privateJwk;
@@ -282,7 +325,7 @@ export async function parsePlayerCode(input: string): Promise<StoredIdentity> {
     throw new Error("This player code is incomplete.");
   }
 
-  return {
+  return upgradeIdentity({
     publicKeyId: publicKeyId(publicJwk),
     publicJwk,
     privateJwk: compactPrivateJwk(privateJwk),
@@ -292,5 +335,10 @@ export async function parsePlayerCode(input: string): Promise<StoredIdentity> {
       typeof payload.createdAt === "string" && payload.createdAt.trim()
         ? payload.createdAt
         : new Date().toISOString(),
-  };
+    ...(isSigSuite(payload.sigSuite) ? { sigSuite: payload.sigSuite } : {}),
+    ...(parseKemSuites(payload.kemSuites)
+      ? { kemSuites: parseKemSuites(payload.kemSuites) }
+      : {}),
+    ...(kem ? { kem } : {}),
+  });
 }

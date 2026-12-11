@@ -65,7 +65,7 @@ describe("identity backup", () => {
       [game("active", "active", null), game("archived", "won", "2026-02-01T00:00:00Z")],
     );
 
-    expect(payload.version).toBe(2);
+    expect(payload.version).toBe(3);
     expect(payload.contacts).toHaveLength(1);
     expect(payload.games?.map((item) => item.meta.id)).toEqual(["archived"]);
   });
@@ -156,5 +156,50 @@ describe("identity backup", () => {
 
     expect(parsed.contacts?.[0]?.pairToken).toBe("pair-token-value");
     expect(parsed.games[0]?.meta.pairToken).toBe("pair-token-value");
+  });
+});
+
+describe("identity v2 backup", () => {
+  it("carries the ML-KEM keypair and contact advertisement", async () => {
+    const { createIdentity } = await import("@tetractoe/crypto");
+    const identity = await createIdentity();
+    const payload = createBackupPayload(
+      {
+        ...identity,
+        displayName: "Alice",
+        createdAt: "2026-01-01T00:00:00Z",
+      },
+      [
+        {
+          pubkey: "peer",
+          name: "Bob",
+          fingerprint: "FP-2",
+          ...(identity.kem ? { kem: identity.kem.publicKey } : {}),
+        },
+      ],
+      [],
+    );
+
+    const parsed = parseBackup(JSON.stringify(payload));
+    expect(parsed.v).toBe(2);
+    expect(parsed.sigSuite).toBe("es256p-v1");
+    expect(parsed.kemSuites?.[0]).toBe("mlkem768-ecdh256-v1");
+    if (identity.kem) {
+      expect(parsed.kem).toEqual(identity.kem);
+      expect(parsed.contacts?.[0]?.kem).toBe(identity.kem.publicKey);
+    }
+  });
+
+  it("drops malformed KEM material without rejecting the backup", () => {
+    const payload = createBackupPayload(IDENTITY, [], []);
+    const parsed = parseBackup(
+      JSON.stringify({
+        ...payload,
+        v: 2,
+        kem: { publicKey: "short", privateKey: "short" },
+      }),
+    );
+    expect(parsed.kem).toBeUndefined();
+    expect(parsed.displayName).toBe("Alice");
   });
 });

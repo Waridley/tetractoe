@@ -434,6 +434,10 @@ export function isKemPublicKey(value: unknown): value is string {
   return decodedByteLength(value) === ML_KEM_PUBLIC_KEY_BYTES;
 }
 
+export function isKemPrivateKey(value: unknown): value is string {
+  return decodedByteLength(value) === ML_KEM_SEED_BYTES;
+}
+
 let mlKemSupport: Promise<boolean> | null = null;
 
 /** Feature detection is cached; `SubtleCrypto.supports` is not portable yet. */
@@ -502,6 +506,44 @@ export async function createKemKeyPair(): Promise<KemKeyPair | null> {
 
 function wrapAad(direction: WrapDirection): string {
   return `${KEM_WRAP_DOMAIN}:${direction}`;
+}
+
+function equalBytes(first: Uint8Array, second: Uint8Array): boolean {
+  if (first.byteLength !== second.byteLength) {
+    return false;
+  }
+  let equal = 0;
+  for (let index = 0; index < first.byteLength; index += 1) {
+    equal |= first[index] ^ second[index];
+  }
+  return equal === 0;
+}
+
+/** A full encapsulate/decapsulate round trip, used to validate recovery codes. */
+export async function verifyKemKeyPair(kem: KemKeyPair): Promise<boolean> {
+  if (!isKemPublicKey(kem.publicKey) || !isKemPrivateKey(kem.privateKey)) {
+    return false;
+  }
+  try {
+    const subtle = kemOperations();
+    const publicKey = await importKemPublicKey(kem.publicKey);
+    const encapsulated = await subtle.encapsulateBits(
+      { name: ML_KEM_ALGORITHM },
+      publicKey,
+    );
+    const privateKey = await importKemPrivateKey(kem.privateKey);
+    const decapsulated = await subtle.decapsulateBits(
+      { name: ML_KEM_ALGORITHM },
+      privateKey,
+      encapsulated.ciphertext,
+    );
+    return equalBytes(
+      new Uint8Array(encapsulated.sharedKey),
+      new Uint8Array(decapsulated),
+    );
+  } catch {
+    return false;
+  }
 }
 
 async function importKemPublicKey(publicKeyBase64: string): Promise<CryptoKey> {

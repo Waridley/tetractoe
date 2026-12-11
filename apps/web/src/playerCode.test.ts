@@ -246,3 +246,35 @@ describe("savePlayerCodeToPasswordManager", () => {
     expect(await savePlayerCodeToPasswordManager(alice, scope)).toBe("unsupported");
   });
 });
+
+describe("player code v2", () => {
+  it("round-trips the ML-KEM keypair", async () => {
+    const alice = await identity();
+    if (!alice.kem) {
+      return;
+    }
+    const restored = await parsePlayerCode(createPlayerCode(alice));
+    expect(restored.kem).toEqual(alice.kem);
+    expect(restored.v).toBe(2);
+    expect(restored.kemSuites?.[0]).toBe("mlkem768-ecdh256-v1");
+  });
+
+  it("rejects a tampered ML-KEM public key", async () => {
+    const alice = await identity();
+    if (!alice.kem) {
+      return;
+    }
+    const payload = JSON.parse(
+      Buffer.from(
+        createPlayerCode(alice).slice("TTP1.".length),
+        "base64url",
+      ).toString("utf8"),
+    );
+    const first = payload.kem.publicKey[0] === "A" ? "B" : "A";
+    payload.kem.publicKey = first + payload.kem.publicKey.slice(1);
+    const tampered = `TTP1.${Buffer.from(JSON.stringify(payload), "utf8").toString(
+      "base64url",
+    )}`;
+    await expect(parsePlayerCode(tampered)).rejects.toThrow(/not valid/);
+  });
+});

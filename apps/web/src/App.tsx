@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { createIdentity, fingerprintFromJwk, publicKeyId } from "@tetractoe/crypto";
+import {
+  createIdentity,
+  fingerprintFromJwk,
+  publicKeyId,
+  upgradeIdentity,
+} from "@tetractoe/crypto";
 import {
   createGame,
   createRestriction,
@@ -253,14 +258,18 @@ async function restoreIdentityFromBackup(input: string): Promise<RestoreOutcome>
     throw new Error("This backup is not valid.");
   }
 
-  const restored: StoredIdentity = {
+  const restored = await upgradeIdentity<StoredIdentity>({
     publicKeyId: id,
     publicJwk: parsed.publicJwk,
     privateJwk: parsed.privateJwk,
     fingerprint: await fingerprintFromJwk(parsed.publicJwk),
     displayName: parsed.displayName,
     createdAt: parsed.createdAt ?? new Date().toISOString(),
-  };
+    v: parsed.v,
+    sigSuite: parsed.sigSuite,
+    kemSuites: parsed.kemSuites,
+    kem: parsed.kem,
+  });
 
   await saveIdentity(restored);
 
@@ -530,8 +539,8 @@ export default function App() {
         // Old builds also allowed unreadable-game prompts to be dismissed
         // indefinitely. Dismissals now last only until the app reopens.
         await clearLegacyDismissedUnreadableGames();
-        const stored = await loadIdentity();
-        if (!stored) {
+        const loaded = await loadIdentity();
+        if (!loaded) {
           const created = await createIdentity();
           const name = generateDisplayName();
           const pendingIdentity: StoredIdentity = {
@@ -551,6 +560,13 @@ export default function App() {
 
         if (cancelled) {
           return;
+        }
+
+        // Existing identities gain the v2 metadata and an ML-KEM keypair in
+        // place; the signing key and public key string stay unchanged.
+        const stored = await upgradeIdentity(loaded);
+        if (stored !== loaded) {
+          await saveIdentity(stored);
         }
 
         setIdentity(stored);
@@ -593,17 +609,18 @@ export default function App() {
       setSetupError(null);
 
       try {
-        await saveIdentity(updated);
-        setIdentity(updated);
+        const upgraded = await upgradeIdentity(updated);
+        await saveIdentity(upgraded);
+        setIdentity(upgraded);
         setContacts(
           nextContacts !== undefined
             ? nextContacts
-            : await loadContacts(updated.publicKeyId),
+            : await loadContacts(upgraded.publicKeyId),
         );
         setSessionReady(false);
 
         try {
-          await ensureSession(updated);
+          await ensureSession(upgraded);
           setOffline(false);
         } catch {
           setOffline(true);
@@ -618,7 +635,7 @@ export default function App() {
         // immediately available.
         const route = readLocationRoute();
         if (route.invite || route.gameId || route.screen) {
-          await routeFromLocation(updated.publicKeyId);
+          await routeFromLocation(upgraded.publicKeyId);
         } else {
           resetHomeHistory();
           navigate({ type: "rules" });

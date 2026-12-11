@@ -1,4 +1,4 @@
-import type { Identity } from "@tetractoe/crypto";
+import { isKemPublicKey, type Identity } from "@tetractoe/crypto";
 import type { GameState } from "@tetractoe/rules";
 import type { GameMeta } from "./api";
 import { mergeHistory } from "./history";
@@ -36,6 +36,8 @@ export interface Contact {
   pubkey: string;
   name: string;
   fingerprint: string;
+  /** Advertised ML-KEM-768 public key, when the contact's browser supports it. */
+  kem?: string;
   /** Proof of a two-sided game with this contact, refreshed from game metadata. */
   pairToken?: string | null;
 }
@@ -106,6 +108,7 @@ export function parseContactList(value: unknown): Contact[] {
       pubkey: item.pubkey,
       name: item.name.trim(),
       fingerprint: typeof item.fingerprint === "string" ? item.fingerprint : "",
+      ...(isKemPublicKey(item.kem) ? { kem: item.kem } : {}),
       ...(isNonEmptyString(item.pairToken) ? { pairToken: item.pairToken } : {}),
     });
   }

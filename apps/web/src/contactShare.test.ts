@@ -115,6 +115,7 @@ describe("contact sharing", () => {
       publicKeyId: alice.publicKeyId,
       displayName: "Alice",
       fingerprint: alice.fingerprint,
+      ...(aliceIdentity.kem ? { kem: aliceIdentity.kem.publicKey } : {}),
     });
   });
 

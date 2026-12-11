@@ -2,6 +2,7 @@ import {
   decryptContactShare,
   encryptContactShare,
   fingerprintFromJwk,
+  isKemPublicKey,
   publicKeyId,
   type ContactShareEnvelope,
 } from "@tetractoe/crypto";
@@ -34,6 +35,8 @@ export interface ContactShareSummary {
   publicKeyId: string;
   displayName: string;
   fingerprint: string;
+  /** Public key material only; the payload is already end-to-end encrypted. */
+  kem?: string;
 }
 
 export interface ContactSharePayload {
@@ -227,6 +230,7 @@ async function parseSummary(value: unknown): Promise<ContactShareSummary | null>
     publicKeyId: value.publicKeyId,
     displayName: value.displayName.trim(),
     fingerprint,
+    ...(isKemPublicKey(value.kem) ? { kem: value.kem } : {}),
   };
 }
 
@@ -386,6 +390,7 @@ export async function buildContactSharePayload(
       publicKeyId: identity.publicKeyId,
       displayName: identity.displayName,
       fingerprint: identity.fingerprint,
+      ...(identity.kem ? { kem: identity.kem.publicKey } : {}),
     },
     contact: {
       publicKeyId: contact.pubkey,
@@ -588,6 +593,7 @@ export async function applyContactShare(
               ...item,
               name: payload.sender.displayName,
               fingerprint: payload.sender.fingerprint,
+              ...(payload.sender.kem ? { kem: payload.sender.kem } : {}),
               pairToken: payload.pairToken ?? item.pairToken ?? null,
             }
           : item,
@@ -598,6 +604,7 @@ export async function applyContactShare(
           pubkey: payload.sender.publicKeyId,
           name: payload.sender.displayName,
           fingerprint: payload.sender.fingerprint,
+          ...(payload.sender.kem ? { kem: payload.sender.kem } : {}),
           ...(payload.pairToken ? { pairToken: payload.pairToken } : {}),
         },
       ];

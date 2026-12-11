@@ -1,4 +1,13 @@
-import { publicKeyId } from "@tetractoe/crypto";
+import {
+  isKemPrivateKey,
+  isKemPublicKey,
+  isKemSuite,
+  isSigSuite,
+  publicKeyId,
+  type KemKeyPair,
+  type KemSuiteId,
+  type SigSuiteId,
+} from "@tetractoe/crypto";
 import { ATTRIBUTES, findWinningLine, type GameState } from "@tetractoe/rules";
 import type { GameMeta } from "./api";
 import { peerPubkeyFor, playerIndexFor } from "./game";
@@ -13,6 +22,10 @@ export interface IdentityBackup {
   fingerprint: string;
   displayName: string;
   createdAt: string;
+  v?: 1 | 2;
+  sigSuite?: SigSuiteId;
+  kemSuites?: KemSuiteId[];
+  kem?: KemKeyPair;
   contacts?: Contact[];
   games?: CachedGame[];
 }
@@ -23,8 +36,30 @@ export interface ParsedBackup {
   privateJwk: JsonWebKey;
   displayName: string;
   createdAt?: string;
+  v?: 1 | 2;
+  sigSuite?: SigSuiteId;
+  kemSuites?: KemSuiteId[];
+  kem?: KemKeyPair;
   contacts?: Contact[];
   games: CachedGame[];
+}
+
+function parseKemKeyPair(value: unknown): KemKeyPair | undefined {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  if (!isKemPublicKey(value.publicKey) || !isKemPrivateKey(value.privateKey)) {
+    return undefined;
+  }
+  return { publicKey: value.publicKey, privateKey: value.privateKey };
+}
+
+function parseKemSuites(value: unknown): KemSuiteId[] | undefined {
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
+  const suites = value.filter(isKemSuite);
+  return suites.length > 0 ? suites : undefined;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -232,6 +267,7 @@ function parseContact(value: unknown): Contact | null {
     pubkey: value.pubkey,
     name: value.name.trim(),
     fingerprint: isNonEmptyString(value.fingerprint) ? value.fingerprint : "",
+    ...(isKemPublicKey(value.kem) ? { kem: value.kem } : {}),
     ...(isNonEmptyString(value.pairToken) ? { pairToken: value.pairToken } : {}),
   };
 }
@@ -310,13 +346,17 @@ export function createBackupPayload(
   games: CachedGame[],
 ): IdentityBackup {
   return {
-    version: 2,
+    version: 3,
     publicKeyId: identity.publicKeyId,
     publicJwk: identity.publicJwk,
     privateJwk: identity.privateJwk,
     fingerprint: identity.fingerprint,
     displayName: identity.displayName,
     createdAt: identity.createdAt,
+    v: identity.v,
+    sigSuite: identity.sigSuite,
+    kemSuites: identity.kemSuites,
+    kem: identity.kem,
     contacts,
     // Active games can be restored from the relay. Device-only archives are
     // carried in the backup so they can be copied to another device.
@@ -375,6 +415,10 @@ export function parseBackup(input: string): ParsedBackup {
     privateJwk,
     displayName: parsed.displayName.trim(),
     createdAt: typeof parsed.createdAt === "string" ? parsed.createdAt : undefined,
+    v: parsed.v === 2 ? 2 : parsed.v === 1 ? 1 : undefined,
+    sigSuite: isSigSuite(parsed.sigSuite) ? parsed.sigSuite : undefined,
+    kemSuites: parseKemSuites(parsed.kemSuites),
+    kem: parseKemKeyPair(parsed.kem),
     contacts,
     games,
   };

@@ -493,7 +493,7 @@ function gameMeta(row: GameRow, reviewedAt: string | null = null) {
 }
 
 async function verifyInviteProof(
-  invite: { pk: string; exp: number; sig: string } | undefined,
+  invite: { pk: string; exp: number; sig: string; kem?: string } | undefined,
   peerPubkey: string,
 ): Promise<boolean> {
   if (!invite) {
@@ -512,7 +512,11 @@ async function verifyInviteProof(
   if (!publicJwk) {
     return false;
   }
-  if (!(await verifyText(publicJwk, canonicalJson({ pk: invite.pk, exp: invite.exp }), invite.sig))) {
+  // Newer invites sign the optional KEM public key too; older invites omit it.
+  const signed = invite.kem
+    ? canonicalJson({ pk: invite.pk, exp: invite.exp, kem: invite.kem })
+    : canonicalJson({ pk: invite.pk, exp: invite.exp });
+  if (!(await verifyText(publicJwk, signed, invite.sig))) {
     return false;
   }
   return true;
@@ -1289,6 +1293,8 @@ const inviteProofSchema = z.object({
   pk: z.string().min(1).max(500),
   exp: z.number(),
   sig: z.string().min(1).max(500),
+  // Opaque ML-KEM-768 public key. The relay only checks size and signature.
+  kem: z.string().min(1).max(2000).optional(),
 });
 
 const createGameSchema = z.object({
