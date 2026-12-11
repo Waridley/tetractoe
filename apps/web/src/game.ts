@@ -27,10 +27,16 @@ import {
   verifyText,
   type MoveEnvelope,
 } from "@tetractoe/crypto";
-import { postProfile, type GameDetail, type GameMeta, type ProfileEnvelope } from "./api";
+import {
+  getGame,
+  postProfile,
+  type GameDetail,
+  type GameMeta,
+  type ProfileEnvelope,
+} from "./api";
 import { normalizeHistory } from "./history";
 import { peerStatsDigest } from "./stats";
-import type { StoredIdentity } from "./storage";
+import { loadCachedGames, type StoredIdentity } from "./storage";
 
 export function peerPubkeyFor(game: GameMeta, myPubkey: string): string {
   if (game.playerA === myPubkey) {
@@ -125,6 +131,46 @@ export async function createGameKeyShare(
   } catch {
     return null;
   }
+}
+
+/**
+ * Finds the peer's advertised ML-KEM key from a known contact or, for older
+ * contacts, from a recent signed profile. Returns null when the peer has not
+ * advertised one, in which case a new game stays on the classical suite.
+ */
+export async function peerKemFor(
+  identity: StoredIdentity,
+  peerPubkey: string,
+  knownKem?: string | null,
+): Promise<string | null> {
+  if (isKemPublicKey(knownKem)) {
+    return knownKem;
+  }
+
+  let cached;
+  try {
+    cached = await loadCachedGames(identity.publicKeyId);
+  } catch {
+    return null;
+  }
+
+  const recent = cached
+    .filter((game) => game.peer === peerPubkey)
+    .sort((a, b) => b.meta.updatedAt.localeCompare(a.meta.updatedAt))
+    .slice(0, 3);
+
+  for (const game of recent) {
+    try {
+      const detail = await getGame(game.meta.id);
+      const profile = await loadPeerProfile(detail, identity, peerPubkey);
+      if (isKemPublicKey(profile.kem)) {
+        return profile.kem;
+      }
+    } catch {
+      // Try the next representative game.
+    }
+  }
+  return null;
 }
 
 type GameDecryptor = (

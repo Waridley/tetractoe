@@ -18,8 +18,10 @@ import {
 import { backupFileName, createBackupPayload } from "../backup";
 import { fallbackDisplayName } from "../displayNames";
 import {
+  createGameKeyShare,
   loadGameState,
   loadPeerProfile,
+  peerKemFor,
   peerPubkeyFor,
   playerIndexFor,
   rematchFirstPlayer,
@@ -575,10 +577,17 @@ export function HomeScreen({
     setReviewError(null);
 
     try {
+      const contactKem = contactsRef.current.find(
+        (contact) => contact.pubkey === summary.peer,
+      )?.kem;
+      const peerKem = await peerKemFor(identity, summary.peer, contactKem);
+      const keyShare = await createGameKeyShare(identity, peerKem);
       const status = await postRematch(
         summary.meta.id,
         "accept",
         rematchFirstPlayer(summary.state, summary.meta),
+        undefined,
+        keyShare ?? undefined,
       );
       if (status.newGameId && status.newGameId !== summary.meta.id) {
         const reviewed: CachedGame = {

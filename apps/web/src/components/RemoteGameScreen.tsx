@@ -18,9 +18,11 @@ import {
   sendNudge,
 } from "../api";
 import {
+  createGameKeyShare,
   createMoveEnvelope,
   loadGameState,
   loadPeerProfile,
+  peerKemFor,
   peerPubkeyFor,
   playerIndexFor,
   publishProfile,
@@ -102,6 +104,7 @@ export function RemoteGameScreen({
   const [peerDisplayName, setPeerDisplayName] = useState(peerName);
   const [peerFingerprint, setPeerFingerprint] = useState<string | null>(null);
   const cachedGameRef = useRef<CachedGame | null>(null);
+  const peerKemRef = useRef<string | null>(null);
   const historyRef = useRef<GameState[] | null>(null);
   const refreshRequestRef = useRef(0);
   const offerRequestRef = useRef(0);
@@ -232,6 +235,7 @@ export function RemoteGameScreen({
       let profileStatsDigest: string | null = null;
       try {
         const profile = await loadPeerProfile(detail, identity, peer);
+        peerKemRef.current = profile.kem ?? peerKemRef.current;
         const profileName = profile.displayName;
         profileStatsDigest = profile.statsDigest;
         if (profileName) {
@@ -886,10 +890,21 @@ export function RemoteGameScreen({
         new Date().toISOString(),
       );
       void markGameReviewed(game.id).catch(() => {});
+      const contactKem = contacts.find(
+        (contact) => contact.pubkey === peerPubkey,
+      )?.kem;
+      const peerKem = await peerKemFor(
+        identity,
+        peerPubkey,
+        peerKemRef.current ?? contactKem,
+      );
+      const keyShare = await createGameKeyShare(identity, peerKem);
       const status = await postRematch(
         game.id,
         "accept",
         rematchFirstPlayer(state, game),
+        undefined,
+        keyShare ?? undefined,
       );
       setRematch(status);
       if (status.newGameId && status.newGameId !== gameId) {

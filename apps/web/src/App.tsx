@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   createIdentity,
   fingerprintFromJwk,
-  isKemPublicKey,
   publicKeyId,
   upgradeIdentity,
 } from "@tetractoe/crypto";
@@ -47,7 +46,7 @@ import { backupFileName, createBackupPayload, parseBackup } from "./backup";
 import { applyContactShare, readContactShareFile } from "./contactShare";
 import {
   createGameKeyShare,
-  loadPeerProfile,
+  peerKemFor,
   peerPubkeyFor,
   publishProfile,
 } from "./game";
@@ -316,46 +315,6 @@ async function publishGameProfile(
   peerPubkey: string,
 ): Promise<void> {
   await publishProfile(game, identity, peerPubkey);
-}
-
-/**
- * Finds the peer's advertised ML-KEM key from a known contact or, for older
- * contacts, from a recent profile. Profiles are signed and encrypted, so the
- * key is authenticated the same way as the display name.
- */
-async function peerKemFor(
-  identity: StoredIdentity,
-  peerPubkey: string,
-  knownKem?: string | null,
-): Promise<string | null> {
-  if (isKemPublicKey(knownKem)) {
-    return knownKem;
-  }
-
-  let cached: CachedGame[];
-  try {
-    cached = await loadCachedGames(identity.publicKeyId);
-  } catch {
-    return null;
-  }
-
-  const recent = cached
-    .filter((game) => game.peer === peerPubkey)
-    .sort((a, b) => b.meta.updatedAt.localeCompare(a.meta.updatedAt))
-    .slice(0, 3);
-
-  for (const game of recent) {
-    try {
-      const detail = await getGame(game.meta.id);
-      const profile = await loadPeerProfile(detail, identity, peerPubkey);
-      if (isKemPublicKey(profile.kem)) {
-        return profile.kem;
-      }
-    } catch {
-      // Try the next representative game.
-    }
-  }
-  return null;
 }
 
 function statsInputsForGames(games: CachedGame[]) {
