@@ -30,7 +30,8 @@ db.exec(`
     updated_at TEXT NOT NULL,
     last_seq INTEGER NOT NULL DEFAULT 0,
     last_hash TEXT NOT NULL,
-    closed_at TEXT
+    closed_at TEXT,
+    key_share TEXT
   );
 
   CREATE TABLE IF NOT EXISTS moves (
@@ -149,6 +150,7 @@ export interface GameRow {
   last_seq: number;
   last_hash: string;
   closed_at: string | null;
+  key_share: string | null;
   last_actor: string | null;
   both_moved: number;
   created_by: string | null;
@@ -236,6 +238,10 @@ if (!hasColumn("created_by")) {
 if (!hasColumn("invite_charged")) {
   db.exec("ALTER TABLE games ADD COLUMN invite_charged INTEGER NOT NULL DEFAULT 0");
 }
+if (!hasColumn("key_share")) {
+  // Opaque post-quantum key material. The relay never parses or uses it.
+  db.exec("ALTER TABLE games ADD COLUMN key_share TEXT");
+}
 
 // The permanent identity registry is gone. Everything the relay needs about a
 // player (established status, outstanding invites) is derived from games.
@@ -317,6 +323,7 @@ export function publicGame(
     lastSeq: row.last_seq,
     lastHash: row.last_hash,
     closedAt: row.closed_at ?? null,
+    keyShare: row.key_share ?? null,
     reviewedAt,
     pairToken,
   };

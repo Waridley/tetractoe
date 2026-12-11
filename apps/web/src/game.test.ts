@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  createHybridKeyShare,
   createIdentity,
   deriveGameKey,
+  deriveHybridGameKey,
   encryptState,
   envelopeAad,
   genesisHash,
@@ -258,5 +260,108 @@ describe("loadGameState integrity", () => {
 
     expect(loaded.state.seq).toBe(3);
     expect(loaded.state.board).toEqual(states[3].board);
+  });
+});
+
+describe("hybrid game keys", () => {
+  async function hybridEnvelope(
+    game: GameMeta,
+    actor: StoredIdentity,
+    peer: StoredIdentity,
+    state: GameState,
+    prevHash: string,
+  ): Promise<MoveEnvelope> {
+    const payloadBase = {
+      gameId: game.id,
+      seq: state.seq,
+      actorPubkey: actor.publicKeyId,
+      prevHash,
+    };
+    const aad = envelopeAad(payloadBase);
+    const key = await deriveHybridGameKey(
+      actor,
+      peer.publicJwk,
+      game.keyShare!,
+      game.gameSalt,
+      game.id,
+    );
+    const { ciphertext, iv } = await encryptState(
+      { ...state, nudgeNotifications: true },
+      key,
+      aad,
+    );
+    const payload = { ...payloadBase, ciphertext, iv };
+    const signature = await signEnvelope(payload, actor.privateJwk);
+    return { ...payload, signature };
+  }
+
+  async function hybridGame() {
+    const alice = await makeIdentity("Alice");
+    const bob = await makeIdentity("Bob");
+    if (!alice.kem || !bob.kem) {
+      return null;
+    }
+    const base = await makeGame(alice, bob);
+    const keyShare = await createHybridKeyShare(alice, bob.kem.publicKey);
+    if (!keyShare) {
+      return null;
+    }
+    return { alice, bob, game: { ...base, keyShare } };
+  }
+
+  it("decrypts a hybrid chain for both participants", async () => {
+    const setup = await hybridGame();
+    if (!setup) {
+      return;
+    }
+    const { alice, bob, game } = setup;
+    const first = applyMove(createInitialState(), { place: null, handoff: 0 });
+    const firstEnvelope = await hybridEnvelope(game, alice, bob, first, game.genesisHash);
+    const second = applyMove(first, { place: 0, handoff: 1 });
+    const secondEnvelope = await hybridEnvelope(
+      game,
+      bob,
+      alice,
+      second,
+      await hashEnvelope(firstEnvelope),
+    );
+    game.lastSeq = 2;
+
+    const loaded = await loadGameState(
+      { game, moves: [firstEnvelope, secondEnvelope], profiles: [] },
+      bob,
+      alice.publicKeyId,
+    );
+    expect(loaded.state.seq).toBe(2);
+    expect(loaded.state.board).toEqual(second.board);
+  });
+
+  it("fails closed when the stored key share is tampered with", async () => {
+    const setup = await hybridGame();
+    if (!setup) {
+      return;
+    }
+    const { alice, bob, game } = setup;
+    const first = applyMove(createInitialState(), { place: null, handoff: 0 });
+    const firstEnvelope = await hybridEnvelope(game, alice, bob, first, game.genesisHash);
+    game.lastSeq = 1;
+
+    const share = JSON.parse(game.keyShare!) as {
+      toPeer: { ciphertext: string };
+    };
+    const bytes = Buffer.from(share.toPeer.ciphertext, "base64");
+    bytes[0] ^= 1;
+    game.keyShare = JSON.stringify({
+      ...share,
+      toPeer: { ...share.toPeer, ciphertext: bytes.toString("base64") },
+    });
+
+    await expect(
+      loadGameState(
+        { game, moves: [firstEnvelope], profiles: [] },
+        bob,
+        alice.publicKeyId,
+      ),
+    ).rejects.toThrow();
   });
 });

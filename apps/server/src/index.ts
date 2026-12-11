@@ -1212,6 +1212,7 @@ async function createOrReuseGame(
   createdBy: string,
   decision: { chargeInvite: boolean; requiresPow: boolean },
   supersedeGameId?: string,
+  keyShare?: string,
 ): Promise<GameCreation> {
   const gameSalt = randomBase64(32);
   const gameId = randomUUID();
@@ -1257,9 +1258,9 @@ async function createOrReuseGame(
       `INSERT INTO games (
          id, player_a, player_b, game_salt, genesis_hash,
          created_at, updated_at, last_seq, last_hash,
-         last_actor, both_moved, created_by, invite_charged
+         last_actor, both_moved, created_by, invite_charged, key_share
        )
-       VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, NULL, 0, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, NULL, 0, ?, ?, ?)`,
     ).run(
       gameId,
       playerA,
@@ -1271,6 +1272,7 @@ async function createOrReuseGame(
       genesis,
       createdBy,
       decision.chargeInvite ? 1 : 0,
+      keyShare ?? null,
     );
 
     if (supersedeGameId) {
@@ -1302,6 +1304,8 @@ const createGameSchema = z.object({
   firstPlayer: z.string().min(1).max(500).optional(),
   invite: inviteProofSchema.optional(),
   pairToken: z.string().min(1).max(2000).optional(),
+  // Opaque per-game KEM metadata. The relay stores and returns it verbatim.
+  keyShare: z.string().min(1).max(4096).optional(),
   pow: powProofSchema.optional(),
 });
 
@@ -1417,6 +1421,8 @@ app.post("/api/games", async (request, reply) => {
     playerB,
     pubkey,
     decision,
+    undefined,
+    body.keyShare,
   );
 
   if (!existing) {
@@ -1746,6 +1752,7 @@ app.post("/api/games/:id/rematch", async (request, reply) => {
       action: z.enum(["accept", "decline"]),
       firstPlayer: z.string().min(1).max(500).optional(),
       durationMinutes: z.number().int().min(0).max(525_600).nullable().optional(),
+      keyShare: z.string().min(1).max(4096).optional(),
     })
     .parse(request.body);
 
@@ -1838,6 +1845,7 @@ app.post("/api/games/:id/rematch", async (request, reply) => {
       pubkey,
       { chargeInvite: false, requiresPow: false },
       params.id,
+      body.keyShare,
     );
     const inserted = db.prepare(
       `INSERT INTO rematch_requests (game_id, requested_by, first_player, status, new_game_id, created_at, updated_at)

@@ -294,6 +294,133 @@ async function legacyGenesisHash(gameId) {
   return sha256Base64(`tetralattice:genesis:${gameId}`);
 }
 
+const ML_KEM_ALGORITHM = "ML-KEM-768";
+const HYBRID_KEM_DOMAIN = "tetractoe:v3:kem:mlkem768-ecdh256-v1";
+const KEM_WRAP_DOMAIN = "tetractoe:v3:kem-wrap:mlkem768-ecdh256-v1";
+const ML_KEM_CIPHERTEXT_BYTES = 1088;
+const HYBRID_SECRET_BYTES = 32;
+
+function decodedLength(value) {
+  if (typeof value !== "string") {
+    return -1;
+  }
+  try {
+    return fromBase64(value).byteLength;
+  } catch {
+    return -1;
+  }
+}
+
+function parseHybridKeyShare(value) {
+  if (typeof value !== "string") {
+    return null;
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(value);
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return null;
+  }
+  if (parsed.v !== 1 || parsed.suite !== "mlkem768-ecdh256-v1") {
+    return null;
+  }
+  if (typeof parsed.owner !== "string" || !parsed.owner) {
+    return null;
+  }
+  const isWrapped = (wrapped) =>
+    wrapped &&
+    typeof wrapped === "object" &&
+    decodedLength(wrapped.ciphertext) === ML_KEM_CIPHERTEXT_BYTES &&
+    decodedLength(wrapped.iv) === 12 &&
+    decodedLength(wrapped.wrapped) >= 16;
+  if (!isWrapped(parsed.toOwner) || !isWrapped(parsed.toPeer)) {
+    return null;
+  }
+  return parsed;
+}
+
+async function importKemPrivateKey(seedBase64) {
+  return crypto.subtle.importKey(
+    "raw-seed",
+    fromBase64(seedBase64),
+    { name: ML_KEM_ALGORITHM },
+    true,
+    ["decapsulateBits"],
+  );
+}
+
+async function deriveWrapKey(sharedSecret, direction) {
+  const hkdfKey = await crypto.subtle.importKey("raw", sharedSecret, { name: "HKDF" }, false, [
+    "deriveBits",
+  ]);
+  const bits = await crypto.subtle.deriveBits(
+    {
+      name: "HKDF",
+      hash: "SHA-256",
+      salt: new Uint8Array(0),
+      info: encoder.encode(`${KEM_WRAP_DOMAIN}:${direction}`),
+    },
+    hkdfKey,
+    256,
+  );
+  return crypto.subtle.importKey("raw", bits, { name: "AES-GCM" }, false, ["decrypt"]);
+}
+
+async function unwrapHybridSecret(privateSeed, wrapped, direction) {
+  const privateKey = await importKemPrivateKey(privateSeed);
+  const shared = await crypto.subtle.decapsulateBits(
+    { name: ML_KEM_ALGORITHM },
+    privateKey,
+    fromBase64(wrapped.ciphertext),
+  );
+  const key = await deriveWrapKey(shared, direction);
+  const secret = await crypto.subtle.decrypt(
+    {
+      name: "AES-GCM",
+      iv: fromBase64(wrapped.iv),
+      additionalData: encoder.encode(`${KEM_WRAP_DOMAIN}:${direction}`),
+    },
+    key,
+    fromBase64(wrapped.wrapped),
+  );
+  if (new Uint8Array(secret).byteLength !== HYBRID_SECRET_BYTES) {
+    throw new Error("unexpected hybrid secret");
+  }
+  return new Uint8Array(secret);
+}
+
+async function deriveHybridGameKey(privateJwk, peerJwk, identity, game, keyShare) {
+  const share = parseHybridKeyShare(keyShare);
+  if (!share || !identity.kem || typeof identity.kem.privateKey !== "string") {
+    throw new Error("hybrid key unavailable");
+  }
+  const direction = share.owner === identity.publicKeyId ? "owner" : "peer";
+  const wrapped = direction === "owner" ? share.toOwner : share.toPeer;
+  const secret = await unwrapHybridSecret(identity.kem.privateKey, wrapped, direction);
+  const ecdh = await deriveSharedSecret(privateJwk, peerJwk);
+  const combined = new Uint8Array(ecdh.byteLength + secret.byteLength);
+  combined.set(ecdh, 0);
+  combined.set(secret, ecdh.byteLength);
+
+  const hkdfKey = await crypto.subtle.importKey("raw", combined, { name: "HKDF" }, false, [
+    "deriveBits",
+  ]);
+  const bits = await crypto.subtle.deriveBits(
+    {
+      name: "HKDF",
+      hash: "SHA-256",
+      salt: fromBase64(game.gameSalt),
+      info: encoder.encode(`${HYBRID_KEM_DOMAIN}:${game.id}`),
+    },
+    hkdfKey,
+    256,
+  );
+  return crypto.subtle.importKey("raw", bits, { name: "AES-GCM" }, false, ["decrypt"]);
+}
+
 async function decryptLatestState(game, identity, peerJwk, move) {
   const aad = canonicalJson({
     gameId: move.gameId,
@@ -301,6 +428,17 @@ async function decryptLatestState(game, identity, peerJwk, move) {
     actorPubkey: move.actorPubkey,
     prevHash: move.prevHash,
   });
+
+  if (game.keyShare) {
+    const key = await deriveHybridGameKey(
+      identity.privateJwk,
+      peerJwk,
+      identity,
+      game,
+      game.keyShare,
+    );
+    return await decryptState(move.ciphertext, move.iv, key, aad);
+  }
 
   const legacy = game.genesisHash === (await legacyGenesisHash(game.id));
   const primaryDomain = legacy ? "tetralattice:v1" : "tetractoe:v1";

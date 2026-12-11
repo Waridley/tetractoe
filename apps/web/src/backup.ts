@@ -239,6 +239,13 @@ export function parseGameMeta(value: unknown): GameMeta | null {
   if (value.closedAt !== null && value.closedAt !== undefined && !isNonEmptyString(value.closedAt)) {
     return null;
   }
+  if (
+    value.keyShare !== null &&
+    value.keyShare !== undefined &&
+    !isNonEmptyString(value.keyShare)
+  ) {
+    return null;
+  }
 
   return {
     id: value.id,
@@ -251,6 +258,7 @@ export function parseGameMeta(value: unknown): GameMeta | null {
     lastSeq: value.lastSeq,
     lastHash: value.lastHash,
     closedAt: value.closedAt ?? null,
+    keyShare: isNonEmptyString(value.keyShare) ? value.keyShare : null,
     pairToken: isNonEmptyString(value.pairToken) ? value.pairToken : null,
   };
 }

@@ -12,6 +12,8 @@ export interface GameMeta {
   lastSeq: number;
   lastHash: string;
   closedAt: string | null;
+  /** Opaque ML-KEM metadata for a hybrid game key, when one was negotiated. */
+  keyShare?: string | null;
   reviewedAt?: string | null;
   /** Server-signed proof of this pair; valid forever, refreshed on every sync. */
   pairToken?: string | null;
@@ -21,12 +23,14 @@ export interface InviteProof {
   pk: string;
   exp: number;
   sig: string;
+  kem?: string;
 }
 
 export interface CreateGameOptions {
   firstPlayer?: string;
   pairToken?: string | null;
   inviteProof?: InviteProof;
+  keyShare?: string;
   signal?: AbortSignal;
 }
 
@@ -236,6 +240,9 @@ export async function createGame(
   if (options.inviteProof) {
     payload.invite = options.inviteProof;
   }
+  if (options.keyShare) {
+    payload.keyShare = options.keyShare;
+  }
 
   const data = await requestWithPow<{ game: GameMeta }>(
     "/api/games",
@@ -254,12 +261,18 @@ export async function postRematch(
   action: "accept" | "decline",
   firstPlayer?: string,
   durationMinutes?: number | null,
+  keyShare?: string,
 ): Promise<RematchStatus> {
   const data = await request<{ rematch: RematchStatus }>(
     `/api/games/${encodeURIComponent(gameId)}/rematch`,
     {
       method: "POST",
-      body: JSON.stringify({ action, firstPlayer, durationMinutes }),
+      body: JSON.stringify({
+        action,
+        firstPlayer,
+        durationMinutes,
+        ...(keyShare ? { keyShare } : {}),
+      }),
     },
   );
   return data.rematch;

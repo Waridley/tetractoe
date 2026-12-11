@@ -11,8 +11,10 @@ import {
 } from "@tetractoe/rules";
 import {
   canonicalJson,
+  createHybridKeyShare,
   decryptState,
   deriveGameKey,
+  deriveHybridGameKey,
   deriveLegacyGameKey,
   encryptState,
   envelopeAad,
@@ -71,23 +73,58 @@ function latestLocalSeq(localHistory: GameState[] | undefined): number {
 interface GameKey {
   key: CryptoKey;
   legacy: boolean;
+  hybrid: boolean;
 }
 
 /**
  * Active games may predate the rename, or contain moves written by a client
- * that still used the old key domain. Pick the key from the stored genesis
- * hash, then fall back to the other domain if a payload cannot be read.
+ * that still used the old key domain. A game with a `keyShare` is always
+ * hybrid and must not silently downgrade; otherwise pick the key from the
+ * stored genesis hash.
  */
 async function gameKeyFor(
   game: GameMeta,
   identity: StoredIdentity,
   peerJwk: JsonWebKey,
 ): Promise<GameKey> {
+  if (game.keyShare) {
+    return {
+      key: await deriveHybridGameKey(
+        identity,
+        peerJwk,
+        game.keyShare,
+        game.gameSalt,
+        game.id,
+      ),
+      legacy: false,
+      hybrid: true,
+    };
+  }
+
   const legacy = game.genesisHash === (await legacyGenesisHash(game.id));
   const key = legacy
     ? await deriveLegacyGameKey(identity.privateJwk, peerJwk, game.gameSalt, game.id)
     : await deriveGameKey(identity.privateJwk, peerJwk, game.gameSalt, game.id);
-  return { key, legacy };
+  return { key, legacy, hybrid: false };
+}
+
+/**
+ * Builds the opaque metadata for a hybrid game when both sides advertise
+ * ML-KEM. Returns null when the browser or peer does not support it, in which
+ * case the game falls back to the classical suite.
+ */
+export async function createGameKeyShare(
+  identity: StoredIdentity,
+  peerKemPublicKey: string | null | undefined,
+): Promise<string | null> {
+  if (!peerKemPublicKey || !identity.kem || !isKemPublicKey(peerKemPublicKey)) {
+    return null;
+  }
+  try {
+    return await createHybridKeyShare(identity, peerKemPublicKey);
+  } catch {
+    return null;
+  }
 }
 
 type GameDecryptor = (
@@ -110,6 +147,11 @@ async function gameDecryptor(
     try {
       return await decryptState(ciphertext, iv, primary.key, aad);
     } catch (primaryError) {
+      // A hybrid key is authoritative for its game. Trying a classical key
+      // here would hide a tampered or stripped key share, so fail closed.
+      if (primary.hybrid) {
+        throw primaryError;
+      }
       fallback ??= primary.legacy
         ? deriveGameKey(identity.privateJwk, peerJwk, game.gameSalt, game.id)
         : deriveLegacyGameKey(identity.privateJwk, peerJwk, game.gameSalt, game.id);

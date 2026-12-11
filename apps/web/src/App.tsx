@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   createIdentity,
   fingerprintFromJwk,
+  isKemPublicKey,
   publicKeyId,
   upgradeIdentity,
 } from "@tetractoe/crypto";
@@ -44,7 +45,12 @@ import { pairTokenMatches } from "./contactRecovery";
 import { parsePlayerCode, savePlayerCodeToPasswordManager } from "./playerCode";
 import { backupFileName, createBackupPayload, parseBackup } from "./backup";
 import { applyContactShare, readContactShareFile } from "./contactShare";
-import { publishProfile, peerPubkeyFor } from "./game";
+import {
+  createGameKeyShare,
+  loadPeerProfile,
+  peerPubkeyFor,
+  publishProfile,
+} from "./game";
 import { realtime } from "./realtime";
 import { restoreClosedGames } from "./restoreGames";
 import { mergeHistory } from "./history";
@@ -310,6 +316,46 @@ async function publishGameProfile(
   peerPubkey: string,
 ): Promise<void> {
   await publishProfile(game, identity, peerPubkey);
+}
+
+/**
+ * Finds the peer's advertised ML-KEM key from a known contact or, for older
+ * contacts, from a recent profile. Profiles are signed and encrypted, so the
+ * key is authenticated the same way as the display name.
+ */
+async function peerKemFor(
+  identity: StoredIdentity,
+  peerPubkey: string,
+  knownKem?: string | null,
+): Promise<string | null> {
+  if (isKemPublicKey(knownKem)) {
+    return knownKem;
+  }
+
+  let cached: CachedGame[];
+  try {
+    cached = await loadCachedGames(identity.publicKeyId);
+  } catch {
+    return null;
+  }
+
+  const recent = cached
+    .filter((game) => game.peer === peerPubkey)
+    .sort((a, b) => b.meta.updatedAt.localeCompare(a.meta.updatedAt))
+    .slice(0, 3);
+
+  for (const game of recent) {
+    try {
+      const detail = await getGame(game.meta.id);
+      const profile = await loadPeerProfile(detail, identity, peerPubkey);
+      if (isKemPublicKey(profile.kem)) {
+        return profile.kem;
+      }
+    } catch {
+      // Try the next representative game.
+    }
+  }
+  return null;
 }
 
 function statsInputsForGames(games: CachedGame[]) {
@@ -901,7 +947,20 @@ export default function App() {
               ? candidate
               : null;
         }
-        const game = await createGame(contact.pubkey, { pairToken });
+        const peerKem = await peerKemFor(identity, contact.pubkey, contact.kem);
+        const keyShare = await createGameKeyShare(identity, peerKem);
+        const game = await createGame(contact.pubkey, {
+          pairToken,
+          ...(keyShare ? { keyShare } : {}),
+        });
+        if (peerKem && contact.kem !== peerKem) {
+          await updateContacts(
+            identity.publicKeyId,
+            contacts.map((item) =>
+              item.pubkey === contact.pubkey ? { ...item, kem: peerKem } : item,
+            ),
+          );
+        }
         try {
           await publishGameProfile(game, identity, contact.pubkey);
         } catch {
@@ -920,7 +979,7 @@ export default function App() {
         setBusy(false);
       }
     },
-    [identity, markRelayUnavailable, navigate],
+    [contacts, identity, markRelayUnavailable, navigate, updateContacts],
   );
 
   const createRematch = useCallback(async (peerPubkey: string, peerName: string, gameId: string) => {
@@ -1150,8 +1209,11 @@ export default function App() {
     setBusy(true);
     setJoinError(null);
     try {
+      const peerKem = screen.invite.kem ?? null;
+      const keyShare = await createGameKeyShare(identity, peerKem);
       const game = await createGame(screen.invite.pk, {
         inviteProof: inviteProof(screen.raw),
+        ...(keyShare ? { keyShare } : {}),
       });
       try {
         await publishGameProfile(game, identity, screen.invite.pk);
@@ -1162,6 +1224,7 @@ export default function App() {
         pubkey: screen.invite.pk,
         name: screen.invite.name,
         fingerprint: screen.invite.fingerprint,
+        ...(peerKem ? { kem: peerKem } : {}),
         ...(game.pairToken ? { pairToken: game.pairToken } : {}),
       };
       await updateContacts(identity.publicKeyId, [
