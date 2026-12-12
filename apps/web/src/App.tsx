@@ -6,7 +6,6 @@ import {
   upgradeIdentity,
 } from "@tetractoe/crypto";
 import {
-  ApiError,
   createGame,
   createRestriction,
   ensureSession,
@@ -950,23 +949,11 @@ export default function App() {
     setBusy(true);
     setActionError(null);
     try {
+      const game = await getGame(gameId);
       try {
-        const game = await getGame(gameId);
-        try {
-          await publishGameProfile(game.game, identity, peerPubkey);
-        } catch {
-          // Profile publication is best-effort; the game is still playable.
-        }
-      } catch (caught) {
-        // A rematch whose opener still owes the first handoff has no relay game
-        // yet. Its empty board is cached locally and opens normally.
-        const deferred =
-          caught instanceof ApiError &&
-          caught.status === 404 &&
-          Boolean((await loadCachedGame(identity.publicKeyId, gameId))?.pendingRematchOf);
-        if (!deferred) {
-          throw caught;
-        }
+        await publishGameProfile(game.game, identity, peerPubkey);
+      } catch {
+        // Profile publication is best-effort; the game is still playable.
       }
       navigate({ type: "game", gameId, peerName });
     } catch (caught) {

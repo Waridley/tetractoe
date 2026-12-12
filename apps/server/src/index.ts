@@ -1850,40 +1850,10 @@ app.post("/api/games/:id/rematch", async (request, reply) => {
       return reply.code(400).send({ error: "first player must be a participant" });
     }
 
-    const now = new Date().toISOString();
-
-    if (body.firstPlayer === pubkey) {
-      // The requester opens the rematch. Reserve the new game's identity but do
-      // not create it until the opening handoff arrives, so the opponent never
-      // sees an unreachable game that is waiting on the requester.
-      const reservedGameId = randomUUID();
-      const pendingSalt = randomBase64(32);
-      const inserted = db.prepare(
-        `INSERT INTO rematch_requests (
-           game_id, requested_by, first_player, status, new_game_id, pending_game_salt,
-           created_at, updated_at
-         )
-         VALUES (?, ?, ?, 'requested', ?, ?, ?, ?)
-         ON CONFLICT(game_id) DO NOTHING`,
-      ).run(params.id, pubkey, body.firstPlayer, reservedGameId, pendingSalt, now, now);
-
-      rematch = db
-        .prepare("SELECT * FROM rematch_requests WHERE game_id = ?")
-        .get(params.id) as unknown as RematchRow;
-
-      if (Number(inserted.changes) > 0) {
-        const requestedOldGame = gameRowById(params.id);
-        if (requestedOldGame) {
-          emitGameHint(requestedOldGame, "offers");
-        }
-      }
-
-      return { rematch: publicRematch(rematch) };
-    }
-
     // Create the rematch game immediately so the other player can accept by
     // sending a move instead of pressing an explicit accept button. The old
     // game is closed inside the same transaction as the insert.
+    const now = new Date().toISOString();
     const secondPlayer = body.firstPlayer === game.player_a ? game.player_b : game.player_a;
     const { row: created } = await createOrReuseGame(
       body.firstPlayer,
@@ -1929,12 +1899,6 @@ app.post("/api/games/:id/rematch", async (request, reply) => {
   }
 
   if (rematch.requested_by === pubkey) {
-    return { rematch: publicRematch(rematch) };
-  }
-
-  // The opener has reserved the next game but has not made the opening handoff
-  // yet. There is nothing for the opponent to accept until that move arrives.
-  if (rematch.new_game_id && !gameRowById(rematch.new_game_id)) {
     return { rematch: publicRematch(rematch) };
   }
 
@@ -1991,8 +1955,12 @@ app.post("/api/games/:id/rematch/start", async (request, reply) => {
   const params = z.object({ id: z.string().min(1) }).parse(request.params);
   const body = z
     .object({
-      envelope: envelopeSchema,
+      // The opening player prepares the game locally, then creates it with the
+      // signed first move in one request. The relay only stores the metadata.
+      gameId: z.string().min(1).max(100),
+      gameSalt: z.string().min(1).max(200),
       keyShare: z.string().min(1).max(4096).optional(),
+      envelope: envelopeSchema,
     })
     .parse(request.body);
 
@@ -2006,26 +1974,23 @@ app.post("/api/games/:id/rematch/start", async (request, reply) => {
     return reply.code(403).send({ error: "not a participant" });
   }
 
-  let rematch = db
-    .prepare("SELECT * FROM rematch_requests WHERE game_id = ?")
-    .get(params.id) as unknown as RematchRow | undefined;
-  if (!rematch || rematch.status !== "requested") {
-    return reply.code(409).send({ error: "no pending rematch" });
-  }
-  if (rematch.requested_by !== pubkey || rematch.first_player !== pubkey) {
-    return reply.code(409).send({ error: "only the opening player can start the rematch" });
-  }
-  if (!rematch.new_game_id || !rematch.pending_game_salt) {
-    return reply.code(409).send({ error: "rematch already started" });
+  if (body.gameId === params.id || gameRowById(body.gameId)) {
+    return reply.code(409).send({ error: "game already exists" });
   }
 
-  const newGameId = rematch.new_game_id;
-  if (gameRowById(newGameId)) {
+  const existingRematch = db
+    .prepare("SELECT * FROM rematch_requests WHERE game_id = ?")
+    .get(params.id) as unknown as RematchRow | undefined;
+  if (
+    existingRematch?.new_game_id &&
+    existingRematch.new_game_id !== body.gameId &&
+    gameRowById(existingRematch.new_game_id)
+  ) {
     return reply.code(409).send({ error: "rematch already started" });
   }
 
   const envelope = body.envelope;
-  if (envelope.gameId !== newGameId) {
+  if (envelope.gameId !== body.gameId) {
     return reply.code(400).send({ error: "game id mismatch" });
   }
   if (envelope.actorPubkey !== pubkey) {
@@ -2035,7 +2000,7 @@ app.post("/api/games/:id/rematch/start", async (request, reply) => {
     return reply.code(400).send({ error: "the opening move must be the first move" });
   }
 
-  const genesis = await genesisHash(newGameId);
+  const genesis = await genesisHash(body.gameId);
   if (envelope.prevHash !== genesis) {
     return reply.code(409).send({ error: "stale hash" });
   }
@@ -2055,21 +2020,9 @@ app.post("/api/games/:id/rematch/start", async (request, reply) => {
 
   db.exec("BEGIN IMMEDIATE");
   try {
-    const current = db
-      .prepare("SELECT * FROM rematch_requests WHERE game_id = ?")
-      .get(params.id) as unknown as RematchRow | undefined;
-    if (
-      !current ||
-      current.status !== "requested" ||
-      !current.new_game_id ||
-      !current.pending_game_salt
-    ) {
+    if (gameRowById(body.gameId)) {
       db.exec("ROLLBACK");
-      return reply.code(409).send({ error: "rematch already started" });
-    }
-    if (gameRowById(current.new_game_id)) {
-      db.exec("ROLLBACK");
-      return reply.code(409).send({ error: "rematch already started" });
+      return reply.code(409).send({ error: "game already exists" });
     }
 
     db.prepare(
@@ -2080,10 +2033,10 @@ app.post("/api/games/:id/rematch/start", async (request, reply) => {
        )
        VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, 0, ?, 0, ?)`,
     ).run(
-      current.new_game_id,
-      rematch.first_player,
+      body.gameId,
+      pubkey,
       secondPlayer,
-      current.pending_game_salt,
+      body.gameSalt,
       genesis,
       now,
       now,
@@ -2097,7 +2050,7 @@ app.post("/api/games/:id/rematch/start", async (request, reply) => {
       `INSERT INTO moves (game_id, seq, actor_pubkey, ciphertext, iv, prev_hash, signature, created_at)
        VALUES (?, 1, ?, ?, ?, ?, ?, ?)`,
     ).run(
-      current.new_game_id,
+      body.gameId,
       envelope.actorPubkey,
       envelope.ciphertext,
       envelope.iv,
@@ -2106,11 +2059,21 @@ app.post("/api/games/:id/rematch/start", async (request, reply) => {
       now,
     );
 
+    // The opener has effectively accepted their own request by playing. The
+    // opponent just answers with a move; no separate acceptance is needed.
     db.prepare(
-      `UPDATE rematch_requests
-       SET status = 'accepted', pending_game_salt = NULL, updated_at = ?
-       WHERE game_id = ?`,
-    ).run(now, params.id);
+      `INSERT INTO rematch_requests (
+         game_id, requested_by, first_player, status, new_game_id, created_at, updated_at
+       )
+       VALUES (?, ?, ?, 'accepted', ?, ?, ?)
+       ON CONFLICT(game_id) DO UPDATE SET
+         requested_by = excluded.requested_by,
+         first_player = excluded.first_player,
+         status = 'accepted',
+         declined_by = NULL,
+         new_game_id = excluded.new_game_id,
+         updated_at = excluded.updated_at`,
+    ).run(params.id, pubkey, pubkey, body.gameId, now, now);
 
     db.prepare("UPDATE games SET closed_at = COALESCE(closed_at, ?) WHERE id = ?").run(
       now,
@@ -2123,8 +2086,11 @@ app.post("/api/games/:id/rematch/start", async (request, reply) => {
     throw error;
   }
 
-  const created = gameRowById(newGameId);
-  rematch = db
+  markGameReviewed(params.id, pubkey);
+  ensureGameUnreviewed(params.id, secondPlayer);
+
+  const created = gameRowById(body.gameId);
+  const rematch = db
     .prepare("SELECT * FROM rematch_requests WHERE game_id = ?")
     .get(params.id) as unknown as RematchRow;
 

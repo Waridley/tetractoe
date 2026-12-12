@@ -73,7 +73,6 @@ db.exec(`
     status TEXT NOT NULL,
     declined_by TEXT,
     new_game_id TEXT,
-    pending_game_salt TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     FOREIGN KEY (game_id) REFERENCES games(id) ON DELETE CASCADE
@@ -185,7 +184,6 @@ export interface RematchRow {
   status: "requested" | "declined" | "accepted";
   declined_by: string | null;
   new_game_id: string | null;
-  pending_game_salt: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -248,11 +246,20 @@ if (!hasColumn("key_share")) {
 const rematchColumns = db
   .prepare("PRAGMA table_info(rematch_requests)")
   .all() as unknown as Array<{ name: string }>;
-if (!rematchColumns.some((column) => column.name === "pending_game_salt")) {
-  // A rematch whose opener has not made the first handoff is reserved here but
-  // has no games row yet. The salt lets the opener prepare the first move.
-  db.exec("ALTER TABLE rematch_requests ADD COLUMN pending_game_salt TEXT");
+if (rematchColumns.some((column) => column.name === "pending_game_salt")) {
+  // Older builds reserved the next game's salt here before the opener played.
+  db.exec("ALTER TABLE rematch_requests DROP COLUMN pending_game_salt");
 }
+
+// A short-lived build reserved the next game before the opener played. Those
+// requests never produced a game, so clear them and let Rematch be offered
+// again instead of leaving a request that can never start.
+db.exec(`
+  DELETE FROM rematch_requests
+  WHERE status = 'requested'
+    AND new_game_id IS NOT NULL
+    AND new_game_id NOT IN (SELECT id FROM games);
+`);
 
 // The permanent identity registry is gone. Everything the relay needs about a
 // player (established status, outstanding invites) is derived from games.
@@ -370,7 +377,6 @@ export function publicRematch(row: RematchRow) {
     status: row.status,
     declinedBy: row.declined_by,
     newGameId: row.new_game_id,
-    pendingGameSalt: row.pending_game_salt ?? null,
     updatedAt: row.updated_at,
   };
 }

@@ -1,55 +1,39 @@
-import { genesisHash } from "@tetractoe/crypto";
+import { genesisHash, randomBase64 } from "@tetractoe/crypto";
 import { createInitialState } from "@tetractoe/rules";
-import type { GameMeta, RematchStatus } from "./api";
+import type { GameMeta } from "./api";
 import type { CachedGame } from "./storage";
 
 /**
- * True when the requester opens the rematch. The relay reserves the next game's
- * identity but does not create the game until the opener hands over the first
- * piece, so the client prepares the empty board locally.
+ * Builds the empty board for a rematch the player opens. Nothing is sent to the
+ * relay yet: the game is created only when the opening handoff is made. Backing
+ * out discards this local entry, so the player can request the rematch again.
  */
-export function isPendingRematch(status: RematchStatus): boolean {
-  return Boolean(
-    status.status === "requested" &&
-      status.pendingGameSalt &&
-      status.newGameId &&
-      status.firstPlayer === status.requestedBy,
-  );
-}
-
 export async function buildPendingRematchGame(input: {
-  status: RematchStatus;
+  oldGameId: string;
   myPubkey: string;
   peerPubkey: string;
   peerName: string;
   peerFingerprint: string;
-  keyShare?: string | null;
   now?: string;
-}): Promise<CachedGame | null> {
-  const { status, myPubkey, peerPubkey, peerName, peerFingerprint, keyShare } = input;
-  if (!isPendingRematch(status) || !status.newGameId || !status.pendingGameSalt) {
-    return null;
-  }
-  if (status.firstPlayer !== myPubkey) {
-    return null;
-  }
-
-  const id = status.newGameId;
-  const state = createInitialState();
+}): Promise<CachedGame> {
+  const { oldGameId, myPubkey, peerPubkey, peerName, peerFingerprint } = input;
+  const id = crypto.randomUUID();
+  const gameSalt = randomBase64(32);
   const genesis = await genesisHash(id);
-  const now = input.now ?? status.updatedAt;
+  const now = input.now ?? new Date().toISOString();
+  const state = createInitialState();
   const meta: GameMeta = {
     id,
     playerA: myPubkey,
     playerB: peerPubkey,
-    gameSalt: status.pendingGameSalt,
+    gameSalt,
     genesisHash: genesis,
     createdAt: now,
     updatedAt: now,
     lastSeq: 0,
     lastHash: genesis,
     closedAt: null,
-    keyShare: keyShare ?? null,
+    keyShare: null,
     reviewedAt: null,
     pairToken: null,
   };
@@ -63,6 +47,6 @@ export async function buildPendingRematchGame(input: {
     peerName,
     fingerprint: peerFingerprint,
     resultAcknowledgedAt: null,
-    pendingRematchOf: status.gameId,
+    pendingRematchOf: oldGameId,
   };
 }

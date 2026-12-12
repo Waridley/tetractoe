@@ -271,6 +271,14 @@ export async function loadCachedGame(owner: string, gameId: string): Promise<Cac
   return games.find((item) => item.meta.id === gameId) ?? null;
 }
 
+export async function removeCachedGame(owner: string, gameId: string): Promise<void> {
+  const games = await loadCachedGames(owner);
+  const next = games.filter((item) => item.meta.id !== gameId);
+  if (next.length !== games.length) {
+    await saveCachedGames(owner, next);
+  }
+}
+
 /**
  * Removes the pre-server-side deletion marker key. Those markers are not
  * trusted because they could hide the wrong games; games they named come back

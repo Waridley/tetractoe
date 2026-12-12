@@ -55,8 +55,6 @@ export interface RematchStatus {
   status: "requested" | "declined" | "accepted";
   declinedBy: string | null;
   newGameId: string | null;
-  /** Present only while the requester still owes the opening handoff. */
-  pendingGameSalt: string | null;
   updatedAt: string;
 }
 
@@ -293,21 +291,27 @@ export async function postRematch(
 }
 
 /**
- * Creates a deferred rematch game and records the opener's first handoff in one
- * step. The reserved game id and salt come from the pending rematch request.
+ * Creates the opener's rematch game and records their first handoff in one
+ * step. The client prepared the game id, salt, and signed move locally.
  */
 export async function startRematch(
   gameId: string,
-  envelope: MoveEnvelope,
-  keyShare?: string | null,
+  input: {
+    gameId: string;
+    gameSalt: string;
+    envelope: MoveEnvelope;
+    keyShare?: string | null;
+  },
 ): Promise<{ game: GameMeta; rematch: RematchStatus }> {
   return request<{ game: GameMeta; rematch: RematchStatus }>(
     `/api/games/${encodeURIComponent(gameId)}/rematch/start`,
     {
       method: "POST",
       body: JSON.stringify({
-        envelope,
-        ...(keyShare ? { keyShare } : {}),
+        gameId: input.gameId,
+        gameSalt: input.gameSalt,
+        envelope: input.envelope,
+        ...(input.keyShare ? { keyShare: input.keyShare } : {}),
       }),
     },
   );

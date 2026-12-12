@@ -911,6 +911,42 @@ test("a finished rematch game offers another rematch", async ({ browser, page: p
   await contextB.close();
 });
 
+test("backing out of an unopened rematch discards it", async ({ browser, page: pageA }) => {
+  await openPage(pageA, "/");
+  const inviteLink = await createInvite(pageA);
+
+  const { context: contextB, page: pageB } = await acceptInvite(browser, inviteLink);
+
+  await forfeitGame(pageB);
+  await pageB.getByRole("button", { name: "Rematch" }).click();
+  await expect(pageB.locator(".status")).toContainText("Your turn", { timeout: 15_000 });
+  await expect(pageB.locator(".status")).toContainText("opening piece");
+
+  // No game has reached the relay, so the opponent has nothing to open.
+  await openPage(pageA, "/");
+  await expect(
+    pageA.locator('section[aria-labelledby="games-heading"] .card-list .card'),
+  ).toHaveCount(0);
+
+  // Backing out drops the local board and restores the Rematch button.
+  await pageB.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(pageB.getByRole("heading", { name: "Active Games" })).toBeVisible();
+  await expect(
+    pageB.locator('section[aria-labelledby="games-heading"] .card-list .card'),
+  ).toHaveCount(0);
+  const reviewCards = pageB.locator('section[aria-labelledby="review-heading"] .card');
+  await expect(reviewCards).toHaveCount(1);
+  await reviewCards.first().click();
+  await expect(pageB.getByRole("button", { name: "Rematch" })).toBeVisible();
+
+  // The player can decide again and get a fresh opening board.
+  await pageB.getByRole("button", { name: "Rematch" }).click();
+  await expect(pageB.locator(".status")).toContainText("Your turn", { timeout: 15_000 });
+  await expect(pageB.locator(".status")).toContainText("opening piece");
+
+  await contextB.close();
+});
+
 test("Done does not answer a rematch request and a decline blocks another request", async ({ browser, page: pageA }) => {
   await openPage(pageA, "/");
   const inviteLink = await createInvite(pageA);
