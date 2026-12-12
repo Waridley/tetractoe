@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { DatabaseSync } from "node:sqlite";
-import { acceptInvite, createInvite, downloadPlayerBackup, E2E_DB_PATH, forfeitGame, newMobilePage, openPage, openScaleDialog, readPlayerCode, runAxe, selectAndHand } from "./helpers";
+import { acceptInvite, createInvite, downloadPlayerBackup, E2E_DB_PATH, forfeitGame, newMobilePage, openPage, openScaleDialog, readPlayerCode, runAxe } from "./helpers";
 
 test("first launch guides a new player through setup, rules, and the tutorial", async ({ page }) => {
   await page.goto("/");
@@ -210,8 +210,6 @@ test("display name changes propagate to an active game peer", async ({ browser, 
   await openPage(pageB, inviteLink);
   await pageB.getByRole("button", { name: "Accept invite and start game" }).click();
   await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
-  await selectAndHand(pageB, "Light Small Round Hollow");
-  await expect(pageB.locator(".status")).toContainText("Waiting for");
 
   await pageA.reload();
   await expect(pageA.getByRole("heading", { name: "Active Games" })).toBeVisible();
@@ -268,8 +266,6 @@ test("identity backup restores the same player on another device", async ({ brow
   // exist when the identity is transferred.
   await pageA.locator(".contact-card").first().getByRole("button", { name: "Play", exact: true }).click();
   await expect(pageA.getByRole("heading", { name: /^Game with / })).toBeVisible();
-  await selectAndHand(pageA, "Light Small Round Hollow");
-  await expect(pageA.locator(".status")).toContainText("Waiting for");
   await pageA.getByRole("button", { name: "Back", exact: true }).click();
   await expect(pageA.getByRole("heading", { name: "Active Games" })).toBeVisible();
   // Wait for the new active game to reach the local save before exporting it.
@@ -315,7 +311,7 @@ test("identity backup restores the same player on another device", async ({ brow
   await pageC.locator('section[aria-labelledby="games-heading"] .card').click();
   await expect(pageC.getByRole("heading", { name: /^Game with / })).toBeVisible();
   await expect(pageC.getByRole("button", { name: "A1, empty" })).toBeVisible();
-  await expect(pageC.locator(".status")).toContainText("Waiting for");
+  await expect(pageC.locator(".status")).toContainText("Your turn");
 
   expect(errors).toEqual([]);
   await contextB.close();

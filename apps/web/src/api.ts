@@ -27,7 +27,6 @@ export interface InviteProof {
 }
 
 export interface CreateGameOptions {
-  firstPlayer?: string;
   pairToken?: string | null;
   inviteProof?: InviteProof;
   keyShare?: string;
@@ -243,9 +242,6 @@ export async function createGame(
   options: CreateGameOptions = {},
 ): Promise<GameMeta> {
   const payload: Record<string, unknown> = { peerPubkey };
-  if (options.firstPlayer) {
-    payload.firstPlayer = options.firstPlayer;
-  }
   if (options.pairToken) {
     payload.pairToken = options.pairToken;
   }
@@ -262,56 +258,6 @@ export async function createGame(
     { signal: options.signal },
   );
   return data.game;
-}
-
-export interface CreateGameWithMoveOptions {
-  gameId: string;
-  gameSalt: string;
-  envelope: MoveEnvelope;
-  pairToken?: string | null;
-  inviteProof?: InviteProof;
-  keyShare?: string | null;
-  signal?: AbortSignal;
-}
-
-/**
- * Creates a new game together with the opener's first handoff. The client
- * prepared the game id, salt, and signed move before contacting the relay.
- */
-export async function createGameWithMove(
-  peerPubkey: string,
-  options: CreateGameWithMoveOptions,
-): Promise<{ game: GameMeta; match: MatchStatus | null; existing: boolean }> {
-  const payload: Record<string, unknown> = {
-    peerPubkey,
-    gameId: options.gameId,
-    gameSalt: options.gameSalt,
-    envelope: options.envelope,
-  };
-  if (options.pairToken) {
-    payload.pairToken = options.pairToken;
-  }
-  if (options.inviteProof) {
-    payload.invite = options.inviteProof;
-  }
-  if (options.keyShare) {
-    payload.keyShare = options.keyShare;
-  }
-
-  const data = await requestWithPow<{
-    game: GameMeta;
-    match?: MatchStatus | null;
-    existing?: boolean;
-  }>(
-    "/api/games",
-    (pow) => ({ ...payload, ...(pow ? { pow } : {}) }),
-    { signal: options.signal },
-  );
-  return {
-    game: data.game,
-    match: data.match ?? null,
-    existing: Boolean(data.existing),
-  };
 }
 
 export async function getGameOffers(gameId: string): Promise<GameOffers> {
@@ -341,30 +287,39 @@ export async function postRematch(
 }
 
 /**
- * Creates the opener's rematch game and records their first handoff in one
- * step. The client prepared the game id, salt, and signed move locally.
+ * Requests a rematch and includes the opener's first handoff. The relay creates
+ * the game and stores the handoff as its first move.
  */
-export async function startRematch(
+export async function postRematchWithOpening(
   gameId: string,
   input: {
+    firstPlayer: string;
     gameId: string;
     gameSalt: string;
     envelope: MoveEnvelope;
     keyShare?: string | null;
   },
 ): Promise<{ game: GameMeta; rematch: RematchStatus }> {
-  return request<{ game: GameMeta; rematch: RematchStatus }>(
-    `/api/games/${encodeURIComponent(gameId)}/rematch/start`,
+  const data = await request<{ game?: GameMeta; rematch: RematchStatus }>(
+    `/api/games/${encodeURIComponent(gameId)}/rematch`,
     {
       method: "POST",
       body: JSON.stringify({
-        gameId: input.gameId,
-        gameSalt: input.gameSalt,
-        envelope: input.envelope,
+        action: "accept",
+        firstPlayer: input.firstPlayer,
+        firstMove: {
+          gameId: input.gameId,
+          gameSalt: input.gameSalt,
+          envelope: input.envelope,
+        },
         ...(input.keyShare ? { keyShare: input.keyShare } : {}),
       }),
     },
   );
+  if (!data.game) {
+    throw new Error("Could not open the rematch.");
+  }
+  return { game: data.game, rematch: data.rematch };
 }
 
 export async function postMatch(

@@ -697,13 +697,11 @@ export function HomeScreen({
           return;
         }
         removedContactsRef.current = removedContacts;
-        const visibleCached = cached
-          .filter((game) => !game.pendingRematchOf && !game.pendingMatch)
-          .map((game) => ({
-            ...game,
-            resultAcknowledgedAt:
-              game.resultAcknowledgedAt ?? game.meta.reviewedAt ?? null,
-          }));
+        const visibleCached = cached.map((game) => ({
+          ...game,
+          resultAcknowledgedAt:
+            game.resultAcknowledgedAt ?? game.meta.reviewedAt ?? null,
+        }));
         gamesRef.current = visibleCached;
         setGames(visibleCached);
         if (visibleCached.length > 0) {

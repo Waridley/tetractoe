@@ -65,7 +65,6 @@ test("first remote move offers notifications and enables them", async ({
 
   const { context: contextB, page: pageB } = await acceptInvite(browser, inviteLink, {
     prepare: installNotificationStubs,
-    open: false,
   });
 
   const requestCount = () =>
@@ -109,7 +108,7 @@ test("declining notifications leaves the setting off", async ({ browser, page: p
   const { context: contextB, page: pageB } = await acceptInvite(
     browser,
     inviteLink,
-    { prepare: installNotificationStubs, open: false },
+    { prepare: installNotificationStubs },
   );
 
   await selectAndHand(pageB, "Light Small Round Hollow");
@@ -142,12 +141,10 @@ test("notification game deep link opens the matching game", async ({ browser, pa
 
   const { context: contextB, page: pageB } = await acceptInvite(browser, inviteLink);
 
-  const gameId = await pageB.evaluate(() => {
-    const id = new URL(window.location.href).searchParams.get("game");
-    if (!id) {
-      throw new Error("Game id is missing");
-    }
-    return id;
+  const gameId = await pageB.evaluate(async () => {
+    const response = await fetch("/api/games");
+    const data = await response.json();
+    return data.games[0].id as string;
   });
 
   await openPage(pageB, `/?game=${encodeURIComponent(gameId)}`);
@@ -176,7 +173,7 @@ test("nudge is offered after six hours and sends a reminder", async ({
   const { context: contextB, page: pageB } = await acceptInvite(
     browser,
     inviteLink,
-    { prepare: installNotificationStubs, open: false },
+    { prepare: installNotificationStubs },
   );
 
   // The accepting player sends the first move and enables notifications, so
@@ -252,7 +249,7 @@ test("a nudge opt-out hides the opponent's nudge button", async ({
   const { context: contextB, page: pageB } = await acceptInvite(
     browser,
     inviteLink,
-    { prepare: installNotificationStubs, open: false },
+    { prepare: installNotificationStubs },
   );
 
   // Enable notifications, then opt out of nudges before sending any moves so
@@ -351,12 +348,10 @@ test("notification navigation from contact details replaces the stack", async ({
 
   const { context: contextB, page: pageB } = await acceptInvite(browser, inviteLink);
 
-  const gameId = await pageB.evaluate(() => {
-    const id = new URL(window.location.href).searchParams.get("game");
-    if (!id) {
-      throw new Error("Game id is missing");
-    }
-    return id;
+  const gameId = await pageB.evaluate(async () => {
+    const response = await fetch("/api/games");
+    const data = (await response.json()) as { games: Array<{ id: string }> };
+    return data.games[0].id;
   });
 
   await pageA.reload();

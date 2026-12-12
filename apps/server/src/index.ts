@@ -1363,15 +1363,10 @@ const inviteProofSchema = z.object({
 
 const createGameSchema = z.object({
   peerPubkey: z.string().min(1).max(500),
-  firstPlayer: z.string().min(1).max(500).optional(),
   invite: inviteProofSchema.optional(),
   pairToken: z.string().min(1).max(2000).optional(),
   // Opaque per-game KEM metadata. The relay stores and returns it verbatim.
   keyShare: z.string().min(1).max(4096).optional(),
-  // When present, the game is created together with its opening handoff.
-  gameId: z.string().min(1).max(100).optional(),
-  gameSalt: z.string().min(1).max(200).optional(),
-  envelope: envelopeSchema.optional(),
   pow: powProofSchema.optional(),
 });
 
@@ -1394,65 +1389,20 @@ app.post("/api/games", async (request, reply) => {
     return reply.code(400).send({ error: "invalid peer public key" });
   }
 
-  if (body.firstPlayer !== undefined && body.firstPlayer !== pubkey && body.firstPlayer !== body.peerPubkey) {
-    return reply.code(400).send({ error: "first player must be a participant" });
-  }
-
   const restriction = activeRestriction(body.peerPubkey, pubkey);
   if (restriction) {
     return matchBlockedReply(reply, restriction);
   }
 
-  const playerA = body.firstPlayer ?? pubkey;
-  const playerB = playerA === pubkey ? body.peerPubkey : pubkey;
+  // The relay chooses the opener for a new game. A client cannot claim the
+  // first move; the creator opens for now.
+  const playerA = pubkey;
+  const playerB = body.peerPubkey;
 
   // Reusing the single open game for this pair writes no row, so it is free.
   const openGame = openGameForPair(playerA, playerB);
   if (openGame) {
     return reply.code(200).send({ game: gameMeta(openGame), existing: true });
-  }
-
-  let firstMove: PreparedFirstMove | undefined;
-  if (body.gameId || body.gameSalt || body.envelope) {
-    if (!body.gameId || !body.gameSalt || !body.envelope) {
-      return reply.code(400).send({ error: "incomplete opening move" });
-    }
-    if (body.firstPlayer !== undefined && body.firstPlayer !== pubkey) {
-      return reply
-        .code(400)
-        .send({ error: "the opening player must make the first move" });
-    }
-    if (gameRowById(body.gameId)) {
-      return reply.code(409).send({ error: "game already exists" });
-    }
-
-    const envelope = body.envelope;
-    if (envelope.gameId !== body.gameId) {
-      return reply.code(400).send({ error: "game id mismatch" });
-    }
-    if (envelope.actorPubkey !== pubkey) {
-      return reply.code(403).send({ error: "actor does not match session" });
-    }
-    if (envelope.seq !== 1) {
-      return reply.code(400).send({ error: "the opening move must be the first move" });
-    }
-
-    const genesis = await genesisHash(body.gameId);
-    if (envelope.prevHash !== genesis) {
-      return reply.code(409).send({ error: "stale hash" });
-    }
-    const actorJwk = parsePubkey(envelope.actorPubkey);
-    if (!actorJwk || !(await verifyEnvelope(envelope, actorJwk))) {
-      return reply.code(400).send({ error: "invalid envelope signature" });
-    }
-
-    firstMove = {
-      gameId: body.gameId,
-      gameSalt: body.gameSalt,
-      genesis,
-      hash: await hashEnvelope(envelope),
-      envelope,
-    };
   }
 
   const pairToken = verifyPairToken(
@@ -1532,10 +1482,8 @@ app.post("/api/games", async (request, reply) => {
     decision,
     undefined,
     body.keyShare,
-    firstMove,
   );
 
-  let match: ReturnType<typeof publicMatch> | null = null;
   if (!existing) {
     const now = new Date().toISOString();
     db.prepare(
@@ -1543,11 +1491,6 @@ app.post("/api/games", async (request, reply) => {
        VALUES (?, ?, 'requested', ?, ?)
        ON CONFLICT(game_id) DO NOTHING`,
     ).run(row.id, pubkey, now, now);
-
-    const matchRow = db
-      .prepare("SELECT * FROM match_requests WHERE game_id = ?")
-      .get(row.id) as unknown as MatchRequestRow | undefined;
-    match = matchRow ? publicMatch(matchRow) : null;
 
     void notifyOtherParticipant(
       row,
@@ -1557,7 +1500,7 @@ app.post("/api/games", async (request, reply) => {
     emitGameHint(row, "offers");
   }
 
-  return reply.code(existing ? 200 : 201).send({ game: gameMeta(row), match, existing });
+  return reply.code(existing ? 200 : 201).send({ game: gameMeta(row), existing });
 });
 
 app.post("/api/pow/challenge", async (request, reply) => {
@@ -1869,6 +1812,14 @@ app.post("/api/games/:id/rematch", async (request, reply) => {
       firstPlayer: z.string().min(1).max(500).optional(),
       durationMinutes: z.number().int().min(0).max(525_600).nullable().optional(),
       keyShare: z.string().min(1).max(4096).optional(),
+      // Present when the requester opens. Null/absent means the opponent opens.
+      firstMove: z
+        .object({
+          gameId: z.string().min(1).max(100),
+          gameSalt: z.string().min(1).max(200),
+          envelope: envelopeSchema,
+        })
+        .optional(),
     })
     .parse(request.body);
 
@@ -1950,19 +1901,72 @@ app.post("/api/games/:id/rematch", async (request, reply) => {
       return reply.code(400).send({ error: "first player must be a participant" });
     }
 
-    // Create the rematch game immediately so the other player can accept by
-    // sending a move instead of pressing an explicit accept button. The old
-    // game is closed inside the same transaction as the insert.
+    // The requester opens when they lost; the first handoff travels with the
+    // request. Otherwise the opponent opens and the game is created without a
+    // first move so they can accept by playing.
     const now = new Date().toISOString();
     const secondPlayer = body.firstPlayer === game.player_a ? game.player_b : game.player_a;
-    const { row: created } = await createOrReuseGame(
+    const requesterOpens = body.firstPlayer === pubkey;
+    const openGame = openGameForPair(body.firstPlayer, secondPlayer);
+    if (openGame && openGame.id !== params.id) {
+      return reply.code(409).send({ error: "a game is already open with this player" });
+    }
+
+    let preparedFirstMove: PreparedFirstMove | undefined;
+    if (requesterOpens) {
+      if (!body.firstMove) {
+        return reply.code(400).send({ error: "the opening move is required" });
+      }
+      if (body.firstMove.gameId === params.id || gameRowById(body.firstMove.gameId)) {
+        return reply.code(409).send({ error: "game already exists" });
+      }
+
+      const envelope = body.firstMove.envelope;
+      if (envelope.gameId !== body.firstMove.gameId) {
+        return reply.code(400).send({ error: "game id mismatch" });
+      }
+      if (envelope.actorPubkey !== pubkey) {
+        return reply.code(403).send({ error: "actor does not match session" });
+      }
+      if (envelope.seq !== 1) {
+        return reply.code(400).send({ error: "the opening move must be the first move" });
+      }
+
+      const genesis = await genesisHash(body.firstMove.gameId);
+      if (envelope.prevHash !== genesis) {
+        return reply.code(409).send({ error: "stale hash" });
+      }
+      const actorJwk = parsePubkey(envelope.actorPubkey);
+      if (!actorJwk || !(await verifyEnvelope(envelope, actorJwk))) {
+        return reply.code(400).send({ error: "invalid envelope signature" });
+      }
+
+      preparedFirstMove = {
+        gameId: body.firstMove.gameId,
+        gameSalt: body.firstMove.gameSalt,
+        genesis,
+        hash: await hashEnvelope(envelope),
+        envelope,
+      };
+    } else if (body.firstMove) {
+      return reply
+        .code(400)
+        .send({ error: "only the opening player can make the first move" });
+    }
+
+    const { row: created, existing } = await createOrReuseGame(
       body.firstPlayer,
       secondPlayer,
       pubkey,
       { chargeInvite: false, requiresPow: false },
       params.id,
       body.keyShare,
+      preparedFirstMove,
     );
+    if (requesterOpens && (existing || created.id !== preparedFirstMove!.gameId)) {
+      return reply.code(409).send({ error: "a game is already open with this player" });
+    }
+
     const inserted = db.prepare(
       `INSERT INTO rematch_requests (game_id, requested_by, first_player, status, new_game_id, created_at, updated_at)
        VALUES (?, ?, ?, 'requested', ?, ?, ?)
@@ -1987,7 +1991,10 @@ app.post("/api/games/:id/rematch", async (request, reply) => {
       emitGameHint(requestedOldGame, "offers");
     }
 
-    return { rematch: publicRematch(rematch) };
+    return {
+      rematch: publicRematch(rematch),
+      ...(requesterOpens ? { game: gameMeta(created) } : {}),
+    };
   }
 
   if (rematch.status === "declined") {
@@ -2041,176 +2048,6 @@ app.post("/api/games/:id/rematch", async (request, reply) => {
   }
 
   return { rematch: publicRematch(rematch) };
-});
-
-app.post("/api/games/:id/rematch/start", async (request, reply) => {
-  const pubkey = requireAuth(request, reply);
-  if (!pubkey) {
-    return;
-  }
-  if (!rateLimitPubkey(pubkey, "rematch-start", 60)) {
-    return reply.code(429).send({ error: "too many rematch starts" });
-  }
-
-  const params = z.object({ id: z.string().min(1) }).parse(request.params);
-  const body = z
-    .object({
-      // The opening player prepares the game locally, then creates it with the
-      // signed first move in one request. The relay only stores the metadata.
-      gameId: z.string().min(1).max(100),
-      gameSalt: z.string().min(1).max(200),
-      keyShare: z.string().min(1).max(4096).optional(),
-      envelope: envelopeSchema,
-    })
-    .parse(request.body);
-
-  const game = db
-    .prepare("SELECT * FROM games WHERE id = ?")
-    .get(params.id) as unknown as GameRow | undefined;
-  if (!game) {
-    return reply.code(404).send({ error: "game not found" });
-  }
-  if (game.player_a !== pubkey && game.player_b !== pubkey) {
-    return reply.code(403).send({ error: "not a participant" });
-  }
-
-  if (body.gameId === params.id || gameRowById(body.gameId)) {
-    return reply.code(409).send({ error: "game already exists" });
-  }
-
-  const existingRematch = db
-    .prepare("SELECT * FROM rematch_requests WHERE game_id = ?")
-    .get(params.id) as unknown as RematchRow | undefined;
-  if (
-    existingRematch?.new_game_id &&
-    existingRematch.new_game_id !== body.gameId &&
-    gameRowById(existingRematch.new_game_id)
-  ) {
-    return reply.code(409).send({ error: "rematch already started" });
-  }
-
-  const envelope = body.envelope;
-  if (envelope.gameId !== body.gameId) {
-    return reply.code(400).send({ error: "game id mismatch" });
-  }
-  if (envelope.actorPubkey !== pubkey) {
-    return reply.code(403).send({ error: "actor does not match session" });
-  }
-  if (envelope.seq !== 1) {
-    return reply.code(400).send({ error: "the opening move must be the first move" });
-  }
-
-  const genesis = await genesisHash(body.gameId);
-  if (envelope.prevHash !== genesis) {
-    return reply.code(409).send({ error: "stale hash" });
-  }
-
-  const actorJwk = parsePubkey(envelope.actorPubkey);
-  if (!actorJwk || !(await verifyEnvelope(envelope, actorJwk))) {
-    return reply.code(400).send({ error: "invalid envelope signature" });
-  }
-
-  if (capacityReachedFor({ chargeInvite: false, requiresPow: false })) {
-    throw new CapacityReachedError();
-  }
-
-  const hash = await hashEnvelope(envelope);
-  const now = new Date().toISOString();
-  const secondPlayer = game.player_a === pubkey ? game.player_b : game.player_a;
-
-  db.exec("BEGIN IMMEDIATE");
-  try {
-    if (gameRowById(body.gameId)) {
-      db.exec("ROLLBACK");
-      return reply.code(409).send({ error: "game already exists" });
-    }
-
-    db.prepare(
-      `INSERT INTO games (
-         id, player_a, player_b, game_salt, genesis_hash,
-         created_at, updated_at, last_seq, last_hash,
-         last_actor, both_moved, created_by, invite_charged, key_share
-       )
-       VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, 0, ?, 0, ?)`,
-    ).run(
-      body.gameId,
-      pubkey,
-      secondPlayer,
-      body.gameSalt,
-      genesis,
-      now,
-      now,
-      hash,
-      pubkey,
-      pubkey,
-      body.keyShare ?? null,
-    );
-
-    db.prepare(
-      `INSERT INTO moves (game_id, seq, actor_pubkey, ciphertext, iv, prev_hash, signature, created_at)
-       VALUES (?, 1, ?, ?, ?, ?, ?, ?)`,
-    ).run(
-      body.gameId,
-      envelope.actorPubkey,
-      envelope.ciphertext,
-      envelope.iv,
-      envelope.prevHash,
-      envelope.signature,
-      now,
-    );
-
-    // The opener has started the game. The opponent accepts by moving or may
-    // decline instead; either way the game itself exists from this point on.
-    db.prepare(
-      `INSERT INTO rematch_requests (
-         game_id, requested_by, first_player, status, new_game_id, created_at, updated_at
-       )
-       VALUES (?, ?, ?, 'requested', ?, ?, ?)
-       ON CONFLICT(game_id) DO UPDATE SET
-         requested_by = excluded.requested_by,
-         first_player = excluded.first_player,
-         status = 'requested',
-         declined_by = NULL,
-         new_game_id = excluded.new_game_id,
-         updated_at = excluded.updated_at`,
-    ).run(params.id, pubkey, pubkey, body.gameId, now, now);
-
-    db.prepare("UPDATE games SET closed_at = COALESCE(closed_at, ?) WHERE id = ?").run(
-      now,
-      params.id,
-    );
-
-    db.exec("COMMIT");
-  } catch (error) {
-    db.exec("ROLLBACK");
-    throw error;
-  }
-
-  markGameReviewed(params.id, pubkey);
-  ensureGameUnreviewed(params.id, secondPlayer);
-
-  const created = gameRowById(body.gameId);
-  const rematch = db
-    .prepare("SELECT * FROM rematch_requests WHERE game_id = ?")
-    .get(params.id) as unknown as RematchRow;
-
-  if (created) {
-    emitGameHint(created, "move");
-  }
-  const oldGame = gameRowById(params.id);
-  if (oldGame) {
-    emitGameHint(oldGame, "offers");
-  }
-  if (created) {
-    void notifyOtherParticipant(
-      created,
-      pubkey,
-      "Your opponent started the rematch. Make your move.",
-    );
-    return { game: gameMeta(created), rematch: publicRematch(rematch) };
-  }
-
-  return reply.code(409).send({ error: "rematch already started" });
 });
 
 app.post("/api/games/:id/match", async (request, reply) => {
@@ -2523,10 +2360,7 @@ app.post("/api/games/:id/moves", async (request, reply) => {
     const pendingRematch = db
       .prepare("SELECT * FROM rematch_requests WHERE new_game_id = ? AND status = 'requested'")
       .get(params.id) as unknown as RematchRow | undefined;
-    if (
-      pendingRematch &&
-      (pendingRematch.requested_by !== pubkey || envelope.seq > 1)
-    ) {
+    if (pendingRematch && (pendingRematch.requested_by !== pubkey || envelope.seq > 1)) {
       db.prepare(
         "UPDATE rematch_requests SET status = 'accepted', updated_at = ? WHERE game_id = ?",
       ).run(now, pendingRematch.game_id);

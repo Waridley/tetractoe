@@ -6,11 +6,13 @@ import {
   upgradeIdentity,
 } from "@tetractoe/crypto";
 import {
+  createGame,
   createRestriction,
   ensureSession,
   getGame,
   getGames,
   isRelayUnavailable,
+  matchBlockedMessage,
   type GameMeta,
 } from "./api";
 import {
@@ -30,7 +32,6 @@ import {
   loadRemovedContacts,
   migrateLegacyContacts,
   requestPersistentStorage,
-  saveCachedGame,
   saveCachedGames,
   saveContacts,
   saveIdentity,
@@ -44,10 +45,11 @@ import { parsePlayerCode, savePlayerCodeToPasswordManager } from "./playerCode";
 import { backupFileName, createBackupPayload, parseBackup } from "./backup";
 import { applyContactShare, readContactShareFile } from "./contactShare";
 import {
+  createGameKeyShare,
+  peerKemFor,
   peerPubkeyFor,
   publishProfile,
 } from "./game";
-import { buildPendingMatchGame } from "./pendingRematch";
 import { realtime } from "./realtime";
 import { restoreClosedGames } from "./restoreGames";
 import { mergeHistory } from "./history";
@@ -904,25 +906,39 @@ export default function App() {
               ? candidate
               : null;
         }
-        const pending = await buildPendingMatchGame({
-          myPubkey: identity.publicKeyId,
-          peerPubkey: contact.pubkey,
-          peerName: contact.name,
-          peerFingerprint: contact.fingerprint,
+        const peerKem = await peerKemFor(identity, contact.pubkey, contact.kem);
+        const keyShare = await createGameKeyShare(identity, peerKem);
+        const game = await createGame(contact.pubkey, {
           pairToken,
+          ...(keyShare ? { keyShare } : {}),
         });
-        await saveCachedGame(identity.publicKeyId, pending);
-        navigate(
-          { type: "game", gameId: pending.meta.id, peerName: contact.name },
-          { stack },
-        );
+        if (peerKem && contact.kem !== peerKem) {
+          await updateContacts(
+            identity.publicKeyId,
+            contacts.map((item) =>
+              item.pubkey === contact.pubkey ? { ...item, kem: peerKem } : item,
+            ),
+          );
+        }
+        try {
+          await publishGameProfile(game, identity, contact.pubkey);
+        } catch {
+          // Profile publication is best-effort; the game is still playable.
+        }
+        navigate({ type: "game", gameId: game.id, peerName: contact.name }, { stack });
       } catch (caught) {
-        setActionError(caught instanceof Error ? caught.message : "Could not create a game.");
+        if (isRelayUnavailable(caught)) {
+          markRelayUnavailable();
+        }
+        setActionError(
+          matchBlockedMessage(caught) ??
+            (caught instanceof Error ? caught.message : "Could not create a game."),
+        );
       } finally {
         setBusy(false);
       }
     },
-    [identity, navigate],
+    [contacts, identity, markRelayUnavailable, navigate, updateContacts],
   );
 
   const createRematch = useCallback(async (peerPubkey: string, peerName: string, gameId: string) => {
@@ -1153,19 +1169,22 @@ export default function App() {
     setJoinError(null);
     try {
       const peerKem = screen.invite.kem ?? null;
-      const pending = await buildPendingMatchGame({
-        myPubkey: identity.publicKeyId,
-        peerPubkey: screen.invite.pk,
-        peerName: screen.invite.name,
-        peerFingerprint: screen.invite.fingerprint,
+      const keyShare = await createGameKeyShare(identity, peerKem);
+      const game = await createGame(screen.invite.pk, {
         inviteProof: inviteProof(screen.raw),
+        ...(keyShare ? { keyShare } : {}),
       });
-      await saveCachedGame(identity.publicKeyId, pending);
+      try {
+        await publishGameProfile(game, identity, screen.invite.pk);
+      } catch {
+        // Profile publication is best-effort; the game is still playable.
+      }
       const contact: Contact = {
         pubkey: screen.invite.pk,
         name: screen.invite.name,
         fingerprint: screen.invite.fingerprint,
         ...(peerKem ? { kem: peerKem } : {}),
+        ...(game.pairToken ? { pairToken: game.pairToken } : {}),
       };
       await updateContacts(identity.publicKeyId, [
         ...contacts.filter((item) => item.pubkey !== contact.pubkey),
@@ -1182,10 +1201,14 @@ export default function App() {
       } catch {
         // The contact is already back in the contact book.
       }
-      navigate({ type: "game", gameId: pending.meta.id, peerName: contact.name });
+      navigate({ type: "game", gameId: game.id, peerName: contact.name });
     } catch (caught) {
+      if (isRelayUnavailable(caught)) {
+        markRelayUnavailable();
+      }
       setJoinError(
-        caught instanceof Error ? caught.message : "Could not accept the invite.",
+        matchBlockedMessage(caught) ??
+          (caught instanceof Error ? caught.message : "Could not accept the invite."),
       );
     } finally {
       setBusy(false);

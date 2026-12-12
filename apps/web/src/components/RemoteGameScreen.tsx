@@ -5,7 +5,6 @@ import { fingerprintFromJwk, hashEnvelope, type MoveEnvelope } from "@tetractoe/
 import {
   ApiError,
   closeGame,
-  createGameWithMove,
   getGame,
   getGameOffers,
   getGames,
@@ -16,8 +15,8 @@ import {
   postMatch,
   postMove,
   postRematch,
+  postRematchWithOpening,
   sendNudge,
-  startRematch,
 } from "../api";
 import {
   createGameKeyShare,
@@ -67,19 +66,6 @@ import {
 
 const REVIEW_SYNC_TIMEOUT_MS = 1500;
 const NUDGE_AFTER_MS = 1000 * 60 * 60 * 6;
-
-function pendingCreationKind(cached: CachedGame | null): "rematch" | "match" | null {
-  if (!cached) {
-    return null;
-  }
-  if (cached.pendingRematchOf) {
-    return "rematch";
-  }
-  if (cached.pendingMatch) {
-    return "match";
-  }
-  return null;
-}
 
 interface RemoteGameScreenProps {
   identity: StoredIdentity;
@@ -143,14 +129,14 @@ export function RemoteGameScreen({
   const [peerNudgeNotifications, setPeerNudgeNotifications] = useState(true);
   const [notificationPromptOpen, setNotificationPromptOpen] = useState(false);
   const [rematch, setRematch] = useState<RematchStatus | null>(null);
+  const [pendingRematchOf, setPendingRematchOf] = useState<string | null>(null);
   const [match, setMatch] = useState<MatchStatus | null>(null);
   const [activePeerGameId, setActivePeerGameId] = useState<string | null>(null);
   const [declineDialog, setDeclineDialog] = useState<"match" | "rematch" | null>(null);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [forfeitDialogOpen, setForfeitDialogOpen] = useState(false);
-  // An unstarted game exists only in this view. Home drops it from the cache,
-  // so leaving the game screen discards it without special cleanup here.
   const rematchNavigationRef = useRef(false);
+  const rematchStartedRef = useRef(false);
   const deletingRef = useRef(false);
   // Remember the accepted rematch that already existed when this screen opened.
   // A rematch accepted before opening a historical game must not redirect away
@@ -169,6 +155,21 @@ export function RemoteGameScreen({
       state.turn !== playerIndexFor(game, identity.publicKeyId));
   const slowConnect = useDelayedFlag(connecting);
   const slowRefresh = useDelayedFlag(refreshActive);
+
+  // An unstarted rematch exists only in this view. Leaving it behind means the
+  // player backed out, so discard the local board and offer Rematch again.
+  useEffect(() => {
+    return () => {
+      if (rematchStartedRef.current) {
+        return;
+      }
+      const cached = cachedGameRef.current;
+      if (!cached?.pendingRematchOf) {
+        return;
+      }
+      void removeCachedGame(identity.publicKeyId, cached.meta.id).catch(() => {});
+    };
+  }, [identity.publicKeyId]);
 
   async function persistGame(
     gameMeta: GameMeta,
@@ -234,8 +235,9 @@ export function RemoteGameScreen({
     if (!relayReady) {
       return;
     }
-    if (pendingCreationKind(cachedGameRef.current)) {
+    if (cachedGameRef.current?.pendingRematchOf) {
       // The opener has not handed off yet, so the relay has no game to load.
+      setPendingRematchOf(cachedGameRef.current.pendingRematchOf);
       return;
     }
     if (cachedGameRef.current && cachedGameRef.current.state.status !== "active") {
@@ -409,6 +411,7 @@ export function RemoteGameScreen({
           return;
         }
         cachedGameRef.current = cached;
+        setPendingRematchOf(cached.pendingRematchOf ?? null);
         setGame((current) => current ?? cached.meta);
         setState((current) => current ?? cached.state);
         setPeerPubkey((current) => current ?? cached.peer);
@@ -564,9 +567,8 @@ export function RemoteGameScreen({
 
     try {
       const next = applyMove(state, { place, handoff });
-      const cached = cachedGameRef.current;
-      const pendingKind = pendingCreationKind(cached);
-      if (pendingKind) {
+      const pendingFrom = pendingRematchOf ?? cachedGameRef.current?.pendingRematchOf ?? null;
+      if (pendingFrom) {
         // The empty board is local. The opening handoff creates the game on the
         // relay and is recorded as its first move in one request.
         const preferences = await loadNotificationPreferences();
@@ -588,38 +590,18 @@ export function RemoteGameScreen({
           moveGame.genesisHash,
           preferences.nudgeNotifications,
         );
-
-        let created: GameMeta;
-        if (pendingKind === "rematch") {
-          const started = await startRematch(cached!.pendingRematchOf!, {
-            gameId: moveGame.id,
-            gameSalt: moveGame.gameSalt,
-            envelope,
-            keyShare,
-          });
-          created = started.game;
-          setRematch(started.rematch);
-        } else {
-          const createdMatch = await createGameWithMove(peerPubkey, {
-            gameId: moveGame.id,
-            gameSalt: moveGame.gameSalt,
-            envelope,
-            pairToken: moveGame.pairToken,
-            inviteProof: cached!.pendingMatch?.inviteProof,
-            keyShare,
-          });
-          if (createdMatch.existing) {
-            // An open game already exists with this player. Drop the local
-            // board and open the real one instead.
-            await removeCachedGame(identity.publicKeyId, moveGame.id);
-            onOpenGame(createdMatch.game.id, peerDisplayName);
-            return;
-          }
-          created = createdMatch.game;
-          setMatch(createdMatch.match);
-        }
-
+        const started = await postRematchWithOpening(pendingFrom, {
+          firstPlayer: identity.publicKeyId,
+          gameId: moveGame.id,
+          gameSalt: moveGame.gameSalt,
+          envelope,
+          keyShare,
+        });
+        rematchStartedRef.current = true;
+        const created = started.game;
         setGame(created);
+        setPendingRematchOf(null);
+        setRematch(started.rematch);
         setState(next);
         setLatestEnvelope(envelope);
         setPendingPlacement(null);
@@ -797,13 +779,12 @@ export function RemoteGameScreen({
     try {
       const myIndex = playerIndexFor(game, identity.publicKeyId);
       const next = applyMove(state, { place: null, handoff: null, forfeitBy: myIndex });
-      const cached = cachedGameRef.current;
-      const pendingKind = pendingCreationKind(cached);
+      const pendingFrom = pendingRematchOf ?? cachedGameRef.current?.pendingRematchOf ?? null;
       const preferences = await loadNotificationPreferences();
       let envelope: MoveEnvelope;
       let updatedGame: GameMeta;
-      if (pendingKind) {
-        // Forfeiting the local board still creates the game on the relay.
+      if (pendingFrom) {
+        // Forfeiting the local board still creates the rematch on the relay.
         const contactKem = contacts.find(
           (contact) => contact.pubkey === peerPubkey,
         )?.kem;
@@ -822,32 +803,17 @@ export function RemoteGameScreen({
           moveGame.genesisHash,
           preferences.nudgeNotifications,
         );
-        if (pendingKind === "rematch") {
-          const started = await startRematch(cached!.pendingRematchOf!, {
-            gameId: moveGame.id,
-            gameSalt: moveGame.gameSalt,
-            envelope,
-            keyShare,
-          });
-          updatedGame = started.game;
-          setRematch(started.rematch);
-        } else {
-          const createdMatch = await createGameWithMove(peerPubkey, {
-            gameId: moveGame.id,
-            gameSalt: moveGame.gameSalt,
-            envelope,
-            pairToken: moveGame.pairToken,
-            inviteProof: cached!.pendingMatch?.inviteProof,
-            keyShare,
-          });
-          if (createdMatch.existing) {
-            await removeCachedGame(identity.publicKeyId, moveGame.id);
-            onOpenGame(createdMatch.game.id, peerDisplayName);
-            return;
-          }
-          updatedGame = createdMatch.game;
-          setMatch(createdMatch.match);
-        }
+        const started = await postRematchWithOpening(pendingFrom, {
+          firstPlayer: identity.publicKeyId,
+          gameId: moveGame.id,
+          gameSalt: moveGame.gameSalt,
+          envelope,
+          keyShare,
+        });
+        rematchStartedRef.current = true;
+        updatedGame = started.game;
+        setPendingRematchOf(null);
+        setRematch(started.rematch);
       } else {
         const previousHash = latestEnvelope
           ? await hashEnvelope(latestEnvelope)
@@ -1419,13 +1385,13 @@ export function RemoteGameScreen({
     !activePeerGameId;
 
   const rematchNotice = pendingMatchGame
-    ? offerRequestedByMe
-      ? `Match requested. Waiting for ${peerDisplayName} to accept by making a move.`
-      : `${peerDisplayName} wants to play. Making a move accepts the match.`
+    ? state.turn === myIndex
+      ? "Match requested. Making a move accepts the match."
+      : `Match requested. Waiting for ${peerDisplayName} to make the first move.`
     : pendingRematchGame
-      ? offerRequestedByMe
-        ? `Rematch requested. Waiting for ${peerDisplayName} to accept by making a move.`
-        : `${peerDisplayName} wants a rematch. Making a move accepts the rematch.`
+      ? state.turn === myIndex
+        ? "Rematch requested. Making a move accepts the rematch."
+        : `Rematch requested. Waiting for ${peerDisplayName} to make the first move.`
       : declinedMatchGame
         ? `This match was ${declinedOfferCancelled ? "cancelled" : "declined"} and the game was closed.`
         : declinedRematchGame
