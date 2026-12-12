@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createIdentity } from "@tetractoe/crypto";
-import { ensureSession, registerPushSubscription } from "./api";
+import { createGame, ensureSession, registerPushSubscription } from "./api";
 
 interface Call {
   url: string;
@@ -75,6 +75,41 @@ describe("proof-of-work retry", () => {
     expect(calls[3].body).toMatchObject({
       pubkey: identity.publicKeyId,
       nonce: "signed-nonce",
+    });
+  });
+
+  it("retries when the relay replaces the challenge after a level change", async () => {
+    const calls = mockFetch([
+      {
+        status: 428,
+        body: {
+          challenge: "challenge-1",
+          difficulty: 0,
+          expiresAt: Date.now() + 60_000,
+        },
+      },
+      {
+        status: 428,
+        body: {
+          challenge: "challenge-2",
+          difficulty: 0,
+          expiresAt: Date.now() + 60_000,
+        },
+      },
+      { status: 201, body: { game: { id: "game-1" } } },
+    ]);
+
+    await createGame("peer-pubkey");
+
+    expect(calls).toHaveLength(3);
+    expect(calls[0].body).toEqual({ peerPubkey: "peer-pubkey" });
+    expect(calls[1].body).toMatchObject({
+      peerPubkey: "peer-pubkey",
+      pow: { challenge: "challenge-1" },
+    });
+    expect(calls[2].body).toMatchObject({
+      peerPubkey: "peer-pubkey",
+      pow: { challenge: "challenge-2" },
     });
   });
 

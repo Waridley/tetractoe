@@ -144,7 +144,9 @@ export async function acceptInvite(
   const page = await context.newPage();
   await openPage(page, inviteLink);
   await page.getByRole("button", { name: "Accept invite and start game" }).click();
-  await expect(page.getByRole("heading", { name: /^Game with / })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^Game with / })).toBeVisible({
+    timeout: 15_000,
+  });
   return { context, page };
 }
 

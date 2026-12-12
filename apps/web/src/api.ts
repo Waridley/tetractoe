@@ -143,9 +143,13 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return body as T;
 }
 
+const MAX_POW_RETRIES = 3;
+
 /**
- * Sends a POST body that may need a one-time proof of work. The relay answers
- * 428 with the challenge parameters; solve them in a worker and retry once.
+ * Sends a POST body that may need proof of work. The relay answers 428 with the
+ * challenge parameters; solve them in a worker and retry. Challenges can be
+ * replaced while the alert level changes, so retry until the relay accepts the
+ * work or the budget is exhausted.
  */
 async function requestWithPow<T>(
   path: string,
@@ -159,23 +163,31 @@ async function requestWithPow<T>(
       signal: options.signal,
     });
 
-  try {
-    return await send();
-  } catch (caught) {
-    if (caught instanceof ApiError && caught.status === 428) {
+  let pow: { challenge: string; nonce: string } | undefined;
+  let retries = 0;
+
+  while (true) {
+    try {
+      return await send(pow);
+    } catch (caught) {
+      if (!(caught instanceof ApiError) || caught.status !== 428) {
+        throw caught;
+      }
       const body = caught.body as { challenge?: unknown; difficulty?: unknown } | null;
       if (
-        body &&
-        typeof body.challenge === "string" &&
-        typeof body.difficulty === "number"
+        !body ||
+        typeof body.challenge !== "string" ||
+        typeof body.difficulty !== "number" ||
+        retries >= MAX_POW_RETRIES
       ) {
-        const nonce = await solvePow(body.challenge, body.difficulty, {
-          signal: options.signal,
-        });
-        return send({ challenge: body.challenge, nonce });
+        throw caught;
       }
+      retries += 1;
+      const nonce = await solvePow(body.challenge, body.difficulty, {
+        signal: options.signal,
+      });
+      pow = { challenge: body.challenge, nonce };
     }
-    throw caught;
   }
 }
 

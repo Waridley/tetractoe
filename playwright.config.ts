@@ -24,7 +24,9 @@ export default defineConfig({
   },
   webServer: [
     {
-      command: `PORT=${relayPort} DB_PATH="${databasePath}" POW_HEX_NEW_PAIR_COLD=1 POW_HEX_NEW_PAIR_ESTABLISHED=1 POW_HEX_STALE_PAIR=1 npm --workspace apps/server run dev`,
+      // The suite creates many identities from one address. Keep the automatic
+      // alert heuristics from changing proof-of-work difficulty mid-test.
+      command: `PORT=${relayPort} DB_PATH="${databasePath}" POW_HEX_NEW_PAIR_COLD=1 POW_HEX_NEW_PAIR_ESTABLISHED=1 POW_HEX_STALE_PAIR=1 ALERT_AUTH_PUBKEYS_PER_IP=1000 npm --workspace apps/server run dev`,
       url: `${relayUrl}/api/health`,
       reuseExistingServer: false,
       timeout: 120_000,
