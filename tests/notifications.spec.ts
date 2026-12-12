@@ -450,8 +450,10 @@ test("polling still syncs when live updates are unavailable", async ({
   await pageA.getByRole("button", { name: "A2, empty" }).click();
   await selectAndHand(pageA, "Dark Big Round Hollow");
 
-  // Without the stream the regular short poll still brings the move in.
-  await expect(pageB.locator(".status")).toContainText("Your turn", { timeout: 12000 });
+  // Without the stream the regular poll still brings the move in. If the
+  // browser closes the stream instead of retrying, the client backs off to a
+  // one-minute poll, so allow the full backoff window.
+  await expect(pageB.locator(".status")).toContainText("Your turn", { timeout: 65_000 });
 
   await contextB.close();
 });

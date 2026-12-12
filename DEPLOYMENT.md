@@ -42,6 +42,7 @@ npm install
 - `SESSIONS_PER_PUBKEY` — sign-in sessions kept per identity; the soonest to expire is evicted first; default `5`
 - `PUSH_SUBSCRIPTIONS_PER_PUBKEY` — push subscriptions kept per identity; the least recently updated is evicted first; default `10`
 - `ALERT_LEVEL_FILE` — watched override file for adaptive alert levels; default `<database directory>/alert-level`
+- `AUTH_RATE_LIMIT_PER_MINUTE` — per-IP authentication and session attempts per minute at alert levels 0-2; level 3 tightens it to 15; default `120`
 - `ALERT_SESSION_GROWTH_PER_MINUTE` / `ALERT_SESSION_GROWTH_TICKS` / `ALERT_AUTH_PUBKEYS_PER_IP` / `ALERT_DOWNGRADE_TICKS` — heuristic tuning; normally leave unset
 - `DB_MAX_PAGES` — hard SQLite page ceiling; default `100,000` pages (about 400 MB)
 - `NODE_ENV` — set to `production` for CSP and secure cookies

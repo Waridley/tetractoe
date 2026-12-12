@@ -260,6 +260,7 @@ const alert = new AlertController({
     sessionGrowthPerMinute: envInteger("ALERT_SESSION_GROWTH_PER_MINUTE", 2000, 1),
     sessionGrowthTicks: envInteger("ALERT_SESSION_GROWTH_TICKS", 5, 1),
     distinctAuthPubkeysPerIp: envInteger("ALERT_AUTH_PUBKEYS_PER_IP", 50, 1),
+    authRateLimitPerMinute: envInteger("AUTH_RATE_LIMIT_PER_MINUTE", 120, 1),
     downgradeTicks: envInteger("ALERT_DOWNGRADE_TICKS", 10, 1),
   },
   filePath: ALERT_LEVEL_FILE,

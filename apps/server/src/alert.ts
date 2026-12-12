@@ -24,6 +24,8 @@ export interface AlertThresholds {
   sessionGrowthTicks: number;
   /** Distinct pubkeys one address may authenticate in a single tick. */
   distinctAuthPubkeysPerIp: number;
+  /** Per-IP auth requests allowed per minute at level 0-2. */
+  authRateLimitPerMinute: number;
   /** Consecutive safe ticks required before stepping down one level. */
   downgradeTicks: number;
 }
@@ -249,9 +251,11 @@ export class AlertController {
     return this.level() >= 3;
   }
 
-  /** Per-IP auth rate limit: 120/min normally, 15/min from level 3. */
+  /** Per-IP auth rate limit: configured normally, tightened to 15/min from level 3. */
   authRateLimit(): number {
-    return this.level() >= 3 ? 15 : 120;
+    return this.level() >= 3
+      ? Math.min(15, this.thresholds.authRateLimitPerMinute)
+      : this.thresholds.authRateLimitPerMinute;
   }
 
   /**

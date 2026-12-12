@@ -18,6 +18,7 @@ const THRESHOLDS: AlertThresholds = {
   sessionGrowthPerMinute: 2000,
   sessionGrowthTicks: 5,
   distinctAuthPubkeysPerIp: 50,
+  authRateLimitPerMinute: 120,
   downgradeTicks: 10,
 };
 
