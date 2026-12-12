@@ -13,8 +13,7 @@ A change is complete only after:
 3. The production relay is running the current code.
 4. The result is committed.
 5. If a remote is configured, the commit is pushed.
-6. The VPS deployment is updated and verified.
-7. The final response reports the commands run, test results, commit hash, and production URL.
+6. The final response reports the commands run, test results, commit hash, and production URL.
 
 ## Required commands after every change
 
@@ -100,25 +99,6 @@ Do not force-push or rewrite history unless explicitly requested.
 
 Preserve unrelated user work. If the working tree contains changes unrelated to the current task, leave them untouched unless the user asks you to include them.
 
-## Deploy to the VPS
-
-After tests, build, commit, and push, pull the commit on the VPS and run:
-
-```bash
-./scripts/deploy-docker.sh
-```
-
-The script builds the image, starts the relay and Caddy, and waits for the relay health endpoint and app root to respond. Set `TETRACTOE_DOMAIN` in `.env` on the VPS to the public hostname; never commit the real domain. Caddy obtains the certificate and proxies to the relay over the Compose network. Set `TETRACTOE_PUBLIC_URL` to the public HTTPS URL to include it in the script output.
-
-Verify the public deployment:
-
-```bash
-curl -fsS https://<public-host>/api/health
-curl -fsS -o /dev/null -w '%{http_code}\n' https://<public-host>/
-```
-
-Keep the Caddy TLS configuration, `COOKIE_SECURE=true`, and the relay's loopback-only publication intact. Do not expose the relay directly to the public internet without HTTPS.
-
 ## UI copy
 
 Write player-facing copy: the text shown in the interface, such as buttons, headings, hints, and messages. Do not expose implementation details or security mechanisms in the interface. Players care about playing the game, not how it is built or protected.
@@ -132,6 +112,7 @@ Prefer plain outcomes: "you're offline", "saved games", "invite link", "move not
 - Keep the end-to-end encryption and blind-relay model intact.
 - Keep accessibility behavior and existing UI constraints unless the task explicitly changes them.
 - Prefer a single status bar per screen (`ScreenStatus`) and keep contextual feedback next to its action with `InlineFeedback`. Do not add empty reserved slots, a global "connected" banner, or standalone throbbers.
+- Avoid "jumpy" or erratic UI. Re-use or pre-allocate space for elements instead of inserting or appending them unless explicitly granted an exception.
 - Keep rule validation on the client; the relay validates envelope integrity and metadata only.
 - Do not expose secrets, private keys, or local database contents.
 - Report any command that could not be run and why.
