@@ -906,7 +906,7 @@ test("a finished rematch game offers another rematch", async ({ browser, page: p
     'section[aria-labelledby="games-heading"] .card-list .card',
   );
   await expect(activeCardsA).toHaveCount(1, { timeout: 15_000 });
-  await expect(activeCardsA).toContainText("Your turn");
+  await expect(activeCardsA).toContainText("make a move to accept", { timeout: 15_000 });
 
   await contextB.close();
 });
