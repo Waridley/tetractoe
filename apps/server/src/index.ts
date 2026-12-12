@@ -16,6 +16,7 @@ import {
   randomBase64,
   verifyEnvelope,
   verifyText,
+  type MoveEnvelope,
 } from "@tetractoe/crypto";
 import { applyAlertPolicy, classifyCreation, shouldRejectCreation } from "./admission.js";
 import { AlertController } from "./alert.js";
@@ -1222,6 +1223,14 @@ interface GameCreation {
  * capacity rejection leaves the old game open instead of closing it with no
  * replacement.
  */
+interface PreparedFirstMove {
+  gameId: string;
+  gameSalt: string;
+  genesis: string;
+  hash: string;
+  envelope: MoveEnvelope;
+}
+
 async function createOrReuseGame(
   playerA: string,
   playerB: string,
@@ -1229,10 +1238,11 @@ async function createOrReuseGame(
   decision: { chargeInvite: boolean; requiresPow: boolean },
   supersedeGameId?: string,
   keyShare?: string,
+  firstMove?: PreparedFirstMove,
 ): Promise<GameCreation> {
-  const gameSalt = randomBase64(32);
-  const gameId = randomUUID();
-  const genesis = await genesisHash(gameId);
+  const gameSalt = firstMove?.gameSalt ?? randomBase64(32);
+  const gameId = firstMove?.gameId ?? randomUUID();
+  const genesis = firstMove?.genesis ?? (await genesisHash(gameId));
   const now = new Date().toISOString();
 
   db.exec("BEGIN IMMEDIATE");
@@ -1270,26 +1280,62 @@ async function createOrReuseGame(
       throw new CapacityReachedError();
     }
 
-    db.prepare(
-      `INSERT INTO games (
-         id, player_a, player_b, game_salt, genesis_hash,
-         created_at, updated_at, last_seq, last_hash,
-         last_actor, both_moved, created_by, invite_charged, key_share
-       )
-       VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, NULL, 0, ?, ?, ?)`,
-    ).run(
-      gameId,
-      playerA,
-      playerB,
-      gameSalt,
-      genesis,
-      now,
-      now,
-      genesis,
-      createdBy,
-      decision.chargeInvite ? 1 : 0,
-      keyShare ?? null,
-    );
+    if (firstMove) {
+      db.prepare(
+        `INSERT INTO games (
+           id, player_a, player_b, game_salt, genesis_hash,
+           created_at, updated_at, last_seq, last_hash,
+           last_actor, both_moved, created_by, invite_charged, key_share
+         )
+         VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, 0, ?, ?, ?)`,
+      ).run(
+        gameId,
+        playerA,
+        playerB,
+        gameSalt,
+        genesis,
+        now,
+        now,
+        firstMove.hash,
+        createdBy,
+        createdBy,
+        decision.chargeInvite ? 1 : 0,
+        keyShare ?? null,
+      );
+      db.prepare(
+        `INSERT INTO moves (game_id, seq, actor_pubkey, ciphertext, iv, prev_hash, signature, created_at)
+         VALUES (?, 1, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        gameId,
+        firstMove.envelope.actorPubkey,
+        firstMove.envelope.ciphertext,
+        firstMove.envelope.iv,
+        firstMove.envelope.prevHash,
+        firstMove.envelope.signature,
+        now,
+      );
+    } else {
+      db.prepare(
+        `INSERT INTO games (
+           id, player_a, player_b, game_salt, genesis_hash,
+           created_at, updated_at, last_seq, last_hash,
+           last_actor, both_moved, created_by, invite_charged, key_share
+         )
+         VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, NULL, 0, ?, ?, ?)`,
+      ).run(
+        gameId,
+        playerA,
+        playerB,
+        gameSalt,
+        genesis,
+        now,
+        now,
+        genesis,
+        createdBy,
+        decision.chargeInvite ? 1 : 0,
+        keyShare ?? null,
+      );
+    }
 
     if (supersedeGameId) {
       db.prepare("UPDATE games SET closed_at = COALESCE(closed_at, ?) WHERE id = ?").run(
@@ -1322,6 +1368,10 @@ const createGameSchema = z.object({
   pairToken: z.string().min(1).max(2000).optional(),
   // Opaque per-game KEM metadata. The relay stores and returns it verbatim.
   keyShare: z.string().min(1).max(4096).optional(),
+  // When present, the game is created together with its opening handoff.
+  gameId: z.string().min(1).max(100).optional(),
+  gameSalt: z.string().min(1).max(200).optional(),
+  envelope: envelopeSchema.optional(),
   pow: powProofSchema.optional(),
 });
 
@@ -1360,6 +1410,49 @@ app.post("/api/games", async (request, reply) => {
   const openGame = openGameForPair(playerA, playerB);
   if (openGame) {
     return reply.code(200).send({ game: gameMeta(openGame), existing: true });
+  }
+
+  let firstMove: PreparedFirstMove | undefined;
+  if (body.gameId || body.gameSalt || body.envelope) {
+    if (!body.gameId || !body.gameSalt || !body.envelope) {
+      return reply.code(400).send({ error: "incomplete opening move" });
+    }
+    if (body.firstPlayer !== undefined && body.firstPlayer !== pubkey) {
+      return reply
+        .code(400)
+        .send({ error: "the opening player must make the first move" });
+    }
+    if (gameRowById(body.gameId)) {
+      return reply.code(409).send({ error: "game already exists" });
+    }
+
+    const envelope = body.envelope;
+    if (envelope.gameId !== body.gameId) {
+      return reply.code(400).send({ error: "game id mismatch" });
+    }
+    if (envelope.actorPubkey !== pubkey) {
+      return reply.code(403).send({ error: "actor does not match session" });
+    }
+    if (envelope.seq !== 1) {
+      return reply.code(400).send({ error: "the opening move must be the first move" });
+    }
+
+    const genesis = await genesisHash(body.gameId);
+    if (envelope.prevHash !== genesis) {
+      return reply.code(409).send({ error: "stale hash" });
+    }
+    const actorJwk = parsePubkey(envelope.actorPubkey);
+    if (!actorJwk || !(await verifyEnvelope(envelope, actorJwk))) {
+      return reply.code(400).send({ error: "invalid envelope signature" });
+    }
+
+    firstMove = {
+      gameId: body.gameId,
+      gameSalt: body.gameSalt,
+      genesis,
+      hash: await hashEnvelope(envelope),
+      envelope,
+    };
   }
 
   const pairToken = verifyPairToken(
@@ -1439,8 +1532,10 @@ app.post("/api/games", async (request, reply) => {
     decision,
     undefined,
     body.keyShare,
+    firstMove,
   );
 
+  let match: ReturnType<typeof publicMatch> | null = null;
   if (!existing) {
     const now = new Date().toISOString();
     db.prepare(
@@ -1448,6 +1543,11 @@ app.post("/api/games", async (request, reply) => {
        VALUES (?, ?, 'requested', ?, ?)
        ON CONFLICT(game_id) DO NOTHING`,
     ).run(row.id, pubkey, now, now);
+
+    const matchRow = db
+      .prepare("SELECT * FROM match_requests WHERE game_id = ?")
+      .get(row.id) as unknown as MatchRequestRow | undefined;
+    match = matchRow ? publicMatch(matchRow) : null;
 
     void notifyOtherParticipant(
       row,
@@ -1457,7 +1557,7 @@ app.post("/api/games", async (request, reply) => {
     emitGameHint(row, "offers");
   }
 
-  return reply.code(existing ? 200 : 201).send({ game: gameMeta(row), existing });
+  return reply.code(existing ? 200 : 201).send({ game: gameMeta(row), match, existing });
 });
 
 app.post("/api/pow/challenge", async (request, reply) => {
@@ -2059,17 +2159,17 @@ app.post("/api/games/:id/rematch/start", async (request, reply) => {
       now,
     );
 
-    // The opener has effectively accepted their own request by playing. The
-    // opponent just answers with a move; no separate acceptance is needed.
+    // The opener has started the game. The opponent accepts by moving or may
+    // decline instead; either way the game itself exists from this point on.
     db.prepare(
       `INSERT INTO rematch_requests (
          game_id, requested_by, first_player, status, new_game_id, created_at, updated_at
        )
-       VALUES (?, ?, ?, 'accepted', ?, ?, ?)
+       VALUES (?, ?, ?, 'requested', ?, ?, ?)
        ON CONFLICT(game_id) DO UPDATE SET
          requested_by = excluded.requested_by,
          first_player = excluded.first_player,
-         status = 'accepted',
+         status = 'requested',
          declined_by = NULL,
          new_game_id = excluded.new_game_id,
          updated_at = excluded.updated_at`,
@@ -2417,11 +2517,16 @@ app.post("/api/games/:id/moves", async (request, reply) => {
       Math.max(1, envelope.seq - 1),
     );
 
-    // A move from the player who did not request the rematch accepts it.
+    // A move from the other player accepts the rematch. A later move from the
+    // requester (for example a forfeit before the opponent replies) also closes
+    // the offer, since the game is already under way.
     const pendingRematch = db
       .prepare("SELECT * FROM rematch_requests WHERE new_game_id = ? AND status = 'requested'")
       .get(params.id) as unknown as RematchRow | undefined;
-    if (pendingRematch && pendingRematch.requested_by !== pubkey) {
+    if (
+      pendingRematch &&
+      (pendingRematch.requested_by !== pubkey || envelope.seq > 1)
+    ) {
       db.prepare(
         "UPDATE rematch_requests SET status = 'accepted', updated_at = ? WHERE game_id = ?",
       ).run(now, pendingRematch.game_id);
@@ -2431,7 +2536,7 @@ app.post("/api/games/:id/moves", async (request, reply) => {
     const pendingMatch = db
       .prepare("SELECT * FROM match_requests WHERE game_id = ? AND status = 'requested'")
       .get(params.id) as unknown as MatchRequestRow | undefined;
-    if (pendingMatch && pendingMatch.requested_by !== pubkey) {
+    if (pendingMatch && (pendingMatch.requested_by !== pubkey || envelope.seq > 1)) {
       db.prepare(
         "UPDATE match_requests SET status = 'accepted', updated_at = ? WHERE game_id = ?",
       ).run(now, params.id);

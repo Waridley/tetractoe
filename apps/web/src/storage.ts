@@ -1,6 +1,6 @@
 import { isKemPublicKey, type Identity } from "@tetractoe/crypto";
 import type { GameState } from "@tetractoe/rules";
-import type { GameMeta } from "./api";
+import type { GameMeta, InviteProof } from "./api";
 import { mergeHistory } from "./history";
 import type { StatsStore } from "./stats";
 import { saveNotificationGames } from "./notificationStore";
@@ -61,6 +61,13 @@ export interface CachedGame {
    * creates it on the relay. Holds the finished game it replaces.
    */
   pendingRematchOf?: string;
+  /**
+   * Set on a locally prepared new game until the opener's first handoff. The
+   * invite proof is retained when the game began from an invite link.
+   */
+  pendingMatch?: {
+    inviteProof?: InviteProof;
+  };
 }
 
 interface GameCache {

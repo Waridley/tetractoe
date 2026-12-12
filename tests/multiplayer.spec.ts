@@ -9,16 +9,16 @@ test("active game cards stand out from the status box in every theme", async ({
   await openPage(pageA, "/");
   const inviteLink = await createInvite(pageA);
 
-  const { context: contextB, page: pageB } = await acceptInvite(browser, inviteLink);
+  const { context: contextB, page: pageB } = await acceptInvite(browser, inviteLink, {
+    open: false,
+  });
 
   await pageA.reload();
   await expect(pageA.getByRole("heading", { name: "Active Games" })).toBeVisible();
-  // The accepting player starts, so the inviter is waiting on the opponent.
-  const waitingCard = pageA.locator(
-    'section[aria-labelledby="games-heading"] .card',
-  );
-  await expect(waitingCard).toHaveCount(1);
-  await expect(waitingCard).not.toHaveClass(/card-active/);
+  // Nothing reaches the inviter until the accepting player hands off.
+  await expect(
+    pageA.locator('section[aria-labelledby="games-heading"] .card'),
+  ).toHaveCount(0);
 
   await selectAndHand(pageB, "Light Small Round Hollow");
   await expect(pageB.locator(".status")).toContainText("Waiting for");
@@ -193,6 +193,8 @@ test("players can export and share contact game history", async ({ browser, page
   await openPage(pageB, inviteLink);
   await pageB.getByRole("button", { name: "Accept invite and start game" }).click();
   await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
+  await selectAndHand(pageB, "Light Small Round Hollow");
+  await expect(pageB.locator(".status")).toContainText("Waiting for");
   await pageB.getByRole("button", { name: "Back", exact: true }).click();
   await expect(pageB.getByRole("heading", { name: "Active Games" })).toBeVisible();
   await pageB.getByRole("button", { name: "Edit display name" }).click();
@@ -310,6 +312,8 @@ test("contact details show the active game and log, and blocking moves the conta
   await expect(pageA.locator(".game-last-action")).toHaveText(
     /^(Game started|You moved|Opponent moved|Ended) /,
   );
+  await selectAndHand(pageA, "Light Small Round Hollow");
+  await expect(pageA.locator(".status")).toContainText("Waiting for");
   await pageA.getByRole("button", { name: "Back", exact: true }).click();
   await expect(pageA.getByRole("heading", { name: "Active Games" })).toBeVisible();
 
@@ -438,13 +442,13 @@ test("forfeit at any time ends the game and Done files it in the log", async ({ 
 
   const { context: contextB, page: pageB } = await acceptInvite(browser, inviteLink);
 
-  // The accepting player is player 0 and has the first turn. The inviter
-  // can still forfeit while waiting.
+  // The accepting player handed off, so the inviter has the first turn and
+  // can still forfeit before moving.
   await pageA.reload();
   await expect(pageA.getByRole("heading", { name: "Active Games" })).toBeVisible();
   await pageA.getByRole("button", { name: /^Game with / }).first().click();
   await expect(pageA.getByRole("heading", { name: /^Game with / })).toBeVisible();
-  await expect(pageA.locator(".status")).toContainText("Waiting for");
+  await expect(pageA.locator(".status")).toContainText("Your turn");
   await expect(pageA.getByRole("button", { name: "Forfeit" })).toBeVisible();
 
   // Forfeiting asks for confirmation, and cancelling leaves the game active.
@@ -453,7 +457,7 @@ test("forfeit at any time ends the game and Done files it in the log", async ({ 
   await expect(forfeitDialog).toBeVisible();
   await forfeitDialog.getByRole("button", { name: "Cancel" }).click();
   await expect(forfeitDialog).toBeHidden();
-  await expect(pageA.locator(".status")).toContainText("Waiting for");
+  await expect(pageA.locator(".status")).toContainText("Your turn");
 
   await forfeitGame(pageA);
   await expect(pageA.locator(".status")).toContainText("You forfeited");
@@ -906,7 +910,7 @@ test("a finished rematch game offers another rematch", async ({ browser, page: p
     'section[aria-labelledby="games-heading"] .card-list .card',
   );
   await expect(activeCardsA).toHaveCount(1, { timeout: 15_000 });
-  await expect(activeCardsA).toContainText("Your turn");
+  await expect(activeCardsA).toContainText("make a move to accept");
 
   await contextB.close();
 });
@@ -1155,6 +1159,7 @@ test("a zero-time decline applies no pause", async ({ browser, page: pageA }) =>
   await expect(contactB.getByRole("button", { name: "Play", exact: true })).toBeEnabled();
   await contactB.getByRole("button", { name: "Play", exact: true }).click();
   await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
+  await selectAndHand(pageB, "Light Small Round Hollow");
   await expect(pageB.getByText(/Match requested/)).toBeVisible();
 
   await contextB.close();
@@ -1363,7 +1368,9 @@ test("full asynchronous game reaches a winning line", async ({ browser, page: pa
   await expect(pageA.getByRole("heading", { name: "Active Games" })).toBeVisible();
   const inviteLink = await createInvite(pageA);
 
-  const { context: contextB, page: pageB } = await acceptInvite(browser, inviteLink);
+  const { context: contextB, page: pageB } = await acceptInvite(browser, inviteLink, {
+    open: false,
+  });
 
   // The accepting player is player 0; the inviter is player 1.
   await selectAndHand(pageB, "Light Small Round Hollow");

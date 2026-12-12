@@ -133,6 +133,8 @@ export async function acceptInvite(
   options: {
     prepare?: (context: BrowserContext) => Promise<void>;
     viewport?: { width: number; height: number };
+    /** Open the game by handing over the first piece after accepting. */
+    open?: boolean;
   } = {},
 ) {
   const context = await browser.newContext({
@@ -147,6 +149,11 @@ export async function acceptInvite(
   await expect(page.getByRole("heading", { name: /^Game with / })).toBeVisible({
     timeout: 15_000,
   });
+  if (options.open !== false) {
+    await selectAndHand(page, "Light Small Round Hollow");
+    // Wait for the relay to create the game and record the handoff.
+    await expect(page.locator(".status")).toContainText("Waiting for");
+  }
   return { context, page };
 }
 
