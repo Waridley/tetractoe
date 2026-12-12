@@ -16,6 +16,7 @@ import {
   postMove,
   postRematch,
   sendNudge,
+  startRematch,
 } from "../api";
 import {
   createGameKeyShare,
@@ -41,6 +42,7 @@ import {
   type StoredIdentity,
 } from "../storage";
 import { mergeHistory } from "../history";
+import { buildPendingRematchGame, isPendingRematch } from "../pendingRematch";
 import { recordGames } from "../stats";
 import { repairPeerStatsFromDigests } from "../statsRepair";
 import { GameView } from "./GameView";
@@ -126,6 +128,7 @@ export function RemoteGameScreen({
   const [peerNudgeNotifications, setPeerNudgeNotifications] = useState(true);
   const [notificationPromptOpen, setNotificationPromptOpen] = useState(false);
   const [rematch, setRematch] = useState<RematchStatus | null>(null);
+  const [pendingRematchOf, setPendingRematchOf] = useState<string | null>(null);
   const [match, setMatch] = useState<MatchStatus | null>(null);
   const [activePeerGameId, setActivePeerGameId] = useState<string | null>(null);
   const [declineDialog, setDeclineDialog] = useState<"match" | "rematch" | null>(null);
@@ -213,6 +216,11 @@ export function RemoteGameScreen({
 
   const refresh = useCallback(async (manual = false) => {
     if (!relayReady) {
+      return;
+    }
+    if (cachedGameRef.current?.pendingRematchOf) {
+      // The opener has not handed off yet, so the relay has no game to load.
+      setPendingRematchOf(cachedGameRef.current.pendingRematchOf);
       return;
     }
     if (cachedGameRef.current && cachedGameRef.current.state.status !== "active") {
@@ -386,6 +394,7 @@ export function RemoteGameScreen({
           return;
         }
         cachedGameRef.current = cached;
+        setPendingRematchOf(cached.pendingRematchOf ?? null);
         setGame((current) => current ?? cached.meta);
         setState((current) => current ?? cached.state);
         setPeerPubkey((current) => current ?? cached.peer);
@@ -541,6 +550,72 @@ export function RemoteGameScreen({
 
     try {
       const next = applyMove(state, { place, handoff });
+      const pendingFrom = pendingRematchOf ?? cachedGameRef.current?.pendingRematchOf ?? null;
+      if (pendingFrom) {
+        // The empty board is a local preview. The opening handoff creates the
+        // game on the relay and is recorded as its first move in one step.
+        const previousHash = game.genesisHash;
+        const preferences = await loadNotificationPreferences();
+        const envelope = await createMoveEnvelope(
+          game,
+          next,
+          identity,
+          peerPubkey,
+          previousHash,
+          preferences.nudgeNotifications,
+        );
+        const started = await startRematch(pendingFrom, envelope, game.keyShare ?? undefined);
+        const created = started.game;
+        setGame(created);
+        setPendingRematchOf(null);
+        setRematch(started.rematch);
+        setState(next);
+        setLatestEnvelope(envelope);
+        setPendingPlacement(null);
+        setSelectedPiece(null);
+        setMessage(
+          next.status === "active"
+            ? "Move sent."
+            : "Game over. Review the result, then press Done or Rematch.",
+        );
+        if (next.status !== "active") {
+          void markGameOver(created.id).catch(() => {});
+        }
+        if (
+          historyRef.current &&
+          historyRef.current[historyRef.current.length - 1]?.seq === state.seq
+        ) {
+          historyRef.current = [...historyRef.current, next];
+        } else {
+          historyRef.current = null;
+        }
+        await persistGame(
+          created,
+          next,
+          peerPubkey,
+          peerDisplayName,
+          peerFingerprint,
+          historyRef.current,
+        );
+        try {
+          await recordGames(identity.publicKeyId, [
+            {
+              gameId: created.id,
+              peer: peerPubkey,
+              myIndex: playerIndexFor(created, identity.publicKeyId),
+              state: next,
+              history: historyRef.current ?? undefined,
+              savedAt: created.updatedAt,
+            },
+          ]);
+        } catch {
+          // Statistics are a local convenience; the move remains committed.
+        }
+        maybeOfferMoveNotifications();
+        void publishProfile(created, identity, peerPubkey).catch(() => {});
+        return;
+      }
+
       const previousHash = latestEnvelope ? await hashEnvelope(latestEnvelope) : game.genesisHash;
       const preferences = await loadNotificationPreferences();
       const envelope = await createMoveEnvelope(
@@ -681,10 +756,20 @@ export function RemoteGameScreen({
         previousHash,
         preferences.nudgeNotifications,
       );
-      const result = await postMove(game.id, envelope);
-      const updatedGame: GameMeta = result.pairToken
-        ? { ...game, pairToken: result.pairToken }
-        : game;
+      const pendingFrom = pendingRematchOf ?? cachedGameRef.current?.pendingRematchOf ?? null;
+      let updatedGame: GameMeta;
+      if (pendingFrom) {
+        // Forfeiting the empty preview still starts the rematch on the relay.
+        const started = await startRematch(pendingFrom, envelope, game.keyShare ?? undefined);
+        updatedGame = started.game;
+        setPendingRematchOf(null);
+        setRematch(started.rematch);
+      } else {
+        const result = await postMove(game.id, envelope);
+        updatedGame = result.pairToken
+          ? { ...game, pairToken: result.pairToken }
+          : game;
+      }
       if (updatedGame !== game) {
         setGame(updatedGame);
       }
@@ -906,6 +991,19 @@ export function RemoteGameScreen({
         undefined,
         keyShare ?? undefined,
       );
+      if (isPendingRematch(status)) {
+        const pending = await buildPendingRematchGame({
+          status,
+          myPubkey: identity.publicKeyId,
+          peerPubkey,
+          peerName: peerDisplayName,
+          peerFingerprint: peerFingerprint ?? "",
+          keyShare: keyShare ?? null,
+        });
+        if (pending) {
+          await saveCachedGame(identity.publicKeyId, pending);
+        }
+      }
       setRematch(status);
       if (status.newGameId && status.newGameId !== gameId) {
         await openRematchGame(status.newGameId);

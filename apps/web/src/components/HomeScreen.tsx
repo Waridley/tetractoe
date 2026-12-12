@@ -47,6 +47,7 @@ import {
   type RecoveredPeer,
 } from "../contactRecovery";
 import { compareActiveGames, compareGamesByEndedDesc, gameStatus, isActiveGame } from "../gameSummary";
+import { buildPendingRematchGame, isPendingRematch } from "../pendingRematch";
 import { mergeHistory } from "../history";
 import { syncAcknowledgedReviews } from "../reviewSync";
 import { recordGames, type GameStatsInput } from "../stats";
@@ -321,10 +322,28 @@ export function HomeScreen({
         }),
       );
 
+      const offersByGameId = new Map<string, GameOffers>();
+      for (const summary of summaries) {
+        if (summary.offers) {
+          offersByGameId.set(summary.meta.id, summary.offers);
+        }
+      }
+      for (const entry of cachedOfferResults) {
+        if (entry) {
+          offersByGameId.set(entry.id, entry.offers);
+        }
+      }
+
       const merged: LoadedGame[] = [...summaries];
       for (const cached of gamesRef.current) {
         if (summaryIds.has(cached.meta.id)) {
           continue;
+        }
+        if (cached.pendingRematchOf) {
+          const linked = offersByGameId.get(cached.pendingRematchOf)?.rematch;
+          if (!linked || linked.status !== "requested" || linked.newGameId !== cached.meta.id) {
+            continue;
+          }
         }
         const serverMeta = attemptedIds.has(cached.meta.id)
           ? undefined
@@ -332,7 +351,7 @@ export function HomeScreen({
         const archived =
           cached.state.status !== "active" ||
           Boolean((serverMeta ?? cached.meta).closedAt);
-        if (!archived && !serverIds.has(cached.meta.id)) {
+        if (!archived && !serverIds.has(cached.meta.id) && !cached.pendingRematchOf) {
           continue;
         }
         merged.push({
@@ -372,6 +391,7 @@ export function HomeScreen({
         peerName: canonicalNames.get(game.peer) ?? game.peerName,
         fingerprint: game.fingerprint || peerFingerprints.get(game.peer) || "",
         resultAcknowledgedAt: game.resultAcknowledgedAt ?? null,
+        ...(game.pendingRematchOf ? { pendingRematchOf: game.pendingRematchOf } : {}),
       }));
 
       gamesRef.current = namedGames;
@@ -405,7 +425,9 @@ export function HomeScreen({
             // Keep standalone closed games (restored or device-only archives)
             // that this particular refresh did not load.
             const preserved = stored.filter(
-              (game) => !namedIds.has(game.meta.id) && game.meta.closedAt !== null,
+              (game) =>
+                !namedIds.has(game.meta.id) &&
+                (game.meta.closedAt !== null || Boolean(game.pendingRematchOf)),
             );
             await saveCachedGames(
               owner,
@@ -589,6 +611,19 @@ export function HomeScreen({
         undefined,
         keyShare ?? undefined,
       );
+      if (isPendingRematch(status)) {
+        const pending = await buildPendingRematchGame({
+          status,
+          myPubkey: identity.publicKeyId,
+          peerPubkey: summary.peer,
+          peerName: summary.peerName,
+          peerFingerprint: summary.fingerprint,
+          keyShare: keyShare ?? null,
+        });
+        if (pending) {
+          await saveCachedGame(identity.publicKeyId, pending);
+        }
+      }
       if (status.newGameId && status.newGameId !== summary.meta.id) {
         const reviewed: CachedGame = {
           ...summary,

@@ -56,6 +56,11 @@ export interface CachedGame {
   peerName: string;
   fingerprint: string;
   resultAcknowledgedAt?: string | null;
+  /**
+   * Set on a locally prepared rematch game until the opener's first handoff
+   * creates it on the relay. Holds the finished game it replaces.
+   */
+  pendingRematchOf?: string;
 }
 
 interface GameCache {

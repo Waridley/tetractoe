@@ -880,10 +880,33 @@ test("a finished rematch game offers another rematch", async ({ browser, page: p
   await expect(pageB.locator(".status")).toContainText("You forfeited");
   await expect(pageB.getByRole("button", { name: "Rematch" })).toBeVisible();
   await pageB.getByRole("button", { name: "Rematch" }).click();
+
+  // The loser opens this rematch, so they get an empty board awaiting their
+  // opening handoff instead of a request to wait for the opponent.
   await expect(pageB.locator(".status")).toContainText("Your turn", { timeout: 15_000 });
+  await expect(pageB.locator(".status")).toContainText("opening piece");
   await expect(
     pageB.getByRole("status").filter({ hasText: "accept by making a move" }),
-  ).toBeVisible();
+  ).toHaveCount(0);
+
+  // The opponent cannot see the rematch until that handoff creates it.
+  await openPage(pageA, "/");
+  await expect(pageA.getByRole("heading", { name: "Active Games" })).toBeVisible();
+  await expect(
+    pageA.locator('section[aria-labelledby="games-heading"] .card-list .card'),
+  ).toHaveCount(0);
+
+  await selectAndHand(pageB, "Light Small Round Hollow");
+  await expect(pageB.locator(".status")).toContainText("Waiting for");
+
+  // The handoff creates the game, and the opponent now has the first move.
+  await openPage(pageA, "/");
+  await expect(pageA.getByRole("heading", { name: "Active Games" })).toBeVisible();
+  const activeCardsA = pageA.locator(
+    'section[aria-labelledby="games-heading"] .card-list .card',
+  );
+  await expect(activeCardsA).toHaveCount(1, { timeout: 15_000 });
+  await expect(activeCardsA).toContainText("Your turn");
 
   await contextB.close();
 });
@@ -898,69 +921,77 @@ test("Done does not answer a rematch request and a decline blocks another reques
   });
 
   await forfeitGame(pageB);
-  await pageB.getByRole("button", { name: "Rematch" }).click();
+  await expect(pageB.locator(".status")).toContainText("You forfeited");
 
-  // The requester enters the pending game and waits for a move from the winner.
-  await expect(pageB.locator(".status")).toContainText("Your turn", { timeout: 15_000 });
+  // The winner requests the rematch. The loser opens, so the winner waits.
+  await openPage(pageA, "/");
+  await expect(pageA.getByRole("heading", { name: "Active Games" })).toBeVisible();
+  const reviewCardsA = pageA.locator('section[aria-labelledby="review-heading"] .card');
+  await expect(reviewCardsA).toHaveCount(1);
+  await reviewCardsA.first().click();
+  await pageA.getByRole("button", { name: "Rematch" }).click();
+
+  await expect(pageA.locator(".status")).toContainText("Waiting for", { timeout: 15_000 });
   await expect(
-    pageB.getByRole("status").filter({ hasText: "accept by making a move" }),
+    pageA.getByRole("status").filter({ hasText: "accept by making a move" }),
   ).toBeVisible();
 
-  await pageA.reload();
-  await expect(pageA.getByRole("heading", { name: "Active Games" })).toBeVisible();
-  const reviewCards = pageA.locator('section[aria-labelledby="review-heading"] .card');
-  await expect(reviewCards).toContainText("Rematch wanted");
-  const activeCards = pageA.locator('section[aria-labelledby="games-heading"] .card-list .card');
-  await expect(activeCards).toHaveCount(1, { timeout: 15_000 });
-  await expect(activeCards).toContainText("make a move to accept");
+  // The opponent sees the pending game but has not answered it.
+  await openPage(pageB, "/");
+  await expect(pageB.getByRole("heading", { name: "Active Games" })).toBeVisible();
+  const reviewCardsB = pageB.locator('section[aria-labelledby="review-heading"] .card');
+  await expect(reviewCardsB).toContainText("Rematch wanted");
+  const activeCardsB = pageB.locator('section[aria-labelledby="games-heading"] .card-list .card');
+  await expect(activeCardsB).toHaveCount(1, { timeout: 15_000 });
+  await expect(activeCardsB).toContainText("make a move to accept");
 
-  await reviewCards.first().click();
+  await reviewCardsB.first().click();
 
   // Done only files the result; the pending request is still open.
-  await pageA.getByRole("button", { name: "Done" }).click();
-  await expect(pageA.getByRole("heading", { name: "Active Games" })).toBeVisible();
-  await expect(reviewCards).toHaveCount(0);
-  await expect(activeCards).toHaveCount(1);
-  await pageA.locator(".game-log summary").click();
-  await expect(pageA.locator(".game-log .card")).toHaveCount(1);
-  await pageA.locator(".game-log .card").first().click();
-  await expect(pageA.getByRole("button", { name: "Accept rematch" })).toHaveCount(0);
-  await expect(pageA.getByRole("button", { name: "Decline" })).toHaveCount(0);
-  await expect(pageA.getByRole("button", { name: "Cancel rematch" })).toHaveCount(0);
-  await pageA.getByRole("button", { name: "Go to active game" }).click();
-  await expect(pageA.getByRole("heading", { name: /^Game with / })).toBeVisible();
-  await expect(pageA.getByText(/Making a move accepts/)).toBeVisible();
-  await expect(pageA.getByRole("button", { name: "Decline rematch" })).toBeVisible();
+  await pageB.getByRole("button", { name: "Done" }).click();
+  await expect(pageB.getByRole("heading", { name: "Active Games" })).toBeVisible();
+  await expect(reviewCardsB).toHaveCount(0);
+  await expect(activeCardsB).toHaveCount(1);
+  await pageB.locator(".game-log summary").click();
+  await expect(pageB.locator(".game-log .card")).toHaveCount(1);
+  await pageB.locator(".game-log .card").first().click();
+  await expect(pageB.getByRole("button", { name: "Accept rematch" })).toHaveCount(0);
+  await expect(pageB.getByRole("button", { name: "Decline" })).toHaveCount(0);
+  await expect(pageB.getByRole("button", { name: "Cancel rematch" })).toHaveCount(0);
+  await pageB.getByRole("button", { name: "Go to active game" }).click();
+  await expect(pageB.getByRole("heading", { name: /^Game with / })).toBeVisible();
+  await expect(pageB.getByText(/Making a move accepts/)).toBeVisible();
+  await expect(pageB.getByRole("button", { name: "Decline rematch" })).toBeVisible();
 
-  await pageA.getByRole("button", { name: "Decline rematch" }).click();
-  const declineDialog = pageA.getByRole("dialog", { name: /Decline Rematch with/ });
+  await pageB.getByRole("button", { name: "Decline rematch" }).click();
+  const declineDialog = pageB.getByRole("dialog", { name: /Decline Rematch with/ });
   await expect(declineDialog).toBeVisible();
   await declineDialog.locator("#decline-duration").selectOption("60");
   await declineDialog.getByRole("button", { name: "Decline rematch" }).click();
   await expect(
-    pageA.getByText(/This rematch was declined and the game was closed/),
+    pageB.getByText(/This rematch was declined and the game was closed/),
   ).toBeVisible();
-  await expect(pageA.getByRole("button", { name: /Rematch/ })).toHaveCount(0);
+  await expect(pageB.getByRole("button", { name: /Rematch/ })).toHaveCount(0);
 
   // The requester's pending game is closed and the request cannot be repeated.
   await expect(
-    pageB.getByText(/This rematch was declined and the game was closed/),
+    pageA.getByText(/This rematch was declined and the game was closed/),
   ).toBeVisible({ timeout: 15_000 });
-  await expect(pageB.getByRole("button", { name: /Rematch/ })).toHaveCount(0);
-  await expect(pageB.getByRole("button", { name: "Decline" })).toHaveCount(0);
+  await expect(pageA.getByRole("button", { name: /Rematch/ })).toHaveCount(0);
+  await expect(pageA.getByRole("button", { name: "Decline" })).toHaveCount(0);
 
-  await pageB.getByRole("button", { name: "Back", exact: true }).click();
-  await expect(pageB.getByRole("heading", { name: "Active Games" })).toBeVisible();
+  await pageA.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(pageA.getByRole("heading", { name: "Active Games" })).toBeVisible();
   await expect(
-    pageB.locator('section[aria-labelledby="games-heading"] .card-list .card'),
+    pageA.locator('section[aria-labelledby="games-heading"] .card-list .card'),
   ).toHaveCount(0);
-  await pageB.locator(".game-log summary").click();
-  const logCardsB = pageB.locator(".game-log .card");
-  await expect(logCardsB).toHaveCount(1);
-  await expect(logCardsB).toContainText("Rematch declined");
-  await logCardsB.first().click();
-  await expect(pageB.getByText(/declined a rematch/)).toBeVisible();
-  await expect(pageB.getByRole("button", { name: /Rematch/ })).toHaveCount(0);
+  await pageA.locator(".game-log summary").click();
+  const logCardsA = pageA.locator(".game-log .card");
+  await expect(logCardsA).toHaveCount(1);
+  await expect(logCardsA).toContainText("Rematch declined");
+  await logCardsA.first().click();
+  await expect(pageA.getByText(/declined a rematch/)).toBeVisible();
+  await expect(pageA.getByRole("button", { name: /Rematch/ })).toHaveCount(0);
 
   await contextB.close();
 });
