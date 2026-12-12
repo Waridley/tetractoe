@@ -1083,7 +1083,8 @@ export function HomeScreen({
         <h2 id="invite-heading">Invite Someone</h2>
         <p className="muted">
           Create an invite link to share with the other player. Anyone who has the
-          link can use it until it expires.
+          link can use it until it expires, and accepting it adds them to your
+          contacts.
         </p>
         <label htmlFor="invite-expiry">Invite link expires</label>
         <select
