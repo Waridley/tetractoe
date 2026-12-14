@@ -11,20 +11,16 @@ import {
   markGameOver,
   markGameReviewed,
   matchBlockedMessage,
-  postRematch,
   type GameOffers,
   type MatchRestriction,
 } from "../api";
 import { backupFileName, createBackupPayload } from "../backup";
 import { fallbackDisplayName } from "../displayNames";
 import {
-  createGameKeyShare,
   loadGameState,
   loadPeerProfile,
-  peerKemFor,
   peerPubkeyFor,
   playerIndexFor,
-  rematchFirstPlayer,
 } from "../game";
 import { createInvite, inviteUrl, INVITE_TTL_OPTIONS, DEFAULT_INVITE_TTL_DAYS } from "../invite";
 import {
@@ -47,10 +43,10 @@ import {
   type RecoveredPeer,
 } from "../contactRecovery";
 import { compareActiveGames, compareGamesByEndedDesc, gameStatus, isActiveGame } from "../gameSummary";
-import { buildPendingRematchGame } from "../pendingRematch";
+import { startRematch } from "../rematch";
 import { mergeHistory } from "../history";
 import { syncAcknowledgedReviews } from "../reviewSync";
-import { recordGames, type GameStatsInput } from "../stats";
+import { recordGames, statsInputsForCachedGames } from "../stats";
 import { peerDigestsFromGames, repairPeerStatsFromDigests } from "../statsRepair";
 import type { StatusIndicatorState } from "./StatusIndicator";
 import { ScreenStatus } from "./ScreenStatus";
@@ -419,15 +415,7 @@ export function HomeScreen({
       }
 
       try {
-        const entries: GameStatsInput[] = summaries.map((summary) => ({
-          gameId: summary.meta.id,
-          peer: summary.peer,
-          myIndex: summary.myIndex,
-          state: summary.state,
-          history: summary.history,
-          savedAt: summary.meta.updatedAt,
-        }));
-        await recordGames(owner, entries);
+        await recordGames(owner, statsInputsForCachedGames(summaries));
       } catch {
         // Statistics are a local convenience; game loading still succeeds.
       }
@@ -578,34 +566,24 @@ export function HomeScreen({
     setReviewError(null);
 
     try {
-      if (rematchFirstPlayer(summary.state, summary.meta) === identity.publicKeyId) {
-        // This player opens, so the board can be prepared locally. The relay
-        // hears nothing until the opening handoff.
-        const pending = await buildPendingRematchGame({
-          oldGameId: summary.meta.id,
-          myPubkey: identity.publicKeyId,
-          peerPubkey: summary.peer,
-          peerName: summary.peerName,
-          peerFingerprint: summary.fingerprint,
-        });
-        await saveCachedGame(identity.publicKeyId, pending);
-        onOpenGame(pending.meta.id, summary.peerName);
+      const started = await startRematch({
+        identity,
+        game: summary.meta,
+        state: summary.state,
+        peerPubkey: summary.peer,
+        peerName: summary.peerName,
+        peerFingerprint: summary.fingerprint,
+        knownKem: contactsRef.current.find(
+          (contact) => contact.pubkey === summary.peer,
+        )?.kem,
+      });
+
+      if (started.kind === "pending") {
+        onOpenGame(started.game.meta.id, summary.peerName);
         return;
       }
 
-      const contactKem = contactsRef.current.find(
-        (contact) => contact.pubkey === summary.peer,
-      )?.kem;
-      const peerKem = await peerKemFor(identity, summary.peer, contactKem);
-      const keyShare = await createGameKeyShare(identity, peerKem);
-      const status = await postRematch(
-        summary.meta.id,
-        "accept",
-        rematchFirstPlayer(summary.state, summary.meta),
-        undefined,
-        keyShare ?? undefined,
-      );
-      if (status.newGameId && status.newGameId !== summary.meta.id) {
+      if (started.newGameId && started.newGameId !== summary.meta.id) {
         const reviewed: CachedGame = {
           ...summary,
           resultAcknowledgedAt: new Date().toISOString(),
@@ -617,7 +595,7 @@ export function HomeScreen({
           // The rematch still opens if the old game cannot be cached as filed.
         }
         void markGameReviewed(summary.meta.id).catch(() => {});
-        onRematch(summary.peer, summary.peerName, status.newGameId);
+        onRematch(summary.peer, summary.peerName, started.newGameId);
       } else {
         setReviewMessage("Rematch requested.");
       }

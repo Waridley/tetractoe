@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { getGame, getGames, isRelayUnavailable } from "../api";
 import { loadGameState, peerPubkeyFor, playerIndexFor } from "../game";
-import { loadCachedGames, type CachedGame, type StoredIdentity } from "../storage";
+import { loadCachedGames, type StoredIdentity } from "../storage";
 import {
   recordGames,
+  statsInputsForCachedGames,
   totalPlayerStats,
   type GameStatsInput,
   type PlayerStats,
@@ -18,17 +19,6 @@ interface StatsScreenProps {
   relayReady: boolean;
   onBack: () => void;
   onRelayUnavailable: () => void;
-}
-
-function statsInputsForGames(games: CachedGame[]): GameStatsInput[] {
-  return games.map((game) => ({
-    gameId: game.meta.id,
-    peer: game.peer,
-    myIndex: game.myIndex,
-    state: game.state,
-    ...(game.history ? { history: game.history } : {}),
-    savedAt: game.meta.updatedAt,
-  }));
 }
 
 export function StatsScreen({
@@ -49,7 +39,7 @@ export function StatsScreen({
     async function loadLocal() {
       try {
         const cached = await loadCachedGames(identity.publicKeyId);
-        const store = await recordGames(identity.publicKeyId, statsInputsForGames(cached));
+        const store = await recordGames(identity.publicKeyId, statsInputsForCachedGames(cached));
         if (!cancelled) {
           setStats(totalPlayerStats(Object.values(store.games)));
           setLoading(false);

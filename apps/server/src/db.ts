@@ -1,6 +1,14 @@
 import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
+import type {
+  GameMeta,
+  MatchRestriction,
+  MatchStatus,
+  MoveEnvelope,
+  ProfileEnvelope,
+  RematchStatus,
+} from "@tetractoe/protocol";
 
 const databasePath = resolve(process.env.DB_PATH ?? "data/tetractoe.db");
 mkdirSync(dirname(databasePath), { recursive: true });
@@ -329,7 +337,7 @@ export function publicGame(
   row: GameRow,
   reviewedAt: string | null = null,
   pairToken: string | null = null,
-) {
+): GameMeta {
   return {
     id: row.id,
     playerA: row.player_a,
@@ -347,7 +355,7 @@ export function publicGame(
   };
 }
 
-export function publicMove(row: MoveRow) {
+export function publicMove(row: MoveRow): MoveEnvelope {
   return {
     gameId: row.game_id,
     seq: row.seq,
@@ -359,7 +367,7 @@ export function publicMove(row: MoveRow) {
   };
 }
 
-export function publicProfile(row: ProfileRow) {
+export function publicProfile(row: ProfileRow): ProfileEnvelope {
   return {
     gameId: row.game_id,
     actorPubkey: row.actor_pubkey,
@@ -369,7 +377,7 @@ export function publicProfile(row: ProfileRow) {
   };
 }
 
-export function publicRematch(row: RematchRow) {
+export function publicRematch(row: RematchRow): RematchStatus {
   return {
     gameId: row.game_id,
     requestedBy: row.requested_by,
@@ -381,7 +389,7 @@ export function publicRematch(row: RematchRow) {
   };
 }
 
-export function publicMatch(row: MatchRequestRow) {
+export function publicMatch(row: MatchRequestRow): MatchStatus {
   return {
     gameId: row.game_id,
     requestedBy: row.requested_by,
@@ -391,7 +399,7 @@ export function publicMatch(row: MatchRequestRow) {
   };
 }
 
-export function publicRestriction(row: MatchRestrictionRow) {
+export function publicRestriction(row: MatchRestrictionRow): MatchRestriction {
   return {
     blocker: row.blocker,
     blocked: row.blocked,

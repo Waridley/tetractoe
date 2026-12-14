@@ -65,6 +65,26 @@ export interface GameStatsInput {
   savedAt: string;
 }
 
+/** Maps cached games to the statistics writer's input without repeating fields. */
+export function statsInputsForCachedGames(
+  games: readonly {
+    meta: { id: string; updatedAt: string };
+    peer: string;
+    myIndex: 0 | 1;
+    state: GameState;
+    history?: GameState[];
+  }[],
+): GameStatsInput[] {
+  return games.map((game) => ({
+    gameId: game.meta.id,
+    peer: game.peer,
+    myIndex: game.myIndex,
+    state: game.state,
+    ...(game.history ? { history: game.history } : {}),
+    savedAt: game.meta.updatedAt,
+  }));
+}
+
 function zeroPieces(): number[] {
   return Array.from({ length: PIECE_COUNT }, () => 0);
 }

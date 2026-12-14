@@ -1,4 +1,4 @@
-import Fastify, { type FastifyRequest } from "fastify";
+import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 import cookie from "@fastify/cookie";
 import staticPlugin from "@fastify/static";
 import { existsSync } from "node:fs";
@@ -9,12 +9,13 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { generateVAPIDKeys, sendNotification, setVapidDetails, WebPushError } from "web-push";
 import {
-  canonicalJson,
   genesisHash,
   hashEnvelope,
-  publicKeyId,
+  invitePayload,
+  parsePublicKeyId,
   randomBase64,
   verifyEnvelope,
+  verifyProfile,
   verifyText,
   type MoveEnvelope,
 } from "@tetractoe/crypto";
@@ -408,6 +409,35 @@ function gameRowById(id: string): GameRow | undefined {
   return db.prepare("SELECT * FROM games WHERE id = ?").get(id) as unknown as GameRow | undefined;
 }
 
+/** Closes a game idempotently, keeping the first close time. */
+function closeGameRow(id: string, at: string = new Date().toISOString()): void {
+  db.prepare(
+    "UPDATE games SET closed_at = COALESCE(closed_at, ?) WHERE id = ?",
+  ).run(at, id);
+}
+
+/**
+ * Loads a game and enforces that the session belongs to one of its players.
+ * Routes can return immediately when this returns null; the reply is already
+ * sent with the standard 404 or 403 body.
+ */
+function participantGame(
+  id: string,
+  pubkey: string,
+  reply: FastifyReply,
+): GameRow | null {
+  const game = gameRowById(id);
+  if (!game) {
+    reply.code(404).send({ error: "game not found" });
+    return null;
+  }
+  if (game.player_a !== pubkey && game.player_b !== pubkey) {
+    reply.code(403).send({ error: "not a participant" });
+    return null;
+  }
+  return game;
+}
+
 /** The player whose turn it is, derived from the last accepted move. */
 function turnOwner(game: GameRow): string {
   if (game.last_seq === 0) {
@@ -510,15 +540,12 @@ async function verifyInviteProof(
   if (invite.exp > Date.now() + MAX_INVITE_TTL_MS) {
     return false;
   }
-  const publicJwk = parsePubkey(invite.pk);
+  const publicJwk = parsePublicKeyId(invite.pk);
   if (!publicJwk) {
     return false;
   }
   // Newer invites sign the optional KEM public key too; older invites omit it.
-  const signed = invite.kem
-    ? canonicalJson({ pk: invite.pk, exp: invite.exp, kem: invite.kem })
-    : canonicalJson({ pk: invite.pk, exp: invite.exp });
-  if (!(await verifyText(publicJwk, signed, invite.sig))) {
+  if (!(await verifyText(publicJwk, invitePayload(invite), invite.sig))) {
     return false;
   }
   return true;
@@ -643,35 +670,9 @@ const cleanupTimer = setInterval(() => {
 cleanupTimer.unref();
 
 /**
- * Signature suites the relay accepts. The wire identity is still the compact
- * signing JWK string; this maps its shape to a suite so a future ML-DSA key
- * only needs another entry here plus a signature-size cap bump.
+ * Signature suites the relay accepts. The wire identity is the compact signing
+ * JWK string; `parsePublicKeyId` validates the shape and its key id.
  */
-const ACCEPTED_SIG_SUITES = new Set(["es256p-v1"]);
-
-function sigSuiteForJwk(jwk: JsonWebKey): "es256p-v1" | null {
-  if (jwk.kty === "EC" && jwk.crv === "P-256" && jwk.x && jwk.y) {
-    return "es256p-v1";
-  }
-  return null;
-}
-
-function parsePubkey(value: string): JsonWebKey | null {
-  try {
-    const jwk = JSON.parse(value) as JsonWebKey;
-    const suite = sigSuiteForJwk(jwk);
-    if (!suite || !ACCEPTED_SIG_SUITES.has(suite)) {
-      return null;
-    }
-    if (publicKeyId(jwk) !== value) {
-      return null;
-    }
-    return jwk;
-  } catch {
-    return null;
-  }
-}
-
 function authPubkey(request: FastifyRequest): string | null {
   const token = request.cookies[SESSION_COOKIE];
   if (!token) {
@@ -825,6 +826,16 @@ const envelopeSchema = z.object({
   signature: z.string().min(1).max(500),
 });
 
+const gameIdParams = z.object({ id: z.string().min(1) });
+
+const durationMinutesSchema = z
+  .number()
+  .int()
+  .min(0)
+  .max(525_600)
+  .nullable()
+  .optional();
+
 const profileSchema = z.object({
   gameId: z.string().min(1).max(100),
   actorPubkey: z.string().min(1).max(500),
@@ -942,7 +953,7 @@ app.post("/api/auth/challenge", async (request, reply) => {
       pow: powProofSchema.optional(),
     })
     .parse(request.body);
-  if (!parsePubkey(body.pubkey)) {
+  if (!parsePublicKeyId(body.pubkey)) {
     return reply.code(400).send({ error: "invalid public key" });
   }
 
@@ -994,7 +1005,7 @@ app.post("/api/auth/session", async (request, reply) => {
     return reply.code(400).send({ error: "invalid or expired nonce" });
   }
 
-  const publicJwk = parsePubkey(body.pubkey);
+  const publicJwk = parsePublicKeyId(body.pubkey);
   if (!publicJwk || !(await verifyText(publicJwk, body.nonce, body.signature))) {
     return reply.code(400).send({ error: "invalid signature" });
   }
@@ -1267,10 +1278,7 @@ async function createOrReuseGame(
 
     if (existing) {
       if (supersedeGameId) {
-        db.prepare("UPDATE games SET closed_at = COALESCE(closed_at, ?) WHERE id = ?").run(
-          now,
-          supersedeGameId,
-        );
+        closeGameRow(supersedeGameId, now);
       }
       db.exec("COMMIT");
       return { row: existing, existing: true };
@@ -1338,13 +1346,10 @@ async function createOrReuseGame(
     }
 
     if (supersedeGameId) {
-      db.prepare("UPDATE games SET closed_at = COALESCE(closed_at, ?) WHERE id = ?").run(
-        now,
-        supersedeGameId,
-      );
+      closeGameRow(supersedeGameId, now);
     }
 
-    const row = db.prepare("SELECT * FROM games WHERE id = ?").get(gameId) as unknown as GameRow;
+    const row = gameRowById(gameId) as GameRow;
     db.exec("COMMIT");
     return { row, existing: false };
   } catch (error) {
@@ -1385,7 +1390,7 @@ app.post("/api/games", async (request, reply) => {
   if (body.peerPubkey === pubkey) {
     return reply.code(400).send({ error: "cannot play against yourself" });
   }
-  if (!parsePubkey(body.peerPubkey)) {
+  if (!parsePublicKeyId(body.peerPubkey)) {
     return reply.code(400).send({ error: "invalid peer public key" });
   }
 
@@ -1524,7 +1529,7 @@ app.post("/api/pow/challenge", async (request, reply) => {
   if (body.peerPubkey === pubkey) {
     return reply.code(400).send({ error: "cannot play against yourself" });
   }
-  if (!parsePubkey(body.peerPubkey)) {
+  if (!parsePublicKeyId(body.peerPubkey)) {
     return reply.code(400).send({ error: "invalid peer public key" });
   }
 
@@ -1603,13 +1608,10 @@ app.get("/api/games/:id", async (request, reply) => {
     return;
   }
 
-  const params = z.object({ id: z.string().min(1) }).parse(request.params);
-  const row = db.prepare("SELECT * FROM games WHERE id = ?").get(params.id) as unknown as GameRow | undefined;
-  if (!row) {
-    return reply.code(404).send({ error: "game not found" });
-  }
-  if (row.player_a !== pubkey && row.player_b !== pubkey) {
-    return reply.code(403).send({ error: "not a participant" });
+  const params = gameIdParams.parse(request.params);
+  const game = participantGame(params.id, pubkey, reply);
+  if (!game) {
+    return;
   }
 
   // The client keeps the full log; the relay only returns the newest snapshots
@@ -1626,7 +1628,7 @@ app.get("/api/games/:id", async (request, reply) => {
     .all(params.id) as unknown as ProfileRow[];
 
   return {
-    game: gameMeta(row, reviewedAtFor(params.id, pubkey)),
+    game: gameMeta(game, reviewedAtFor(params.id, pubkey)),
     moves: moves.map(publicMove),
     profiles: profiles.map(publicProfile),
   };
@@ -1638,13 +1640,10 @@ app.post("/api/games/:id/review", async (request, reply) => {
     return;
   }
 
-  const params = z.object({ id: z.string().min(1) }).parse(request.params);
-  const game = db.prepare("SELECT * FROM games WHERE id = ?").get(params.id) as unknown as GameRow | undefined;
+  const params = gameIdParams.parse(request.params);
+  const game = participantGame(params.id, pubkey, reply);
   if (!game) {
-    return reply.code(404).send({ error: "game not found" });
-  }
-  if (game.player_a !== pubkey && game.player_b !== pubkey) {
-    return reply.code(403).send({ error: "not a participant" });
+    return;
   }
 
   return { reviewedAt: markGameReviewed(params.id, pubkey) };
@@ -1659,21 +1658,18 @@ app.post("/api/games/:id/over", async (request, reply) => {
     return reply.code(429).send({ error: "too many game-over updates" });
   }
 
-  const params = z.object({ id: z.string().min(1) }).parse(request.params);
-  let game = db.prepare("SELECT * FROM games WHERE id = ?").get(params.id) as unknown as GameRow | undefined;
+  const params = gameIdParams.parse(request.params);
+  let game = participantGame(params.id, pubkey, reply);
   if (!game) {
-    return reply.code(404).send({ error: "game not found" });
-  }
-  if (game.player_a !== pubkey && game.player_b !== pubkey) {
-    return reply.code(403).send({ error: "not a participant" });
+    return;
   }
 
   if (!game.closed_at) {
-    db.prepare("UPDATE games SET closed_at = ? WHERE id = ?").run(
-      new Date().toISOString(),
-      params.id,
-    );
-    game = db.prepare("SELECT * FROM games WHERE id = ?").get(params.id) as unknown as GameRow;
+    closeGameRow(params.id);
+    game = gameRowById(params.id) ?? null;
+    if (!game) {
+      return reply.code(404).send({ error: "game not found" });
+    }
   }
   ensureGameUnreviewed(params.id, game.player_a);
   ensureGameUnreviewed(params.id, game.player_b);
@@ -1688,18 +1684,18 @@ app.post("/api/games/:id/close", async (request, reply) => {
     return;
   }
 
-  const params = z.object({ id: z.string().min(1) }).parse(request.params);
-  let row = db.prepare("SELECT * FROM games WHERE id = ?").get(params.id) as unknown as GameRow | undefined;
+  const params = gameIdParams.parse(request.params);
+  let row = participantGame(params.id, pubkey, reply);
   if (!row) {
-    return reply.code(404).send({ error: "game not found" });
-  }
-  if (row.player_a !== pubkey && row.player_b !== pubkey) {
-    return reply.code(403).send({ error: "not a participant" });
+    return;
   }
 
   if (!row.closed_at) {
-    db.prepare("UPDATE games SET closed_at = ? WHERE id = ?").run(new Date().toISOString(), params.id);
-    row = db.prepare("SELECT * FROM games WHERE id = ?").get(params.id) as unknown as GameRow;
+    closeGameRow(params.id);
+    row = gameRowById(params.id) ?? null;
+    if (!row) {
+      return reply.code(404).send({ error: "game not found" });
+    }
   }
 
   const reviewedAt = markGameReviewed(params.id, pubkey);
@@ -1718,15 +1714,10 @@ app.post("/api/games/:id/nudge", async (request, reply) => {
     return reply.code(429).send({ error: "too many nudges" });
   }
 
-  const params = z.object({ id: z.string().min(1) }).parse(request.params);
-  const game = db
-    .prepare("SELECT * FROM games WHERE id = ?")
-    .get(params.id) as unknown as GameRow | undefined;
+  const params = gameIdParams.parse(request.params);
+  const game = participantGame(params.id, pubkey, reply);
   if (!game) {
-    return reply.code(404).send({ error: "game not found" });
-  }
-  if (game.player_a !== pubkey && game.player_b !== pubkey) {
-    return reply.code(403).send({ error: "not a participant" });
+    return;
   }
   if (game.closed_at) {
     return reply.code(409).send({ error: "game is closed" });
@@ -1764,13 +1755,10 @@ app.get("/api/games/:id/offers", async (request, reply) => {
     return;
   }
 
-  const params = z.object({ id: z.string().min(1) }).parse(request.params);
-  const game = db.prepare("SELECT * FROM games WHERE id = ?").get(params.id) as unknown as GameRow | undefined;
+  const params = gameIdParams.parse(request.params);
+  const game = participantGame(params.id, pubkey, reply);
   if (!game) {
-    return reply.code(404).send({ error: "game not found" });
-  }
-  if (game.player_a !== pubkey && game.player_b !== pubkey) {
-    return reply.code(403).send({ error: "not a participant" });
+    return;
   }
 
   const rematch = db
@@ -1805,12 +1793,12 @@ app.post("/api/games/:id/rematch", async (request, reply) => {
     return reply.code(429).send({ error: "too many rematch updates" });
   }
 
-  const params = z.object({ id: z.string().min(1) }).parse(request.params);
+  const params = gameIdParams.parse(request.params);
   const body = z
     .object({
       action: z.enum(["accept", "decline"]),
       firstPlayer: z.string().min(1).max(500).optional(),
-      durationMinutes: z.number().int().min(0).max(525_600).nullable().optional(),
+      durationMinutes: durationMinutesSchema,
       keyShare: z.string().min(1).max(4096).optional(),
       // Present when the requester opens. Null/absent means the opponent opens.
       firstMove: z
@@ -1823,12 +1811,9 @@ app.post("/api/games/:id/rematch", async (request, reply) => {
     })
     .parse(request.body);
 
-  const game = db.prepare("SELECT * FROM games WHERE id = ?").get(params.id) as unknown as GameRow | undefined;
+  const game = participantGame(params.id, pubkey, reply);
   if (!game) {
-    return reply.code(404).send({ error: "game not found" });
-  }
-  if (game.player_a !== pubkey && game.player_b !== pubkey) {
-    return reply.code(403).send({ error: "not a participant" });
+    return;
   }
 
   markGameReviewed(params.id, pubkey);
@@ -1848,10 +1833,7 @@ app.post("/api/games/:id/rematch", async (request, reply) => {
     if (rematch.status === "requested") {
       const now = new Date().toISOString();
       if (rematch.new_game_id) {
-        db.prepare("UPDATE games SET closed_at = COALESCE(closed_at, ?) WHERE id = ?").run(
-          now,
-          rematch.new_game_id,
-        );
+        closeGameRow(rematch.new_game_id, now);
       }
       db.prepare(
         `UPDATE rematch_requests
@@ -1936,7 +1918,7 @@ app.post("/api/games/:id/rematch", async (request, reply) => {
       if (envelope.prevHash !== genesis) {
         return reply.code(409).send({ error: "stale hash" });
       }
-      const actorJwk = parsePubkey(envelope.actorPubkey);
+      const actorJwk = parsePublicKeyId(envelope.actorPubkey);
       if (!actorJwk || !(await verifyEnvelope(envelope, actorJwk))) {
         return reply.code(400).send({ error: "invalid envelope signature" });
       }
@@ -2059,20 +2041,17 @@ app.post("/api/games/:id/match", async (request, reply) => {
     return reply.code(429).send({ error: "too many match updates" });
   }
 
-  const params = z.object({ id: z.string().min(1) }).parse(request.params);
+  const params = gameIdParams.parse(request.params);
   const body = z
     .object({
       action: z.enum(["accept", "decline"]),
-      durationMinutes: z.number().int().min(0).max(525_600).nullable().optional(),
+      durationMinutes: durationMinutesSchema,
     })
     .parse(request.body);
 
-  const game = db.prepare("SELECT * FROM games WHERE id = ?").get(params.id) as unknown as GameRow | undefined;
+  const game = participantGame(params.id, pubkey, reply);
   if (!game) {
-    return reply.code(404).send({ error: "game not found" });
-  }
-  if (game.player_a !== pubkey && game.player_b !== pubkey) {
-    return reply.code(403).send({ error: "not a participant" });
+    return;
   }
 
   let match = db
@@ -2105,7 +2084,7 @@ app.post("/api/games/:id/match", async (request, reply) => {
     return { match: publicMatch(match) };
   }
 
-  db.prepare("UPDATE games SET closed_at = COALESCE(closed_at, ?) WHERE id = ?").run(now, params.id);
+  closeGameRow(params.id, now);
   db.prepare(
     `UPDATE match_requests
      SET status = 'declined', declined_by = ?, updated_at = ?
@@ -2163,13 +2142,13 @@ app.post("/api/restrictions", async (request, reply) => {
   const body = z
     .object({
       peerPubkey: z.string().min(1).max(500),
-      durationMinutes: z.number().int().min(0).max(525_600).nullable().optional(),
+      durationMinutes: durationMinutesSchema,
     })
     .parse(request.body);
   if (body.peerPubkey === pubkey) {
     return reply.code(400).send({ error: "cannot block yourself" });
   }
-  if (!parsePubkey(body.peerPubkey)) {
+  if (!parsePublicKeyId(body.peerPubkey)) {
     return reply.code(400).send({ error: "invalid peer public key" });
   }
 
@@ -2200,7 +2179,7 @@ app.post("/api/games/:id/profile", async (request, reply) => {
     return reply.code(429).send({ error: "too many profile updates" });
   }
 
-  const params = z.object({ id: z.string().min(1) }).parse(request.params);
+  const params = gameIdParams.parse(request.params);
   const profile = profileSchema.parse(request.body);
 
   if (profile.gameId !== params.id) {
@@ -2210,26 +2189,17 @@ app.post("/api/games/:id/profile", async (request, reply) => {
     return reply.code(403).send({ error: "actor does not match session" });
   }
 
-  const game = db.prepare("SELECT * FROM games WHERE id = ?").get(params.id) as unknown as GameRow | undefined;
+  const game = participantGame(params.id, pubkey, reply);
   if (!game) {
-    return reply.code(404).send({ error: "game not found" });
-  }
-  if (game.player_a !== pubkey && game.player_b !== pubkey) {
-    return reply.code(403).send({ error: "not a participant" });
+    return;
   }
 
-  const actorJwk = parsePubkey(profile.actorPubkey);
+  const actorJwk = parsePublicKeyId(profile.actorPubkey);
   if (!actorJwk) {
     return reply.code(400).send({ error: "invalid actor public key" });
   }
 
-  const payload = {
-    gameId: profile.gameId,
-    actorPubkey: profile.actorPubkey,
-    ciphertext: profile.ciphertext,
-    iv: profile.iv,
-  };
-  if (!(await verifyText(actorJwk, canonicalJson(payload), profile.signature))) {
+  if (!(await verifyProfile(profile, actorJwk))) {
     return reply.code(400).send({ error: "invalid profile signature" });
   }
 
@@ -2267,7 +2237,7 @@ app.post("/api/games/:id/moves", async (request, reply) => {
     return reply.code(429).send({ error: "too many moves" });
   }
 
-  const params = z.object({ id: z.string().min(1) }).parse(request.params);
+  const params = gameIdParams.parse(request.params);
   const envelope = envelopeSchema.parse(request.body);
 
   if (envelope.gameId !== params.id) {
@@ -2277,12 +2247,9 @@ app.post("/api/games/:id/moves", async (request, reply) => {
     return reply.code(403).send({ error: "actor does not match session" });
   }
 
-  const game = db.prepare("SELECT * FROM games WHERE id = ?").get(params.id) as unknown as GameRow | undefined;
+  const game = participantGame(params.id, pubkey, reply);
   if (!game) {
-    return reply.code(404).send({ error: "game not found" });
-  }
-  if (game.player_a !== pubkey && game.player_b !== pubkey) {
-    return reply.code(403).send({ error: "not a participant" });
+    return;
   }
   if (game.closed_at) {
     return reply.code(409).send({ error: "game is closed", game: gameMeta(game) });
@@ -2295,7 +2262,7 @@ app.post("/api/games/:id/moves", async (request, reply) => {
     return reply.code(409).send({ error: "stale hash", game: gameMeta(game) });
   }
 
-  const actorJwk = parsePubkey(envelope.actorPubkey);
+  const actorJwk = parsePublicKeyId(envelope.actorPubkey);
   if (!actorJwk || !(await verifyEnvelope(envelope, actorJwk))) {
     return reply.code(400).send({ error: "invalid envelope signature" });
   }
@@ -2382,9 +2349,7 @@ app.post("/api/games/:id/moves", async (request, reply) => {
     throw error;
   }
 
-  const updatedGame = db
-    .prepare("SELECT * FROM games WHERE id = ?")
-    .get(params.id) as unknown as GameRow | undefined;
+  const updatedGame = gameRowById(params.id);
   if (updatedGame) {
     emitGameHint(updatedGame, "move");
   }

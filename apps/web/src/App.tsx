@@ -46,7 +46,7 @@ import { backupFileName, createBackupPayload, parseBackup } from "./backup";
 import { applyContactShare, readContactShareFile } from "./contactShare";
 import {
   createGameKeyShare,
-  peerKemFor,
+  prepareGameKeys,
   peerPubkeyFor,
   publishProfile,
 } from "./game";
@@ -54,7 +54,7 @@ import { realtime } from "./realtime";
 import { restoreClosedGames } from "./restoreGames";
 import { mergeHistory } from "./history";
 import { generateDisplayName } from "./displayNames";
-import { recordGames } from "./stats";
+import { recordGames, statsInputsForCachedGames } from "./stats";
 import { GearIcon } from "./components/ActionIcons";
 import { HomeScreen } from "./components/HomeScreen";
 import { BlockedPlayersScreen } from "./components/BlockedPlayersScreen";
@@ -300,32 +300,13 @@ async function restoreIdentityFromBackup(input: string): Promise<RestoreOutcome>
     const restoredGames = [...byId.values()];
     await saveCachedGames(restored.publicKeyId, restoredGames);
     try {
-      await recordGames(restored.publicKeyId, statsInputsForGames(restoredGames));
+      await recordGames(restored.publicKeyId, statsInputsForCachedGames(restoredGames));
     } catch {
       // Statistics are best-effort; the restored games are still usable.
     }
   }
 
   return { identity: restored, contacts: parsed.contacts, importedGames };
-}
-
-async function publishGameProfile(
-  game: GameMeta,
-  identity: StoredIdentity,
-  peerPubkey: string,
-): Promise<void> {
-  await publishProfile(game, identity, peerPubkey);
-}
-
-function statsInputsForGames(games: CachedGame[]) {
-  return games.map((game) => ({
-    gameId: game.meta.id,
-    peer: game.peer,
-    myIndex: game.myIndex,
-    state: game.state,
-    ...(game.history ? { history: game.history } : {}),
-    savedAt: game.meta.updatedAt,
-  }));
 }
 
 export default function App() {
@@ -784,7 +765,7 @@ export default function App() {
       const results = await Promise.allSettled(
         participantGames.map(async (game) => {
           const peerPubkey = peerPubkeyFor(game, updated.publicKeyId);
-          await publishGameProfile(game, updated, peerPubkey);
+          await publishProfile(game, updated, peerPubkey);
         }),
       );
       return results.every((result) => result.status === "fulfilled");
@@ -906,8 +887,11 @@ export default function App() {
               ? candidate
               : null;
         }
-        const peerKem = await peerKemFor(identity, contact.pubkey, contact.kem);
-        const keyShare = await createGameKeyShare(identity, peerKem);
+        const { peerKem, keyShare } = await prepareGameKeys(
+          identity,
+          contact.pubkey,
+          contact.kem,
+        );
         const game = await createGame(contact.pubkey, {
           pairToken,
           ...(keyShare ? { keyShare } : {}),
@@ -921,7 +905,7 @@ export default function App() {
           );
         }
         try {
-          await publishGameProfile(game, identity, contact.pubkey);
+          await publishProfile(game, identity, contact.pubkey);
         } catch {
           // Profile publication is best-effort; the game is still playable.
         }
@@ -951,7 +935,7 @@ export default function App() {
     try {
       const game = await getGame(gameId);
       try {
-        await publishGameProfile(game.game, identity, peerPubkey);
+        await publishProfile(game.game, identity, peerPubkey);
       } catch {
         // Profile publication is best-effort; the game is still playable.
       }
@@ -1175,7 +1159,7 @@ export default function App() {
         ...(keyShare ? { keyShare } : {}),
       });
       try {
-        await publishGameProfile(game, identity, screen.invite.pk);
+        await publishProfile(game, identity, screen.invite.pk);
       } catch {
         // Profile publication is best-effort; the game is still playable.
       }

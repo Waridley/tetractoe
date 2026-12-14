@@ -13,16 +13,21 @@ import {
   genesisHash,
   hashEnvelope,
   hybridGameKeyInfo,
+  invitePayload,
   isKemPublicKey,
   legacyGenesisHash,
   mlKemSupported,
   parseHybridKeyShare,
+  parsePublicKeyId,
+  publicKeyId,
   randomBase64,
   sha256Base64,
   signEnvelope,
+  signProfile,
   signText,
   upgradeIdentity,
   verifyEnvelope,
+  verifyProfile,
   verifyText,
 } from "./index";
 
@@ -80,6 +85,43 @@ describe("signatures", () => {
     const signature = await signText(identity.privateJwk, "nonce-123");
     expect(await verifyText(identity.publicJwk, "nonce-123", signature)).toBe(true);
     expect(await verifyText(identity.publicJwk, "nonce-124", signature)).toBe(false);
+  });
+});
+
+describe("signed payloads", () => {
+  it("parses only canonical signing public keys", async () => {
+    const identity = await createIdentity();
+    const parsed = parsePublicKeyId(identity.publicKeyId);
+    expect(parsed).not.toBeNull();
+    expect(publicKeyId(parsed!)).toBe(identity.publicKeyId);
+    expect(parsePublicKeyId(JSON.stringify(identity.publicJwk))).toBeNull();
+    expect(parsePublicKeyId("not json")).toBeNull();
+    expect(parsePublicKeyId(JSON.stringify({ ...identity.publicJwk, x: "AA" }))).toBeNull();
+  });
+
+  it("signs and verifies a profile envelope", async () => {
+    const identity = await createIdentity();
+    const profile = {
+      gameId: "game-1",
+      actorPubkey: identity.publicKeyId,
+      ciphertext: "ciphertext",
+      iv: "iv",
+    };
+    const signature = await signProfile(profile, identity.privateJwk);
+    expect(await verifyProfile({ ...profile, signature }, identity.publicJwk)).toBe(true);
+    expect(
+      await verifyProfile(
+        { ...profile, ciphertext: "tampered", signature },
+        identity.publicJwk,
+      ),
+    ).toBe(false);
+  });
+
+  it("covers the optional KEM key in the invite payload", () => {
+    expect(invitePayload({ pk: "pk", exp: 1 })).toBe('{"exp":1,"pk":"pk"}');
+    expect(invitePayload({ pk: "pk", exp: 1, kem: "kem" })).toBe(
+      '{"exp":1,"kem":"kem","pk":"pk"}',
+    );
   });
 });
 
