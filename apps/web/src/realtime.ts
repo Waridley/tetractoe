@@ -7,15 +7,12 @@
  * stream is not connected or gives up (for example after a session expiry).
  */
 
-export type GameHintKind = "move" | "offers" | "meta";
+import type { GameEventHint, GameEventKind } from "@tetractoe/protocol";
 
-export interface GameHint {
+export type GameHintKind = GameEventKind;
+
+export interface GameHint extends GameEventHint {
   type: "game";
-  kind: GameHintKind;
-  gameId: string;
-  lastSeq: number;
-  updatedAt: string;
-  closedAt: string | null;
 }
 
 export interface ResyncHint {

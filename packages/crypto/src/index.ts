@@ -51,6 +51,14 @@ export interface MoveEnvelope {
   signature: string;
 }
 
+export interface ProfileEnvelope {
+  gameId: string;
+  actorPubkey: string;
+  ciphertext: string;
+  iv: string;
+  signature: string;
+}
+
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
@@ -108,6 +116,23 @@ function compactPublicJwk(publicJwk: JsonWebKey): JsonWebKey {
 
 export function publicKeyId(publicJwk: JsonWebKey): string {
   return canonicalJson(compactPublicJwk(publicJwk));
+}
+
+/**
+ * Parses a signing public key without trusting any of its fields. The value
+ * must be the canonical compact JWK for its own key id, so a caller can use the
+ * returned key directly for signature verification.
+ */
+export function parsePublicKeyId(value: string): JsonWebKey | null {
+  try {
+    const jwk = JSON.parse(value) as JsonWebKey;
+    if (jwk.kty !== "EC" || jwk.crv !== "P-256" || !jwk.x || !jwk.y) {
+      return null;
+    }
+    return publicKeyId(jwk) === value ? jwk : null;
+  } catch {
+    return null;
+  }
 }
 
 interface SigSuite {
@@ -342,6 +367,38 @@ export async function verifyEnvelope(
 ): Promise<boolean> {
   const { signature, ...payload } = envelope;
   return verifyText(actorPublicJwk, envelopePayload(payload), signature, suite);
+}
+
+export function profilePayload(profile: Omit<ProfileEnvelope, "signature">): string {
+  return canonicalJson({
+    gameId: profile.gameId,
+    actorPubkey: profile.actorPubkey,
+    ciphertext: profile.ciphertext,
+    iv: profile.iv,
+  });
+}
+
+export async function signProfile(
+  profile: Omit<ProfileEnvelope, "signature">,
+  privateJwk: JsonWebKey,
+  suite: SigSuiteId = DEFAULT_SIG_SUITE,
+): Promise<string> {
+  return signText(privateJwk, profilePayload(profile), suite);
+}
+
+export async function verifyProfile(
+  profile: ProfileEnvelope,
+  actorPublicJwk: JsonWebKey,
+  suite: SigSuiteId = DEFAULT_SIG_SUITE,
+): Promise<boolean> {
+  return verifyText(actorPublicJwk, profilePayload(profile), profile.signature, suite);
+}
+
+/** The canonical signed payload for an invite link. */
+export function invitePayload(invite: { pk: string; exp: number; kem?: string }): string {
+  return invite.kem
+    ? canonicalJson({ pk: invite.pk, exp: invite.exp, kem: invite.kem })
+    : canonicalJson({ pk: invite.pk, exp: invite.exp });
 }
 
 export async function hashEnvelope(envelope: MoveEnvelope): Promise<string> {

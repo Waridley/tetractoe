@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { errorText } from "../errors";
 import { enableNotifications, markNotificationPromptHandled } from "../notifications";
 
 interface NotificationPromptProps {
@@ -42,11 +43,7 @@ export function NotificationPrompt({ peerName, onClose, onEnabled }: Notificatio
       onEnabled(message);
       dialogRef.current?.close();
     } catch (caught) {
-      setError(
-        caught instanceof Error
-          ? caught.message
-          : "Could not enable notifications.",
-      );
+      setError(errorText(caught, "Could not enable notifications."));
     } finally {
       setBusy(false);
     }

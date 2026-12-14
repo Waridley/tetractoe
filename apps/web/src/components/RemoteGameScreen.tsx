@@ -11,23 +11,18 @@ import {
   isRelayUnavailable,
   markGameOver,
   markGameReviewed,
-  matchBlockedMessage,
   postMatch,
   postMove,
   postRematch,
-  postRematchWithOpening,
   sendNudge,
 } from "../api";
 import {
-  createGameKeyShare,
   createMoveEnvelope,
   loadGameState,
   loadPeerProfile,
-  peerKemFor,
   peerPubkeyFor,
   playerIndexFor,
   publishProfile,
-  rematchFirstPlayer,
   statusText,
 } from "../game";
 import type { GameMeta, MatchStatus, RematchStatus } from "../api";
@@ -43,7 +38,7 @@ import {
   type StoredIdentity,
 } from "../storage";
 import { mergeHistory } from "../history";
-import { buildPendingRematchGame } from "../pendingRematch";
+import { openPendingRematch, rematchOpener, startRematch } from "../rematch";
 import { recordGames } from "../stats";
 import { repairPeerStatsFromDigests } from "../statsRepair";
 import { GameView } from "./GameView";
@@ -56,6 +51,8 @@ import { ScreenStatus } from "./ScreenStatus";
 import { BoardSkeleton } from "./LoadingSkeleton";
 import { DoneIcon, RematchIcon } from "./ActionIcons";
 import { useDelayedFlag } from "../useDelayedFlag";
+import { useAsyncAction } from "../useAsyncAction";
+import { errorText } from "../errors";
 import { realtime, type RealtimeStatus } from "../realtime";
 import type { Theme, ViewMode } from "../types";
 import { isAutomaticName } from "../peerNames";
@@ -113,18 +110,28 @@ export function RemoteGameScreen({
   const offerRequestRef = useRef(0);
   const initialRefreshDoneRef = useRef(false);
   const manualRefreshRef = useRef(false);
-  const [busy, setBusy] = useState(false);
+  const {
+    busy,
+    message,
+    error,
+    setMessage,
+    setError,
+    run: runAction,
+  } = useAsyncAction(onRelayUnavailable);
   const [pendingPlacement, setPendingPlacement] = useState<number | null>(null);
   const [selectedPiece, setSelectedPiece] = useState<number | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [realtimeStatus, setRealtimeStatus] = useState<RealtimeStatus>(realtime.status());
   const realtimeConnected = realtimeStatus === "connected";
   const realtimeBackoff = realtimeStatus === "backoff";
-  const [nudgeBusy, setNudgeBusy] = useState(false);
-  const [nudgeMessage, setNudgeMessage] = useState<string | null>(null);
-  const [nudgeError, setNudgeError] = useState<string | null>(null);
+  const {
+    busy: nudgeBusy,
+    message: nudgeMessage,
+    error: nudgeError,
+    setMessage: setNudgeMessage,
+    setError: setNudgeError,
+    run: runNudge,
+  } = useAsyncAction(onRelayUnavailable);
   const [nudgedFor, setNudgedFor] = useState<string | null>(null);
   const [peerNudgeNotifications, setPeerNudgeNotifications] = useState(true);
   const [notificationPromptOpen, setNotificationPromptOpen] = useState(false);
@@ -355,7 +362,7 @@ export function RemoteGameScreen({
       } else if (cached) {
         setError("Could not refresh the game. Showing your saved copy.");
       } else {
-        setError(caught instanceof Error ? caught.message : "Could not load the game.");
+        setError(errorText(caught, "Could not load the game."));
       }
     } finally {
       if (requestId === refreshRequestRef.current) {
@@ -561,47 +568,28 @@ export function RemoteGameScreen({
       return;
     }
 
-    setBusy(true);
-    setError(null);
-    setMessage(null);
-
-    try {
+    await runAction(async () => {
       const next = applyMove(state, { place, handoff });
       const pendingFrom = pendingRematchOf ?? cachedGameRef.current?.pendingRematchOf ?? null;
       if (pendingFrom) {
         // The empty board is local. The opening handoff creates the game on the
         // relay and is recorded as its first move in one request.
         const preferences = await loadNotificationPreferences();
-        const contactKem = contacts.find(
-          (contact) => contact.pubkey === peerPubkey,
-        )?.kem;
-        const peerKem = await peerKemFor(
+        const { game: created, rematch, envelope } = await openPendingRematch({
           identity,
+          pendingFrom,
+          game,
+          nextState: next,
           peerPubkey,
-          peerKemRef.current ?? contactKem,
-        );
-        const keyShare = await createGameKeyShare(identity, peerKem);
-        const moveGame: GameMeta = { ...game, keyShare: keyShare ?? null };
-        const envelope = await createMoveEnvelope(
-          moveGame,
-          next,
-          identity,
-          peerPubkey,
-          moveGame.genesisHash,
-          preferences.nudgeNotifications,
-        );
-        const started = await postRematchWithOpening(pendingFrom, {
-          firstPlayer: identity.publicKeyId,
-          gameId: moveGame.id,
-          gameSalt: moveGame.gameSalt,
-          envelope,
-          keyShare,
+          nudgeNotifications: preferences.nudgeNotifications,
+          knownKem:
+            peerKemRef.current ??
+            contacts.find((contact) => contact.pubkey === peerPubkey)?.kem,
         });
         rematchStartedRef.current = true;
-        const created = started.game;
         setGame(created);
         setPendingRematchOf(null);
-        setRematch(started.rematch);
+        setRematch(rematch);
         setState(next);
         setLatestEnvelope(envelope);
         setPendingPlacement(null);
@@ -717,19 +705,12 @@ export function RemoteGameScreen({
       // Keep the published statistics digest fresh with each move so the
       // opponent can detect drifted records.
       void publishProfile(game, identity, peerPubkey).catch(() => {});
-    } catch (caught) {
-      if (caught instanceof ApiError && caught.status === 409) {
-        setMessage("Another move arrived first. Refreshing the game.");
-        await refresh();
-      } else if (isRelayUnavailable(caught)) {
-        onRelayUnavailable();
-        setMessage("You're offline. Reconnect to send this move.");
-      } else {
-        setError(caught instanceof Error ? caught.message : "Could not send the move.");
-      }
-    } finally {
-      setBusy(false);
-    }
+    }, {
+      offline: "You're offline. Reconnect to send this move.",
+      fallback: "Could not send the move.",
+      conflict: "Another move arrived first. Refreshing the game.",
+      onConflict: () => refresh(),
+    });
   }
 
   async function nudgeOpponent() {
@@ -741,26 +722,14 @@ export function RemoteGameScreen({
       return;
     }
 
-    setNudgeBusy(true);
-    setNudgeError(null);
-    setNudgeMessage(null);
-
-    try {
+    await runNudge(async () => {
       await sendNudge(game.id);
       setNudgedFor(game.updatedAt);
       setNudgeMessage(`Nudge sent to ${peerDisplayName}.`);
-    } catch (caught) {
-      if (isRelayUnavailable(caught)) {
-        onRelayUnavailable();
-        setNudgeMessage("You're offline. Reconnect to nudge.");
-      } else if (caught instanceof ApiError) {
-        setNudgeError(caught.message);
-      } else {
-        setNudgeError(caught instanceof Error ? caught.message : "Could not send the nudge.");
-      }
-    } finally {
-      setNudgeBusy(false);
-    }
+    }, {
+      offline: "You're offline. Reconnect to nudge.",
+      fallback: "Could not send the nudge.",
+    });
   }
 
   async function forfeit() {
@@ -772,11 +741,7 @@ export function RemoteGameScreen({
       return;
     }
 
-    setBusy(true);
-    setError(null);
-    setMessage(null);
-
-    try {
+    await runAction(async () => {
       const myIndex = playerIndexFor(game, identity.publicKeyId);
       const next = applyMove(state, { place: null, handoff: null, forfeitBy: myIndex });
       const pendingFrom = pendingRematchOf ?? cachedGameRef.current?.pendingRematchOf ?? null;
@@ -785,32 +750,19 @@ export function RemoteGameScreen({
       let updatedGame: GameMeta;
       if (pendingFrom) {
         // Forfeiting the local board still creates the rematch on the relay.
-        const contactKem = contacts.find(
-          (contact) => contact.pubkey === peerPubkey,
-        )?.kem;
-        const peerKem = await peerKemFor(
+        const started = await openPendingRematch({
           identity,
+          pendingFrom,
+          game,
+          nextState: next,
           peerPubkey,
-          peerKemRef.current ?? contactKem,
-        );
-        const keyShare = await createGameKeyShare(identity, peerKem);
-        const moveGame: GameMeta = { ...game, keyShare: keyShare ?? null };
-        envelope = await createMoveEnvelope(
-          moveGame,
-          next,
-          identity,
-          peerPubkey,
-          moveGame.genesisHash,
-          preferences.nudgeNotifications,
-        );
-        const started = await postRematchWithOpening(pendingFrom, {
-          firstPlayer: identity.publicKeyId,
-          gameId: moveGame.id,
-          gameSalt: moveGame.gameSalt,
-          envelope,
-          keyShare,
+          nudgeNotifications: preferences.nudgeNotifications,
+          knownKem:
+            peerKemRef.current ??
+            contacts.find((contact) => contact.pubkey === peerPubkey)?.kem,
         });
         rematchStartedRef.current = true;
+        envelope = started.envelope;
         updatedGame = started.game;
         setPendingRematchOf(null);
         setRematch(started.rematch);
@@ -876,19 +828,12 @@ export function RemoteGameScreen({
       }
 
       void publishProfile(updatedGame, identity, peerPubkey).catch(() => {});
-    } catch (caught) {
-      if (caught instanceof ApiError && caught.status === 409) {
-        setMessage("Another move arrived first. Refreshing the game.");
-        await refresh();
-      } else if (isRelayUnavailable(caught)) {
-        onRelayUnavailable();
-        setMessage("You're offline. Reconnect to forfeit.");
-      } else {
-        setError(caught instanceof Error ? caught.message : "Could not forfeit the game.");
-      }
-    } finally {
-      setBusy(false);
-    }
+    }, {
+      offline: "You're offline. Reconnect to forfeit.",
+      fallback: "Could not forfeit the game.",
+      conflict: "Another move arrived first. Refreshing the game.",
+      onConflict: () => refresh(),
+    });
   }
 
   function confirmForfeit() {
@@ -908,11 +853,7 @@ export function RemoteGameScreen({
       return;
     }
 
-    setBusy(true);
-    setError(null);
-    setMessage(null);
-
-    try {
+    await runAction(async () => {
       await persistGame(
         game,
         state,
@@ -929,11 +870,10 @@ export function RemoteGameScreen({
         void closeGame(game.id).catch(() => {});
       }
       onBack();
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Could not confirm the result.");
-    } finally {
-      setBusy(false);
-    }
+    }, {
+      offline: "You're offline. Reconnect to confirm the result.",
+      fallback: "Could not confirm the result.",
+    });
   }
 
   async function deleteGame() {
@@ -941,12 +881,9 @@ export function RemoteGameScreen({
       return;
     }
 
-    setBusy(true);
-    setError(null);
-    setMessage(null);
     deletingRef.current = true;
 
-    try {
+    const result = await runAction(async () => {
       // A game can be filed locally before the relay records the review, for
       // example when a background review request was lost. Record it now so a
       // deleted log entry does not return as an unreviewed game. The local
@@ -973,12 +910,13 @@ export function RemoteGameScreen({
         cached.filter((item) => item.meta.id !== game.id),
       );
       onBack();
-    } catch (caught) {
+    }, {
+      offline: "You're offline. Try again when connected.",
+      fallback: "Could not delete the game.",
+    });
+    if (!result.ok) {
       deletingRef.current = false;
-      setError(caught instanceof Error ? caught.message : "Could not delete the game.");
-      throw caught;
-    } finally {
-      setBusy(false);
+      throw new Error("delete failed");
     }
   }
 
@@ -1021,72 +959,47 @@ export function RemoteGameScreen({
       return;
     }
 
-    setBusy(true);
-    setError(null);
-    setMessage(null);
-
-    try {
-      if (rematchFirstPlayer(state, game) === identity.publicKeyId) {
-        // This player opens, so prepare the board locally. Nothing reaches the
-        // relay until the opening handoff is sent.
-        const pending = await buildPendingRematchGame({
-          oldGameId: game.id,
-          myPubkey: identity.publicKeyId,
+    await runAction(async () => {
+      if (!rematchOpener(state, game, identity.publicKeyId)) {
+        await persistGame(
+          game,
+          state,
           peerPubkey,
-          peerName: peerDisplayName,
-          peerFingerprint: peerFingerprint ?? "",
-        });
-        await saveCachedGame(identity.publicKeyId, pending);
-        onOpenGame(pending.meta.id, peerDisplayName);
-        return;
+          peerDisplayName,
+          peerFingerprint,
+          historyRef.current,
+          new Date().toISOString(),
+        );
+        void markGameReviewed(game.id).catch(() => {});
       }
 
-      await persistGame(
+      const started = await startRematch({
+        identity,
         game,
         state,
         peerPubkey,
-        peerDisplayName,
-        peerFingerprint,
-        historyRef.current,
-        new Date().toISOString(),
-      );
-      void markGameReviewed(game.id).catch(() => {});
-      const contactKem = contacts.find(
-        (contact) => contact.pubkey === peerPubkey,
-      )?.kem;
-      const peerKem = await peerKemFor(
-        identity,
-        peerPubkey,
-        peerKemRef.current ?? contactKem,
-      );
-      const keyShare = await createGameKeyShare(identity, peerKem);
-      const status = await postRematch(
-        game.id,
-        "accept",
-        rematchFirstPlayer(state, game),
-        undefined,
-        keyShare ?? undefined,
-      );
-      setRematch(status);
-      if (status.newGameId && status.newGameId !== gameId) {
-        await openRematchGame(status.newGameId);
+        peerName: peerDisplayName,
+        peerFingerprint: peerFingerprint ?? "",
+        knownKem:
+          peerKemRef.current ??
+          contacts.find((contact) => contact.pubkey === peerPubkey)?.kem,
+      });
+
+      if (started.kind === "pending") {
+        onOpenGame(started.game.meta.id, peerDisplayName);
+        return;
       }
-    } catch (caught) {
-      const blocked = matchBlockedMessage(caught);
-      if (blocked) {
-        setMessage(blocked);
-      } else if (caught instanceof ApiError && caught.status === 409) {
-        await refreshOffers();
-        setMessage("This game cannot be rematched.");
-      } else if (isRelayUnavailable(caught)) {
-        onRelayUnavailable();
-        setMessage("You're offline. Reconnect to request a rematch.");
-      } else {
-        setError(caught instanceof Error ? caught.message : "Could not start the rematch.");
+
+      setRematch(started.rematch);
+      if (started.newGameId && started.newGameId !== gameId) {
+        await openRematchGame(started.newGameId);
       }
-    } finally {
-      setBusy(false);
-    }
+    }, {
+      offline: "You're offline. Reconnect to request a rematch.",
+      fallback: "Could not start the rematch.",
+      conflict: "This game cannot be rematched.",
+      onConflict: () => refreshOffers(),
+    });
   }
 
   async function declineRematch(durationMinutes: number | null) {
@@ -1098,26 +1011,15 @@ export function RemoteGameScreen({
       return;
     }
 
-    setBusy(true);
-    setError(null);
-    setMessage(null);
-
-    try {
+    await runAction(async () => {
       setRematch(await postRematch(rematch.gameId, "decline", undefined, durationMinutes));
-      setMessage("Rematch declined.");
-    } catch (caught) {
-      if (caught instanceof ApiError && caught.status === 409) {
-        await refreshOffers();
-        setMessage("This rematch can no longer be declined.");
-      } else if (isRelayUnavailable(caught)) {
-        onRelayUnavailable();
-        setMessage("You're offline. Reconnect to decline the rematch.");
-      } else {
-        setError(caught instanceof Error ? caught.message : "Could not decline the rematch.");
-      }
-    } finally {
-      setBusy(false);
-    }
+    }, {
+      offline: "You're offline. Reconnect to decline the rematch.",
+      fallback: "Could not decline the rematch.",
+      success: "Rematch declined.",
+      conflict: "This rematch can no longer be declined.",
+      onConflict: () => refreshOffers(),
+    });
   }
 
   async function cancelRematch() {
@@ -1129,26 +1031,15 @@ export function RemoteGameScreen({
       return;
     }
 
-    setBusy(true);
-    setError(null);
-    setMessage(null);
-
-    try {
+    await runAction(async () => {
       setRematch(await postRematch(rematch.gameId, "decline"));
-      setMessage("Rematch cancelled.");
-    } catch (caught) {
-      if (caught instanceof ApiError && caught.status === 409) {
-        await refreshOffers();
-        setMessage("This rematch can no longer be cancelled.");
-      } else if (isRelayUnavailable(caught)) {
-        onRelayUnavailable();
-        setMessage("You're offline. Reconnect to cancel the rematch.");
-      } else {
-        setError(caught instanceof Error ? caught.message : "Could not cancel the rematch.");
-      }
-    } finally {
-      setBusy(false);
-    }
+    }, {
+      offline: "You're offline. Reconnect to cancel the rematch.",
+      fallback: "Could not cancel the rematch.",
+      success: "Rematch cancelled.",
+      conflict: "This rematch can no longer be cancelled.",
+      onConflict: () => refreshOffers(),
+    });
   }
 
   async function declineMatch(durationMinutes: number | null) {
@@ -1160,26 +1051,15 @@ export function RemoteGameScreen({
       return;
     }
 
-    setBusy(true);
-    setError(null);
-    setMessage(null);
-
-    try {
+    await runAction(async () => {
       setMatch(await postMatch(game.id, "decline", durationMinutes));
-      setMessage("Match declined.");
-    } catch (caught) {
-      if (caught instanceof ApiError && caught.status === 409) {
-        await refreshOffers();
-        setMessage("This match can no longer be declined.");
-      } else if (isRelayUnavailable(caught)) {
-        onRelayUnavailable();
-        setMessage("You're offline. Reconnect to decline the match.");
-      } else {
-        setError(caught instanceof Error ? caught.message : "Could not decline the match.");
-      }
-    } finally {
-      setBusy(false);
-    }
+    }, {
+      offline: "You're offline. Reconnect to decline the match.",
+      fallback: "Could not decline the match.",
+      success: "Match declined.",
+      conflict: "This match can no longer be declined.",
+      onConflict: () => refreshOffers(),
+    });
   }
 
   async function cancelMatch() {
@@ -1191,26 +1071,15 @@ export function RemoteGameScreen({
       return;
     }
 
-    setBusy(true);
-    setError(null);
-    setMessage(null);
-
-    try {
+    await runAction(async () => {
       setMatch(await postMatch(game.id, "decline"));
-      setMessage("Match cancelled.");
-    } catch (caught) {
-      if (caught instanceof ApiError && caught.status === 409) {
-        await refreshOffers();
-        setMessage("This match can no longer be cancelled.");
-      } else if (isRelayUnavailable(caught)) {
-        onRelayUnavailable();
-        setMessage("You're offline. Reconnect to cancel the match.");
-      } else {
-        setError(caught instanceof Error ? caught.message : "Could not cancel the match.");
-      }
-    } finally {
-      setBusy(false);
-    }
+    }, {
+      offline: "You're offline. Reconnect to cancel the match.",
+      fallback: "Could not cancel the match.",
+      success: "Match cancelled.",
+      conflict: "This match can no longer be cancelled.",
+      onConflict: () => refreshOffers(),
+    });
   }
 
   function confirmDecline(durationMinutes: number | null) {

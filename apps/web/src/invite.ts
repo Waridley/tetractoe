@@ -1,7 +1,8 @@
 import {
-  canonicalJson,
   fingerprintFromJwk,
+  invitePayload,
   isKemPublicKey,
+  parsePublicKeyId,
   signText,
   verifyText,
 } from "@tetractoe/crypto";
@@ -27,9 +28,7 @@ export interface VerifiedInvite {
 function signedInvitePayload(
   invite: Pick<Invite, "pk" | "exp" | "kem">,
 ): string {
-  return invite.kem
-    ? canonicalJson({ pk: invite.pk, exp: invite.exp, kem: invite.kem })
-    : canonicalJson({ pk: invite.pk, exp: invite.exp });
+  return invitePayload(invite);
 }
 
 const DAY_MS = 1000 * 60 * 60 * 24;
@@ -81,10 +80,8 @@ export async function verifyInvite(invite: Invite): Promise<VerifiedInvite> {
     throw new Error("This invite link is not valid.");
   }
 
-  let publicJwk: JsonWebKey;
-  try {
-    publicJwk = JSON.parse(invite.pk) as JsonWebKey;
-  } catch {
+  const publicJwk = parsePublicKeyId(invite.pk);
+  if (!publicJwk) {
     throw new Error("This invite link is not valid.");
   }
   if (!(await verifyText(publicJwk, signedInvitePayload(invite), invite.sig))) {

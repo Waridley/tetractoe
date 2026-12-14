@@ -18,11 +18,14 @@
     "perf:stress": "node scripts/stress-test.mjs",
     "perf:pow": "node --import tsx scripts/pow-bench.mjs",
     "perf:soak": "node scripts/soak-test.mjs",
-    "typecheck": "npm --workspace packages/rules run typecheck && npm --workspace packages/crypto run typecheck && npm --workspace packages/pow run typecheck && npm --workspace apps/server run typecheck && npm --workspace apps/web run typecheck",
+    "typecheck": "npm --workspace packages/rules run typecheck && npm --workspace packages/crypto run typecheck && npm --workspace packages/pow run typecheck && npm --workspace packages/protocol run typecheck && npm --workspace apps/server run typecheck && npm --workspace apps/web run typecheck",
     "start": "npm --workspace apps/server run start"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.2",
+    "@tetractoe/crypto": "*",
+    "@tetractoe/pow": "*",
+    "@tetractoe/rules": "*",
     "axe-core": "^4.14.1",
     "concurrently": "^10.1.0",
     "typescript": "^7.0.2",

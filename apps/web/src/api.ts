@@ -1,93 +1,37 @@
-import { signText, type MoveEnvelope } from "@tetractoe/crypto";
+import { signText } from "@tetractoe/crypto";
+import type {
+  GameDetail,
+  GameMeta,
+  GameOffers,
+  InviteProof,
+  MatchRestriction,
+  MatchStatus,
+  MoveEnvelope,
+  ProfileEnvelope,
+  PushConfig,
+  PushSubscriptionPayload,
+  RematchStatus,
+} from "@tetractoe/protocol";
 import { solvePow } from "./pow";
 
-export interface GameMeta {
-  id: string;
-  playerA: string;
-  playerB: string;
-  gameSalt: string;
-  genesisHash: string;
-  createdAt: string;
-  updatedAt: string;
-  lastSeq: number;
-  lastHash: string;
-  closedAt: string | null;
-  /** Opaque ML-KEM metadata for a hybrid game key, when one was negotiated. */
-  keyShare?: string | null;
-  reviewedAt?: string | null;
-  /** Server-signed proof of this pair; valid forever, refreshed on every sync. */
-  pairToken?: string | null;
-}
-
-export interface InviteProof {
-  pk: string;
-  exp: number;
-  sig: string;
-  kem?: string;
-}
+export type {
+  GameDetail,
+  GameMeta,
+  GameOffers,
+  InviteProof,
+  MatchRestriction,
+  MatchStatus,
+  ProfileEnvelope,
+  PushConfig,
+  PushSubscriptionPayload,
+  RematchStatus,
+} from "@tetractoe/protocol";
 
 export interface CreateGameOptions {
   pairToken?: string | null;
   inviteProof?: InviteProof;
   keyShare?: string;
   signal?: AbortSignal;
-}
-
-export interface ProfileEnvelope {
-  gameId: string;
-  actorPubkey: string;
-  ciphertext: string;
-  iv: string;
-  signature: string;
-}
-
-export interface GameDetail {
-  game: GameMeta;
-  moves: MoveEnvelope[];
-  profiles: ProfileEnvelope[];
-}
-
-export interface RematchStatus {
-  gameId: string;
-  requestedBy: string;
-  firstPlayer: string;
-  status: "requested" | "declined" | "accepted";
-  declinedBy: string | null;
-  newGameId: string | null;
-  updatedAt: string;
-}
-
-export interface MatchStatus {
-  gameId: string;
-  requestedBy: string;
-  status: "requested" | "declined" | "accepted";
-  declinedBy: string | null;
-  updatedAt: string;
-}
-
-export interface GameOffers {
-  rematch: RematchStatus | null;
-  match: MatchStatus | null;
-}
-
-export interface MatchRestriction {
-  blocker: string;
-  blocked: string;
-  expiresAt: string | null;
-  updatedAt: string;
-}
-
-export interface PushConfig {
-  enabled: boolean;
-  publicKey: string;
-}
-
-export interface PushSubscriptionPayload {
-  endpoint: string;
-  keys: {
-    p256dh: string;
-    auth: string;
-  };
 }
 
 export class ApiError extends Error {

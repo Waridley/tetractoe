@@ -22,9 +22,9 @@ import {
   isKemPublicKey,
   legacyGenesisHash,
   signEnvelope,
-  signText,
+  signProfile,
   verifyEnvelope,
-  verifyText,
+  verifyProfile,
   type MoveEnvelope,
 } from "@tetractoe/crypto";
 import {
@@ -131,6 +131,21 @@ export async function createGameKeyShare(
   } catch {
     return null;
   }
+}
+
+/**
+ * Resolves the peer's advertised KEM key and negotiates the key share used by
+ * a new game. Every game-creation path uses this so a change to key agreement
+ * happens in one place.
+ */
+export async function prepareGameKeys(
+  identity: StoredIdentity,
+  peerPubkey: string,
+  knownKem?: string | null,
+): Promise<{ peerKem: string | null; keyShare: string | null }> {
+  const peerKem = await peerKemFor(identity, peerPubkey, knownKem);
+  const keyShare = await createGameKeyShare(identity, peerKem);
+  return { peerKem, keyShare };
 }
 
 /**
@@ -410,7 +425,7 @@ export async function createProfileEnvelope(
     profileAad(game.id, actorPubkey),
   );
   const payload = { gameId: game.id, actorPubkey, ciphertext, iv };
-  const signature = await signText(identity.privateJwk, canonicalJson(payload));
+  const signature = await signProfile(payload, identity.privateJwk);
 
   return { ...payload, signature };
 }
@@ -436,13 +451,7 @@ export async function loadPeerProfile(
   }
 
   const peerJwk = JSON.parse(peerPubkey) as JsonWebKey;
-  const payload = {
-    gameId: profile.gameId,
-    actorPubkey: profile.actorPubkey,
-    ciphertext: profile.ciphertext,
-    iv: profile.iv,
-  };
-  if (!(await verifyText(peerJwk, canonicalJson(payload), profile.signature))) {
+  if (!(await verifyProfile(profile, peerJwk))) {
     throw new Error("Display name profile signature is invalid");
   }
 
@@ -479,7 +488,10 @@ export function applyAction(state: GameState, place: number | null, handoff: num
   return applyMove(state, { place, handoff });
 }
 
-export function rematchFirstPlayer(state: GameState, game: GameMeta): string {
+export function rematchFirstPlayer(
+  state: GameState,
+  game: Pick<GameMeta, "playerA" | "playerB">,
+): string {
   return rematchFirstPlayerIndex(state) === 0 ? game.playerA : game.playerB;
 }
 

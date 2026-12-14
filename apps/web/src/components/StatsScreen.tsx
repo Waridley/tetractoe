@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
-import { getGame, getGames, isRelayUnavailable } from "../api";
+import { getGame, getGames } from "../api";
+import { describeActionError } from "../errors";
 import { loadGameState, peerPubkeyFor, playerIndexFor } from "../game";
-import { loadCachedGames, type CachedGame, type StoredIdentity } from "../storage";
+import { loadCachedGames, type StoredIdentity } from "../storage";
 import {
   recordGames,
+  statsInputsForCachedGames,
   totalPlayerStats,
   type GameStatsInput,
   type PlayerStats,
@@ -18,17 +20,6 @@ interface StatsScreenProps {
   relayReady: boolean;
   onBack: () => void;
   onRelayUnavailable: () => void;
-}
-
-function statsInputsForGames(games: CachedGame[]): GameStatsInput[] {
-  return games.map((game) => ({
-    gameId: game.meta.id,
-    peer: game.peer,
-    myIndex: game.myIndex,
-    state: game.state,
-    ...(game.history ? { history: game.history } : {}),
-    savedAt: game.meta.updatedAt,
-  }));
 }
 
 export function StatsScreen({
@@ -49,7 +40,7 @@ export function StatsScreen({
     async function loadLocal() {
       try {
         const cached = await loadCachedGames(identity.publicKeyId);
-        const store = await recordGames(identity.publicKeyId, statsInputsForGames(cached));
+        const store = await recordGames(identity.publicKeyId, statsInputsForCachedGames(cached));
         if (!cancelled) {
           setStats(totalPlayerStats(Object.values(store.games)));
           setLoading(false);
@@ -112,11 +103,14 @@ export function StatsScreen({
         if (cancelled) {
           return;
         }
-        if (isRelayUnavailable(caught)) {
+        const failure = describeActionError(caught, {
+          offline: "You're offline. Reconnect to update statistics.",
+          fallback: "Could not update statistics.",
+        });
+        if (failure.relayUnavailable) {
           onRelayUnavailable();
-        } else {
-          setError(caught instanceof Error ? caught.message : "Could not update statistics.");
         }
+        setError(failure.error);
       } finally {
         if (!cancelled) {
           setRefreshing(false);

@@ -12,6 +12,8 @@
     "@fastify/cookie": "^11.0.2",
     "@fastify/static": "^11.0.0",
     "@tetractoe/crypto": "*",
+    "@tetractoe/pow": "*",
+    "@tetractoe/protocol": "*",
     "fastify": "^5.2.1",
     "tsx": "^4.19.2",
     "web-push": "^4.0.0",

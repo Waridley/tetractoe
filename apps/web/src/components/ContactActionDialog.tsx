@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { errorText } from "../errors";
 
 export type ContactActionKind = "block" | "delete";
 
@@ -46,7 +47,7 @@ export function ContactActionDialog({
       dialogRef.current?.close();
       onSuccess?.();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "The action could not be completed.");
+      setError(errorText(caught, "The action could not be completed."));
     } finally {
       setBusy(false);
     }

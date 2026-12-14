@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { errorText } from "../errors";
 
 interface UnreadableGamesDialogProps {
   count: number;
@@ -55,7 +56,7 @@ export function UnreadableGamesDialog({
       const name = await onDownloadBackup();
       setDownloadedName(name);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Could not download the backup.");
+      setError(errorText(caught, "Could not download the backup."));
     } finally {
       setDownloading(false);
     }
@@ -73,7 +74,7 @@ export function UnreadableGamesDialog({
       handledRef.current = true;
       dialogRef.current?.close();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Could not delete the games.");
+      setError(errorText(caught, "Could not delete the games."));
     } finally {
       setDeleting(false);
     }

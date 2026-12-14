@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { errorText } from "../errors";
 import {
   disableNotifications,
   enableNotifications,
@@ -79,7 +80,7 @@ export function NotificationSettings({ relayReady }: NotificationSettingsProps) 
       setMessage(result);
       setState(await getNotificationState());
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Could not update notification settings.");
+      setError(errorText(caught, "Could not update notification settings."));
       setState(await getNotificationState());
     } finally {
       setBusy(false);
@@ -96,7 +97,7 @@ export function NotificationSettings({ relayReady }: NotificationSettingsProps) 
       setMessage(enabled ? "Nudges are on." : "Nudges are off.");
     } catch (caught) {
       setNudgeNotifications(!enabled);
-      setError(caught instanceof Error ? caught.message : "Could not update nudge settings.");
+      setError(errorText(caught, "Could not update nudge settings."));
     } finally {
       setNudgeBusy(false);
     }

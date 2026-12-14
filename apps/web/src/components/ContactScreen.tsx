@@ -3,13 +3,13 @@ import type { GameState } from "@tetractoe/rules";
 import {
   getGame,
   getGames,
-  isRelayUnavailable,
 } from "../api";
 import {
   loadGameState,
   playerIndexFor,
 } from "../game";
 import { compareGamesByEndedDesc, gameResult, isActiveGame } from "../gameSummary";
+import { describeActionError, errorText } from "../errors";
 import { mergeHistory } from "../history";
 import { syncAcknowledgedReviews } from "../reviewSync";
 import {
@@ -28,6 +28,7 @@ import {
 import {
   recordGames,
   recordsForPeer,
+  statsInputsForCachedGames,
   totalPlayerStats,
   type GameStatsInput,
   type StatsStore,
@@ -56,17 +57,6 @@ interface ContactScreenProps {
 
 function gameTimestamp(summary: CachedGame): string {
   return summary.meta.closedAt ?? summary.meta.updatedAt;
-}
-
-function statsInputsForGames(games: CachedGame[]): GameStatsInput[] {
-  return games.map((game) => ({
-    gameId: game.meta.id,
-    peer: game.peer,
-    myIndex: game.myIndex,
-    state: game.state,
-    ...(game.history ? { history: game.history } : {}),
-    savedAt: game.meta.updatedAt,
-  }));
 }
 
 function downloadJson(text: string, fileName: string): void {
@@ -247,12 +237,14 @@ export function ContactScreen({
       if (requestId !== refreshRequestRef.current) {
         return;
       }
-      if (isRelayUnavailable(caught)) {
+      const failure = describeActionError(caught, {
+        offline: "You're offline. Reconnect to load games.",
+        fallback: "Could not load games.",
+      });
+      if (failure.relayUnavailable) {
         onRelayUnavailable();
-        setError(null);
-      } else {
-        setError(caught instanceof Error ? caught.message : "Could not load games.");
       }
+      setError(failure.error);
     } finally {
       if (requestId === refreshRequestRef.current) {
         setRefreshing(false);
@@ -280,7 +272,7 @@ export function ContactScreen({
         applyGames(peerGames);
         const store = await recordGames(
           identity.publicKeyId,
-          statsInputsForGames(peerGames),
+          statsInputsForCachedGames(peerGames),
         );
         if (!cancelled) {
           setStatsStore(store);
@@ -332,7 +324,7 @@ export function ContactScreen({
   async function currentSharePayload() {
     const store = await recordGames(
       identity.publicKeyId,
-      statsInputsForGames(gamesRef.current),
+      statsInputsForCachedGames(gamesRef.current),
     );
     return buildContactSharePayload(identity, contact, gamesRef.current, store);
   }
@@ -351,7 +343,7 @@ export function ContactScreen({
       );
     } catch (caught) {
       setShareError(
-        caught instanceof Error ? caught.message : "Could not prepare the game history.",
+        errorText(caught, "Could not prepare the game history."),
       );
     } finally {
       setShareBusy(false);
@@ -394,7 +386,7 @@ export function ContactScreen({
       setShareStatus("Game history downloaded to share.");
     } catch (caught) {
       setShareError(
-        caught instanceof Error ? caught.message : "Could not share the game history.",
+        errorText(caught, "Could not share the game history."),
       );
     } finally {
       setShareBusy(false);

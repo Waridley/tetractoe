@@ -7,15 +7,9 @@
  * fallback when a stream cannot be held open.
  */
 
-export type GameEventKind = "move" | "offers" | "meta";
+import type { GameEventHint, GameEventKind } from "@tetractoe/protocol";
 
-export interface GameEventHint {
-  kind: GameEventKind;
-  gameId: string;
-  lastSeq: number;
-  updatedAt: string;
-  closedAt: string | null;
-}
+export type { GameEventHint, GameEventKind };
 
 export interface SseConnection {
   pubkey: string;
