@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { getGame, getGames, isRelayUnavailable } from "../api";
+import { getGame, getGames } from "../api";
+import { describeActionError } from "../errors";
 import { loadGameState, peerPubkeyFor, playerIndexFor } from "../game";
 import { loadCachedGames, type StoredIdentity } from "../storage";
 import {
@@ -102,11 +103,14 @@ export function StatsScreen({
         if (cancelled) {
           return;
         }
-        if (isRelayUnavailable(caught)) {
+        const failure = describeActionError(caught, {
+          offline: "You're offline. Reconnect to update statistics.",
+          fallback: "Could not update statistics.",
+        });
+        if (failure.relayUnavailable) {
           onRelayUnavailable();
-        } else {
-          setError(caught instanceof Error ? caught.message : "Could not update statistics.");
         }
+        setError(failure.error);
       } finally {
         if (!cancelled) {
           setRefreshing(false);

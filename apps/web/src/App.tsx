@@ -11,8 +11,6 @@ import {
   ensureSession,
   getGame,
   getGames,
-  isRelayUnavailable,
-  matchBlockedMessage,
   type GameMeta,
 } from "./api";
 import {
@@ -54,6 +52,7 @@ import { realtime } from "./realtime";
 import { restoreClosedGames } from "./restoreGames";
 import { mergeHistory } from "./history";
 import { generateDisplayName } from "./displayNames";
+import { describeActionError, errorText } from "./errors";
 import { recordGames, statsInputsForCachedGames } from "./stats";
 import { GearIcon } from "./components/ActionIcons";
 import { HomeScreen } from "./components/HomeScreen";
@@ -402,7 +401,7 @@ export default function App() {
           { replaceStack: true },
         );
       } catch (caught) {
-        setJoinError(caught instanceof Error ? caught.message : "Invalid invite link.");
+        setJoinError(errorText(caught, "Invalid invite link."));
         resetHomeHistory();
         setScreen({ type: "home" });
       }
@@ -573,7 +572,7 @@ export default function App() {
 
         await routeFromLocation(stored.publicKeyId);
       } catch (caught) {
-        setBootError(caught instanceof Error ? caught.message : "Could not start the app.");
+        setBootError(errorText(caught, "Could not start the app."));
       }
     }
 
@@ -629,7 +628,7 @@ export default function App() {
 
         setOnboarding(false);
       } catch (caught) {
-        setSetupError(caught instanceof Error ? caught.message : "Could not save your player.");
+        setSetupError(errorText(caught, "Could not save your player."));
       } finally {
         setSetupBusy(false);
       }
@@ -668,7 +667,7 @@ export default function App() {
       const result = await restoreIdentityFromBackup(text);
       await finishSetup(result.identity, result.contacts);
     } catch (caught) {
-      setSetupError(caught instanceof Error ? caught.message : "Could not import the player.");
+      setSetupError(errorText(caught, "Could not import the player."));
       setSetupBusy(false);
     }
   }
@@ -685,7 +684,7 @@ export default function App() {
       const restored = await parsePlayerCode(text);
       await finishSetup(restored);
     } catch (caught) {
-      setSetupError(caught instanceof Error ? caught.message : "Could not restore the player.");
+      setSetupError(errorText(caught, "Could not restore the player."));
       setSetupBusy(false);
     }
   }
@@ -724,7 +723,7 @@ export default function App() {
       setPlayerCodeStatus("Player restored. Contacts will return as games load.");
     } catch (caught) {
       setPlayerCodeStatus(
-        caught instanceof Error ? caught.message : "Could not restore the player.",
+        errorText(caught, "Could not restore the player."),
       );
     }
   }
@@ -911,13 +910,15 @@ export default function App() {
         }
         navigate({ type: "game", gameId: game.id, peerName: contact.name }, { stack });
       } catch (caught) {
-        if (isRelayUnavailable(caught)) {
+        const failure = describeActionError(caught, {
+          offline: "You're offline. Reconnect to create a game.",
+          fallback: "Could not create a game.",
+          serverMessage: true,
+        });
+        if (failure.relayUnavailable) {
           markRelayUnavailable();
         }
-        setActionError(
-          matchBlockedMessage(caught) ??
-            (caught instanceof Error ? caught.message : "Could not create a game."),
-        );
+        setActionError(failure.message ?? failure.error);
       } finally {
         setBusy(false);
       }
@@ -941,10 +942,14 @@ export default function App() {
       }
       navigate({ type: "game", gameId, peerName });
     } catch (caught) {
-      if (isRelayUnavailable(caught)) {
+      const failure = describeActionError(caught, {
+        offline: "You're offline. Reconnect to open the rematch.",
+        fallback: "Could not open the rematch.",
+      });
+      if (failure.relayUnavailable) {
         markRelayUnavailable();
       }
-      setActionError(caught instanceof Error ? caught.message : "Could not open the rematch.");
+      setActionError(failure.message ?? failure.error);
     } finally {
       setBusy(false);
     }
@@ -956,11 +961,16 @@ export default function App() {
       try {
         await createRestriction(contact.pubkey, null);
       } catch (caught) {
-        if (isRelayUnavailable(caught)) {
+        const failure = describeActionError(caught, {
+          offline: "You're offline. Try again when connected.",
+          fallback: "Could not block this player.",
+        });
+        if (failure.relayUnavailable) {
           markRelayUnavailable();
-          throw new Error("You're offline. Try again when connected.");
         }
-        throw caught instanceof Error ? caught : new Error("Could not block this player.");
+        throw new Error(
+          failure.message ?? failure.error ?? "Could not block this player.",
+        );
       }
     },
     [markRelayUnavailable],
@@ -1021,7 +1031,7 @@ export default function App() {
 
       setBackupStatus(`Backup downloaded as ${name}. Keep it somewhere safe.`);
     } catch (caught) {
-      setBackupStatus(caught instanceof Error ? caught.message : "Could not generate the backup.");
+      setBackupStatus(errorText(caught, "Could not generate the backup."));
     }
   }
 
@@ -1070,7 +1080,7 @@ export default function App() {
           : "Backup restored.",
       );
     } catch (caught) {
-      setBackupStatus(caught instanceof Error ? caught.message : "Could not restore the backup.");
+      setBackupStatus(errorText(caught, "Could not restore the backup."));
     } finally {
       setBackupFileInputKey((key) => key + 1);
     }
@@ -1107,7 +1117,7 @@ export default function App() {
       );
     } catch (caught) {
       setContactShareStatus(
-        caught instanceof Error ? caught.message : "Could not import the game history.",
+        errorText(caught, "Could not import the game history."),
       );
     } finally {
       setContactShareFileInputKey((key) => key + 1);
@@ -1137,7 +1147,7 @@ export default function App() {
       }
     } catch (caught) {
       setRestoreGamesStatus(
-        caught instanceof Error ? caught.message : "Could not restore deleted games.",
+        errorText(caught, "Could not restore deleted games."),
       );
     } finally {
       setRestoringGames(false);
@@ -1187,13 +1197,15 @@ export default function App() {
       }
       navigate({ type: "game", gameId: game.id, peerName: contact.name });
     } catch (caught) {
-      if (isRelayUnavailable(caught)) {
+      const failure = describeActionError(caught, {
+        offline: "You're offline. Reconnect to accept the invite.",
+        fallback: "Could not accept the invite.",
+        serverMessage: true,
+      });
+      if (failure.relayUnavailable) {
         markRelayUnavailable();
       }
-      setJoinError(
-        matchBlockedMessage(caught) ??
-          (caught instanceof Error ? caught.message : "Could not accept the invite."),
-      );
+      setJoinError(failure.message ?? failure.error);
     } finally {
       setBusy(false);
     }

@@ -2,9 +2,9 @@ import { useCallback, useEffect, useState } from "react";
 import {
   deleteRestriction,
   getRestrictions,
-  isRelayUnavailable,
   type MatchRestriction,
 } from "../api";
+import { describeActionError } from "../errors";
 import {
   displayNameKey,
   duplicateDisplayNameKeys,
@@ -46,15 +46,14 @@ export function BlockedPlayersScreen({
     try {
       setRestrictions(await getRestrictions());
     } catch (caught) {
-      if (isRelayUnavailable(caught)) {
+      const failure = describeActionError(caught, {
+        offline: "You're offline. Reconnect to load blocked players.",
+        fallback: "Could not load blocked players.",
+      });
+      if (failure.relayUnavailable) {
         onRelayUnavailable();
-      } else {
-        setError(
-          caught instanceof Error
-            ? caught.message
-            : "Could not load blocked players.",
-        );
       }
+      setError(failure.error);
     } finally {
       setRefreshing(false);
       setLoading(false);
@@ -95,16 +94,14 @@ export function BlockedPlayersScreen({
       );
       setUnblockStatus(`${name} can start new matches with you again.`);
     } catch (caught) {
-      if (isRelayUnavailable(caught)) {
+      const failure = describeActionError(caught, {
+        offline: "You're offline. Try again when connected.",
+        fallback: "Could not unblock this player.",
+      });
+      if (failure.relayUnavailable) {
         onRelayUnavailable();
-        setUnblockError("You're offline. Try again when connected.");
-      } else {
-        setUnblockError(
-          caught instanceof Error
-            ? caught.message
-            : "Could not unblock this player.",
-        );
       }
+      setUnblockError(failure.message ?? failure.error);
     } finally {
       setUnblocking(null);
     }

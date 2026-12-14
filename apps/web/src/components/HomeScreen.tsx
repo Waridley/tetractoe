@@ -7,15 +7,14 @@ import {
   getGameOffers,
   getGames,
   getRestrictions,
-  isRelayUnavailable,
   markGameOver,
   markGameReviewed,
-  matchBlockedMessage,
   type GameOffers,
   type MatchRestriction,
 } from "../api";
 import { backupFileName, createBackupPayload } from "../backup";
 import { fallbackDisplayName } from "../displayNames";
+import { describeActionError, errorText } from "../errors";
 import {
   loadGameState,
   loadPeerProfile,
@@ -466,12 +465,14 @@ export function HomeScreen({
         return;
       }
       setLoading(false);
-      if (isRelayUnavailable(caught)) {
+      const failure = describeActionError(caught, {
+        offline: "You're offline. Reconnect to load games.",
+        fallback: "Could not load games.",
+      });
+      if (failure.relayUnavailable) {
         onRelayUnavailable();
-        setError(null);
-      } else {
-        setError(caught instanceof Error ? caught.message : "Could not load games.");
       }
+      setError(failure.error);
     } finally {
       if (requestId === refreshRequestRef.current && owner === ownerRef.current) {
         initialRefreshDoneRef.current = true;
@@ -600,16 +601,18 @@ export function HomeScreen({
         setReviewMessage("Rematch requested.");
       }
     } catch (caught) {
-      const blocked = matchBlockedMessage(caught);
-      if (blocked) {
-        setReviewMessage(blocked);
-      } else if (isRelayUnavailable(caught)) {
+      const failure = describeActionError(caught, {
+        offline: "You're offline. Reconnect to request a rematch.",
+        fallback: "Could not request a rematch.",
+      });
+      if (failure.relayUnavailable) {
         onRelayUnavailable();
-        setReviewMessage("You're offline. Reconnect to request a rematch.");
-      } else {
-        setReviewError(
-          caught instanceof Error ? caught.message : "Could not request a rematch.",
-        );
+      }
+      if (failure.message !== null) {
+        setReviewMessage(failure.message);
+      }
+      if (failure.error !== null) {
+        setReviewError(failure.error);
       }
     } finally {
       setBusyReviewGameId(null);
@@ -728,7 +731,7 @@ export function HomeScreen({
       setInviteLink(inviteUrl(invite));
       setInviteExpiresAt(invite.exp);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Could not create an invite.");
+      setError(errorText(caught, "Could not create an invite."));
     }
   }
 
