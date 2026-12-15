@@ -8,6 +8,7 @@ import { PieceAttributes } from "./PieceAttributes";
 import type { StatusIndicatorState } from "./StatusIndicator";
 import { ScreenStatus } from "./ScreenStatus";
 import { InlineFeedback } from "./InlineFeedback";
+import { NudgeIcon } from "./ActionIcons";
 import type { Theme, ViewMode } from "../types";
 
 interface GameViewProps {
@@ -101,11 +102,12 @@ export function GameView({
           {nudgeAvailable && onNudge && (
             <button
               type="button"
-              className="secondary"
+              className="secondary button-with-icon"
               disabled={nudgeBusy || busy}
               onClick={onNudge}
             >
-              {nudgeBusy ? "Sending nudge…" : nudgeLabel}
+              <NudgeIcon className="button-icon" />
+              <span>{nudgeBusy ? "Sending nudge…" : nudgeLabel}</span>
             </button>
           )}
           <InlineFeedback

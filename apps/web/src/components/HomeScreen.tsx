@@ -54,7 +54,7 @@ import { ScreenStatus } from "./ScreenStatus";
 import { InlineFeedback } from "./InlineFeedback";
 import { CardSkeleton } from "./LoadingSkeleton";
 import { UnreadableGamesDialog } from "./UnreadableGamesDialog";
-import { DoneIcon, PlayIcon, RematchIcon } from "./ActionIcons";
+import { DoneIcon, NudgeIcon, PlayIcon, RematchIcon } from "./ActionIcons";
 import { useDelayedFlag } from "../useDelayedFlag";
 import { realtime, type RealtimeStatus } from "../realtime";
 import { useInstallPrompt } from "../installPrompt";
@@ -1081,11 +1081,12 @@ export function HomeScreen({
                       {canNudge && (
                         <button
                           type="button"
-                          className="secondary"
+                          className="secondary card-icon-button"
                           disabled={nudgeBusyGameId !== null}
                           onClick={() => void nudgeOpponent(summary)}
                         >
-                          {nudgeBusy ? "Sending nudge…" : `Nudge ${summary.peerName}`}
+                          <NudgeIcon className="button-icon" />
+                          <span className="sr-only">Nudge {summary.peerName}</span>
                         </button>
                       )}
                       {feedback && (

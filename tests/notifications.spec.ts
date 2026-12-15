@@ -216,6 +216,7 @@ test("nudge is offered after six hours and sends a reminder", async ({
 
   const nudgeButton = pageA.getByRole("button", { name: /^Nudge / });
   await expect(nudgeButton).toBeVisible();
+  await expect(nudgeButton.locator(".nudge-icon")).toBeVisible();
   await expect(
     pageA.getByText(/It's been a while since .+ moved\./),
   ).toBeVisible();
@@ -281,6 +282,7 @@ test("main menu offers a nudge on the waiting game card", async ({
     .locator(".game-card-actions")
     .getByRole("button", { name: /^Nudge / });
   await expect(cardNudge).toBeVisible();
+  await expect(cardNudge.locator(".nudge-icon")).toBeVisible();
   await cardNudge.click();
   await expect(
     pageA

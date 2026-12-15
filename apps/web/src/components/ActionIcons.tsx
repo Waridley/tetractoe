@@ -47,6 +47,14 @@ export function GearIcon(props: IconProps) {
   );
 }
 
+export function NudgeIcon({ className = "" }: { className?: string }) {
+  return (
+    <span className={`nudge-icon ${className}`.trim()} aria-hidden="true">
+      👆
+    </span>
+  );
+}
+
 export function RematchIcon(props: IconProps) {
   return (
     <svg
