@@ -9,6 +9,7 @@ import {
   getRestrictions,
   markGameOver,
   markGameReviewed,
+  sendNudge,
   type GameOffers,
   type MatchRestriction,
 } from "../api";
@@ -42,6 +43,7 @@ import {
   type RecoveredPeer,
 } from "../contactRecovery";
 import { compareActiveGames, compareGamesByEndedDesc, gameStatus, isActiveGame } from "../gameSummary";
+import { nudgeWindowOpen } from "../nudge";
 import { startRematch } from "../rematch";
 import { mergeHistory } from "../history";
 import { syncAcknowledgedReviews } from "../reviewSync";
@@ -87,6 +89,7 @@ type LoadedGame = GameWithRemoteName & {
   offers: GameOffers;
   history?: GameState[];
   statsDigest?: string | null;
+  peerNudgeNotifications: boolean | null;
 };
 
 /**
@@ -199,6 +202,14 @@ export function HomeScreen({
   const [busyReviewGameId, setBusyReviewGameId] = useState<string | null>(null);
   const [reviewMessage, setReviewMessage] = useState<string | null>(null);
   const [reviewError, setReviewError] = useState<string | null>(null);
+  const [peerNudgePrefs, setPeerNudgePrefs] = useState<Record<string, boolean>>({});
+  const [nudgeBusyGameId, setNudgeBusyGameId] = useState<string | null>(null);
+  const [nudgeFeedback, setNudgeFeedback] = useState<{
+    gameId: string;
+    updatedAt: string;
+    message: string | null;
+    error: string | null;
+  } | null>(null);
   const { canInstall, installed, promptInstall } = useInstallPrompt();
 
   const refresh = useCallback(async () => {
@@ -251,6 +262,8 @@ export function HomeScreen({
             const peer = peerPubkeyFor(meta, identity.publicKeyId);
             const loaded = await loadGameState(detail, identity, peer, cached?.history);
             const { state } = loaded;
+            const nudgedFor =
+              cached?.nudgedFor === meta.updatedAt ? cached.nudgedFor : null;
             const history = mergeHistory(cached?.history, loaded.history, state);
             if (state.status !== "active" && !detail.game.closedAt) {
               void markGameOver(meta.id).catch(() => {});
@@ -287,6 +300,8 @@ export function HomeScreen({
               statsDigest: peerStatsDigest,
               offers: gameOffers ?? { rematch: null, match: null },
               history,
+              nudgedFor,
+              peerNudgeNotifications: loaded.peerNudgeNotifications,
             } as LoadedGame;
           } catch {
             return null;
@@ -295,6 +310,11 @@ export function HomeScreen({
       );
 
       const summaries = results.filter((summary): summary is LoadedGame => summary !== null);
+      const nextPeerNudgePrefs: Record<string, boolean> = {};
+      for (const summary of summaries) {
+        nextPeerNudgePrefs[summary.meta.id] =
+          summary.peerNudgeNotifications ?? true;
+      }
       const summaryIds = new Set(summaries.map((summary) => summary.meta.id));
       const unreadableIds = loadableMetas
         .filter((meta) => meta.closedAt !== null && !summaryIds.has(meta.id))
@@ -338,12 +358,15 @@ export function HomeScreen({
             cached.resultAcknowledgedAt ?? serverMeta?.reviewedAt ?? null,
           remoteName: null,
           offers: { rematch: null, match: null },
+          peerNudgeNotifications: null,
         });
       }
 
       if (requestId !== refreshRequestRef.current || owner !== ownerRef.current) {
         return;
       }
+
+      setPeerNudgePrefs(nextPeerNudgePrefs);
 
       if (unreadableIds.length === 0) {
         setUnreadableGameIds([]);
@@ -368,6 +391,7 @@ export function HomeScreen({
         peerName: canonicalNames.get(game.peer) ?? game.peerName,
         fingerprint: game.fingerprint || peerFingerprints.get(game.peer) || "",
         resultAcknowledgedAt: game.resultAcknowledgedAt ?? null,
+        ...(game.nudgedFor === game.meta.updatedAt ? { nudgedFor: game.nudgedFor } : {}),
       }));
 
       gamesRef.current = namedGames;
@@ -519,6 +543,73 @@ export function HomeScreen({
     );
     gamesRef.current = next;
     setGames(next);
+  }
+
+  function nudgeAvailableFor(summary: CachedGame): boolean {
+    const peerAllowsNudges = peerNudgePrefs[summary.meta.id];
+    return (
+      peerAllowsNudges !== undefined &&
+      peerAllowsNudges &&
+      summary.state.status === "active" &&
+      !summary.meta.closedAt &&
+      summary.state.turn !== summary.myIndex &&
+      nudgeWindowOpen(summary.meta.updatedAt) &&
+      summary.nudgedFor !== summary.meta.updatedAt
+    );
+  }
+
+  async function nudgeOpponent(summary: CachedGame) {
+    if (nudgeBusyGameId || !relayReady) {
+      return;
+    }
+
+    const gameId = summary.meta.id;
+    const updatedAt = summary.meta.updatedAt;
+    setNudgeBusyGameId(gameId);
+    setNudgeFeedback(null);
+
+    try {
+      await sendNudge(gameId);
+      const nudged: CachedGame = { ...summary, nudgedFor: updatedAt };
+      applyGameUpdate(nudged);
+      try {
+        await saveCachedGame(identity.publicKeyId, nudged);
+      } catch {
+        // The in-memory list still hides the duplicate offer if caching fails.
+      }
+      setNudgeFeedback({
+        gameId,
+        updatedAt,
+        message: `Nudge sent to ${summary.peerName}.`,
+        error: null,
+      });
+    } catch (caught) {
+      const failure = describeActionError(caught, {
+        offline: "You're offline. Reconnect to nudge.",
+        fallback: "Could not send the nudge.",
+        conflict: "A nudge was already sent for this move.",
+      });
+      if (failure.relayUnavailable) {
+        onRelayUnavailable();
+      }
+      if (failure.reason === "conflict") {
+        const nudged: CachedGame = { ...summary, nudgedFor: updatedAt };
+        applyGameUpdate(nudged);
+        try {
+          await saveCachedGame(identity.publicKeyId, nudged);
+        } catch {
+          // The offer is still suppressed for this turn.
+        }
+      }
+      setNudgeFeedback({
+        gameId,
+        updatedAt,
+        message: failure.message,
+        error: failure.error,
+      });
+    } finally {
+      setNudgeBusyGameId(null);
+    }
   }
 
   async function fileFinishedGame(summary: CachedGame) {
@@ -963,21 +1054,52 @@ export function HomeScreen({
           <CardSkeleton />
         ) : (
           <ul className="card-list">
-            {activeGames.map((summary) => (
-              <li key={summary.meta.id}>
-                <button
-                  type="button"
-                  className={`card${summary.state.turn === summary.myIndex ? " card-active" : ""}`}
-                  onClick={() => onOpenGame(summary.meta.id, summary.peerName)}
-                >
-                  <span className="card-title">Game with {summary.peerName}</span>
-                  <span className="card-subtitle">{gameStatus(summary, offers[summary.meta.id] ?? null, identity.publicKeyId)}</span>
-                  <span className="card-meta">
-                    Updated {new Date(summary.meta.updatedAt).toLocaleString()}
-                  </span>
-                </button>
-              </li>
-            ))}
+            {activeGames.map((summary) => {
+              const canNudge = nudgeAvailableFor(summary);
+              const nudgeBusy = nudgeBusyGameId === summary.meta.id;
+              const feedback =
+                nudgeFeedback &&
+                nudgeFeedback.gameId === summary.meta.id &&
+                nudgeFeedback.updatedAt === summary.meta.updatedAt
+                  ? nudgeFeedback
+                  : null;
+              return (
+                <li key={summary.meta.id} className="game-card-row">
+                  <button
+                    type="button"
+                    className={`card${summary.state.turn === summary.myIndex ? " card-active" : ""}`}
+                    onClick={() => onOpenGame(summary.meta.id, summary.peerName)}
+                  >
+                    <span className="card-title">Game with {summary.peerName}</span>
+                    <span className="card-subtitle">{gameStatus(summary, offers[summary.meta.id] ?? null, identity.publicKeyId)}</span>
+                    <span className="card-meta">
+                      Updated {new Date(summary.meta.updatedAt).toLocaleString()}
+                    </span>
+                  </button>
+                  {(canNudge || nudgeBusy || feedback) && (
+                    <div className="game-card-actions">
+                      {canNudge && (
+                        <button
+                          type="button"
+                          className="secondary"
+                          disabled={nudgeBusyGameId !== null}
+                          onClick={() => void nudgeOpponent(summary)}
+                        >
+                          {nudgeBusy ? "Sending nudge…" : `Nudge ${summary.peerName}`}
+                        </button>
+                      )}
+                      {feedback && (
+                        <InlineFeedback
+                          message={feedback.message}
+                          error={feedback.error}
+                          className="inline-feedback"
+                        />
+                      )}
+                    </div>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         )}
       </section>

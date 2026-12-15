@@ -57,6 +57,11 @@ export interface CachedGame {
   fingerprint: string;
   resultAcknowledgedAt?: string | null;
   /**
+   * The game's last-action time for which this device sent a nudge. A new move
+   * changes that time, so the nudge offer becomes available again.
+   */
+  nudgedFor?: string | null;
+  /**
    * Set on a locally prepared rematch game until the opener's first handoff
    * creates it on the relay. Holds the finished game it replaces.
    */

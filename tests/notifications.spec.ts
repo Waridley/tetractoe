@@ -239,6 +239,65 @@ test("nudge is offered after six hours and sends a reminder", async ({
   await contextB.close();
 });
 
+test("main menu offers a nudge on the waiting game card", async ({
+  browser,
+  page: pageA,
+}) => {
+  await openPage(pageA, "/");
+  const inviteLink = await createInvite(pageA);
+
+  const { context: contextB, page: pageB } = await acceptInvite(
+    browser,
+    inviteLink,
+    { prepare: installNotificationStubs },
+  );
+
+  await selectAndHand(pageB, "Light Small Round Hollow");
+  const prompt = pageB.getByRole("dialog", { name: "Enable Notifications?" });
+  await expect(prompt).toBeVisible();
+  await prompt.getByRole("button", { name: "Enable notifications" }).click();
+  await expect(prompt).toHaveCount(0);
+
+  await pageA.reload();
+  await expect(pageA.getByRole("heading", { name: "Active Games" })).toBeVisible();
+  await pageA.getByRole("button", { name: /^Game with / }).first().click();
+  await expect(pageA.getByRole("heading", { name: /^Game with / })).toBeVisible();
+
+  await pageA.getByRole("button", { name: "A1, empty" }).click();
+  await selectAndHand(pageA, "Dark Small Round Hollow");
+  await expect(pageA.locator(".status")).toContainText("Waiting for");
+
+  const gameId = await pageA.evaluate(() =>
+    new URL(window.location.href).searchParams.get("game"),
+  );
+  expect(gameId).toBeTruthy();
+
+  ageGame(gameId!, 7);
+
+  await pageA.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(pageA.getByRole("heading", { name: "Active Games" })).toBeVisible();
+
+  const cardNudge = pageA
+    .locator(".game-card-actions")
+    .getByRole("button", { name: /^Nudge / });
+  await expect(cardNudge).toBeVisible();
+  await cardNudge.click();
+  await expect(
+    pageA
+      .locator(".game-card-actions .notice")
+      .filter({ hasText: "Nudge sent" }),
+  ).toBeVisible();
+  await expect(cardNudge).toHaveCount(0);
+
+  // Opening the game after nudging from the menu does not offer a duplicate.
+  await pageA.getByRole("button", { name: /^Game with / }).first().click();
+  await expect(pageA.getByRole("heading", { name: /^Game with / })).toBeVisible();
+  await expect(pageA.locator(".status")).toContainText("Waiting for");
+  await expect(pageA.getByRole("button", { name: /^Nudge / })).toHaveCount(0);
+
+  await contextB.close();
+});
+
 test("a nudge opt-out hides the opponent's nudge button", async ({
   browser,
   page: pageA,

@@ -53,6 +53,7 @@ import { DoneIcon, RematchIcon } from "./ActionIcons";
 import { useDelayedFlag } from "../useDelayedFlag";
 import { useAsyncAction } from "../useAsyncAction";
 import { errorText } from "../errors";
+import { nudgeWindowOpen } from "../nudge";
 import { realtime, type RealtimeStatus } from "../realtime";
 import type { Theme, ViewMode } from "../types";
 import { isAutomaticName } from "../peerNames";
@@ -62,7 +63,6 @@ import {
 } from "../notifications";
 
 const REVIEW_SYNC_TIMEOUT_MS = 1500;
-const NUDGE_AFTER_MS = 1000 * 60 * 60 * 6;
 
 interface RemoteGameScreenProps {
   identity: StoredIdentity;
@@ -195,6 +195,10 @@ export function RemoteGameScreen({
     const peerFingerprint =
       fingerprint ?? (await fingerprintFromJwk(JSON.parse(peer) as JsonWebKey));
     const nextHistory = history === null ? undefined : history ?? cachedGameRef.current?.history;
+    const nudgedFor =
+      cachedGameRef.current?.nudgedFor === gameMeta.updatedAt
+        ? cachedGameRef.current.nudgedFor
+        : null;
     const summary: CachedGame = {
       meta: gameMeta,
       state: nextState,
@@ -205,6 +209,7 @@ export function RemoteGameScreen({
       fingerprint: peerFingerprint,
       resultAcknowledgedAt:
         acknowledgedAt ?? cachedGameRef.current?.resultAcknowledgedAt ?? null,
+      ...(nudgedFor ? { nudgedFor } : {}),
     };
     cachedGameRef.current = summary;
     try {
@@ -419,6 +424,9 @@ export function RemoteGameScreen({
         }
         cachedGameRef.current = cached;
         setPendingRematchOf(cached.pendingRematchOf ?? null);
+        setNudgedFor(
+          cached.nudgedFor === cached.meta.updatedAt ? cached.nudgedFor : null,
+        );
         setGame((current) => current ?? cached.meta);
         setState((current) => current ?? cached.state);
         setPeerPubkey((current) => current ?? cached.peer);
@@ -520,7 +528,9 @@ export function RemoteGameScreen({
   // A new move resets the nudge UI. Sending a nudge does not change the
   // game's updatedAt, so the confirmation message remains visible.
   useEffect(() => {
-    setNudgedFor(null);
+    setNudgedFor((current) =>
+      game && current === game.updatedAt ? current : null,
+    );
     setNudgeMessage(null);
     setNudgeError(null);
   }, [game?.updatedAt]);
@@ -725,6 +735,16 @@ export function RemoteGameScreen({
     await runNudge(async () => {
       await sendNudge(game.id);
       setNudgedFor(game.updatedAt);
+      const cached = cachedGameRef.current;
+      if (cached && cached.meta.id === game.id) {
+        const nudged: CachedGame = { ...cached, nudgedFor: game.updatedAt };
+        cachedGameRef.current = nudged;
+        try {
+          await saveCachedGame(identity.publicKeyId, nudged);
+        } catch {
+          // The current screen still hides the duplicate offer.
+        }
+      }
       setNudgeMessage(`Nudge sent to ${peerDisplayName}.`);
     }, {
       offline: "You're offline. Reconnect to nudge.",
@@ -1193,7 +1213,7 @@ export function RemoteGameScreen({
     !busy &&
     peerNudgeNotifications &&
     state.turn !== myIndex &&
-    Date.now() - Date.parse(game.updatedAt) >= NUDGE_AFTER_MS &&
+    nudgeWindowOpen(game.updatedAt) &&
     nudgedFor !== game.updatedAt;
   const lastActionAt =
     game.closedAt && Date.parse(game.closedAt) > Date.parse(game.updatedAt)

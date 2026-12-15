@@ -804,6 +804,17 @@ p {
   text-decoration: underline;
 }
 
+.game-card-row > .card.card-active {
+  padding: 0.35rem 0.5rem;
+  border: 2px solid var(--active-outline);
+  border-radius: 0.6rem;
+  background: var(--active-fill);
+}
+
+.game-card-row > .card.card-active:hover {
+  border-color: var(--active-outline);
+}
+
 .game-card-actions {
   display: flex;
   flex-wrap: wrap;
