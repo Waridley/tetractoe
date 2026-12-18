@@ -14,8 +14,8 @@
     "@tetractoe/crypto": "*",
     "@tetractoe/pow": "*",
     "@tetractoe/protocol": "*",
-    "fastify": "^5.2.1",
-    "tsx": "^4.19.2",
+    "fastify": "^5.12.9",
+    "tsx": "^4.23.16",
     "web-push": "^4.0.0",
     "zod": "^4.6.7"
   },
